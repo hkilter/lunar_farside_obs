@@ -1,5 +1,9 @@
 use crate::anomaly::{AnomalyProfile, SEARCH_RADIUS_DEG};
-use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverState};
+use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverState, TROUGH_SIGMA};
+use crate::message::PAGE_COUNT;
+use crate::pulsars::ATLAS;
+use crate::story::Progress;
+use crate::transit::STARS;
 use crate::truth::UniverseTruth;
 use crate::tutorial::Tutorial;
 use crate::types::{FacilityState, InstrumentState};
@@ -92,15 +96,6 @@ impl CampaignManager {
         }
     }
 
-    pub fn current_objective(&self) -> &'static str {
-        match self.chapter {
-            1 => "CH.01 [CALIBRATION]: Lock PSR B0329+54 (10s, SNR > 2.3σ) & Uplink REPLY ALPHA-09",
-            2 => "CH.02 [COSMOLOGY]: Fit β~2.55, Gain~1.0; CLEAR BUFFER at Relay Set; SNR > 3.5σ",
-            3 => "CH.03 [ANOMALY-09]: Find it in the DIR-104 Area, Tune BFO, AUTOLOCK, Hold Lock & REPLY SIGMA-42",
-            _ => "CH.04 [CONTAINMENT]: Quarantine Spoofed Frame, Repair Node-2, & REPLY OMEGA-00",
-        }
-    }
-
     pub fn evaluate(
         &mut self,
         inst: &InstrumentState,
@@ -128,7 +123,7 @@ impl CampaignManager {
         }
 
         if self.chapter == 2 && !self.chapter_completed[1] {
-            if cosmo.trough_snr > 3.5 {
+            if cosmo.trough_snr > TROUGH_SIGMA {
                 self.chapter_completed[1] = true;
                 self.chapter = 3;
                 logs_out.push(
@@ -155,9 +150,9 @@ impl CampaignManager {
                 && comms.directives[2].replied
             {
                 self.chapter_completed[3] = true;
-                self.campaign_complete = true;
+                self.chapter = 5;
                 logs_out.push(
-                    "CAMPAIGN [ALL CHAPTERS COMPLETE]: MISSION DEBRIEFING READY — TYPE 'DEBRIEF' OR CLICK 'DEBRIEF'"
+                    "CAMPAIGN [CH.04 COMPLETE]: NODE 2 IS BACK AND THE FALSE FRAMES ARE SAFE — ADVANCING TO CH.05 (THE MESSAGE)"
                         .into(),
                 );
             }
@@ -173,63 +168,62 @@ impl CampaignManager {
         comms: &CommsSystem,
         inspector: &FrameInspector,
         anomaly_stage: u8,
+        progress: &Progress,
     ) -> String {
-        let completed_count = self.chapter_completed.iter().filter(|&&b| b).count();
-        let rank = match (completed_count, inspector.quarantined_count) {
-            (4, q) if q >= 2 => "S-TIER // PRINCIPAL INVESTIGATOR (ZERO DATA CONTAMINATION)",
-            (4, _) => "A-TIER // SENIOR OBSERVATORY DIRECTOR",
-            (2..=3, _) => "B-TIER // FLIGHT TELEMETRY SPECIALIST",
-            _ => "C-TIER // PROVISIONAL STATION OPERATOR",
+        let done = self.chapter_completed.iter().filter(|b| **b).count()
+            + usize::from(progress.message.ending.is_some());
+        let found = progress.pulsars.len() + progress.planets.len();
+        let rank = match (done, found) {
+            (5, f) if f == ATLAS.len() + STARS.len() => "KEEPER OF THE QUIET",
+            (5, f) if f >= 5 => "PRINCIPAL INVESTIGATOR",
+            (5, _) => "OPERATOR OF RECORD",
+            (3..=4, _) => "SENIOR OPERATOR",
+            (1..=2, _) => "OPERATOR",
+            _ => "NEW ARRIVAL",
         };
-
-        let anomaly_result = if anomaly_stage >= 2 {
-            format!(
-                "P = {:.4}s, DM = {:.2} pc/cm^3",
-                truth.anomaly.period_sec, truth.anomaly.dm
-            )
+        let signal = if anomaly_stage >= 2 {
+            format!("P = {:.4}s, DM = {:.2}", truth.anomaly.period_sec, truth.anomaly.dm)
         } else {
-            "UNRESOLVED".into()
+            "not yet identified".into()
         };
-
+        let list = |names: &[String]| if names.is_empty() { "none yet".into() } else { names.join(", ") };
+        let choice = progress
+            .message
+            .ending
+            .map_or("still open".to_string(), |e| crate::story::ending_card(e).title);
+        let rule = "-".repeat(64);
         let report = format!(
-            "====================================================================\n\
-             DAEDALUS-01 // POST-MISSION SCIENTIFIC & FORENSIC DEBRIEFING\n\
-             ====================================================================\n\
-             MISSION ELAPSED TIME : {:.1} s\n\
-             CAMPAIGN CHAPTERS    : {}/4 COMPLETED (CURRENT: CH.{:02})\n\
-             OPERATOR EVALUATION  : {}\n\
-             --------------------------------------------------------------------\n\
-             [1] ASTROPHYSICAL & COSMOLOGICAL YIELD\n\
-                 - Anomaly-09 Classification : Stage-{} ({})\n\
-                 - 21-cm Dark Ages Trough    : {:.2} sigma ({:.1} hrs integrated)\n\
-                 - Active Interferometer Net : {}/5 dipole nodes online\n\
-             [2] FACILITY & FIELD ENGINEERING\n\
-                 - Battery Reserve / Bay Temp: {:.0}/{:.0} Wh | {:.1} K\n\
-                 - Radiator Integrity / Dust : {:.0}% HP | {:.0}% optical dust\n\
-                 - L2 Telemetry Downlinked   : {:.2} MB\n\
-             [3] COMMS & CYBER-FORENSIC AUDIT\n\
-                 - Earth Directives Verified : {}/3\n\
-                 - Spoofed Frames Detected   : {}\n\
-                 - Spoofed Frames Quarantined: {}\n\
-             ====================================================================",
-            truth.mission_time_sec,
-            completed_count,
-            self.chapter,
-            rank,
-            anomaly_stage,
-            anomaly_result,
+            "DAEDALUS-01 OPERATOR'S REPORT\n{rule}\n\
+             RANK              {rank}\n\
+             CHAPTERS          {done}/5 COMPLETED\n\
+             TIME AT THE DESK  {:.0} min\n\
+             {rule}\n\
+             THE SIGNAL        {signal}\n\
+             THE MESSAGE       {}/{PAGE_COUNT} pages read\n\
+             THE DECISION      {choice}\n\
+             FIRST HYDROGEN    {:.1} sigma after {:.1} h\n\
+             PULSARS  {:>2}/{}    {}\n\
+             PLANETS  {:>2}/{}    {}\n\
+             {rule}\n\
+             BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
+             ORDERS ANSWERED {}/3   FALSE FRAMES SET ASIDE {}   DATA SENT {:.0} MB\n",
+            progress.played_sec / 60.0,
+            progress.message.read.iter().filter(|r| **r).count(),
             cosmo.trough_snr,
             cosmo.integrated_hours,
-            inst.array_nodes_online.iter().filter(|&&b| b).count(),
-            facility.battery_wh,
-            facility.battery_capacity_wh,
+            progress.pulsars.len(),
+            ATLAS.len(),
+            list(&progress.pulsars),
+            progress.planets.len(),
+            STARS.len(),
+            list(&progress.planets),
+            facility.battery_wh / facility.battery_capacity_wh * 100.0,
             facility.bay_temp_k,
             facility.radiator_health_pct,
-            facility.optical_dust_pct,
-            facility.transmitted_mb,
+            inst.array_nodes_online.iter().filter(|b| **b).count(),
             comms.uplink_verified_count,
-            inspector.spoof_detected_count,
             inspector.quarantined_count,
+            facility.transmitted_mb,
         );
 
         self.debrief_text = Some(report.clone());
@@ -275,6 +269,8 @@ pub struct SaveSnapshot {
     pub anomaly: AnomalyEngine,
     pub fold_period_sec: f32,
     pub logs: Vec<String>,
+    #[serde(default)]
+    pub progress: crate::story::Progress,
     // Missing from saves made before these were stored.
     #[serde(default = "RoverState::new")]
     pub rover: RoverState,

@@ -1,0 +1,224 @@
+//! The title screen, which is also the pause menu.
+
+use crate::app::LunarTerminalApp;
+use crate::story::chapter_name;
+use crate::theme::*;
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2};
+use std::f32::consts::TAU;
+
+/// A repeatable random number from 0 to 1.
+fn scatter(n: u32) -> f32 {
+    let mut h = n.wrapping_mul(374_761_393) ^ 0x9E37_79B9;
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    ((h ^ (h >> 16)) % 100_000) as f32 / 100_000.0
+}
+
+/// Stars, the Milky Way, the Moon's edge and the array. One star beats like the calibration
+/// pulsar.
+pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64) {
+    p.rect_filled(r, 0.0, Color32::from_rgb(5, 6, 11));
+    let at = |x: f32, y: f32| Pos2::new(r.left() + x * r.width(), r.top() + y * r.height());
+    let drift = (time * 0.0006).fract() as f32;
+
+    // A soft glow under the Milky Way
+    for n in 0..60 {
+        let along = n as f32 / 59.0;
+        for (size, a) in [(0.17, 2), (0.10, 3), (0.05, 3)] {
+            p.circle_filled(at(along, 0.62 - along * 0.55), r.height() * size, Color32::from_rgba_unmultiplied(130, 140, 200, a));
+        }
+    }
+    for n in 0..2600u32 {
+        // Bell-shaped spread around a tilted line
+        let along = (scatter(n * 5) + drift).fract();
+        let off = (scatter(n * 5 + 1) + scatter(n * 5 + 2) + scatter(n * 5 + 3) - 1.5) * 0.23;
+        let pos = at(along, 0.62 - along * 0.55 + off);
+        let a = (26.0 + 60.0 * scatter(n * 5 + 4)) as u8;
+        let tint = if n % 5 == 0 { (255, 206, 160) } else { (170, 190, 235) };
+        p.circle_filled(pos, 0.8, Color32::from_rgba_unmultiplied(tint.0, tint.1, tint.2, a));
+    }
+    for n in 0..420u32 {
+        let k = 50_000 + n * 4;
+        let pos = at((scatter(k) + drift).fract(), scatter(k + 1) * 0.95);
+        let size = 0.5 + scatter(k + 2).powi(6) * 1.7;
+        let a = 90.0 + 150.0 * scatter(k + 3);
+        p.circle_filled(pos, size, Color32::from_white_alpha(a as u8));
+    }
+
+    let beat = (time / 0.7145).fract() as f32;
+    let glow = (1.0 - beat * 2.2).max(0.0);
+    let star = at(0.735, 0.22);
+    for (radius, alpha) in [(26.0, 10.0), (13.0, 26.0), (6.0, 70.0)] {
+        p.circle_filled(star, radius, Color32::from_rgba_unmultiplied(255, 200, 120, (alpha * glow) as u8));
+    }
+    p.circle_filled(star, 1.5 + glow, Color32::from_rgb(255, 232, 196));
+    p.circle_stroke(
+        star,
+        8.0 + beat * 70.0,
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 200, 120, ((1.0 - beat) * 46.0) as u8)),
+    );
+
+    // The Moon's edge: ground height for x from 0 to 1
+    let ground = |x: f32| {
+        let curve = 0.79 + (x - 0.45).powi(2) * 0.20;
+        let rough = (x * 23.0).sin() * 0.006 + (x * 61.0 + 1.3).sin() * 0.003 + (x * 141.0).sin() * 0.0014;
+        curve + rough
+    };
+    let mut mesh = egui::Mesh::default();
+    const N: u32 = 240;
+    for i in 0..=N {
+        let x = i as f32 / N as f32;
+        let y = ground(x);
+        let light = 0.35 + 0.65 * (1.0 - (x - 0.12).abs()).clamp(0.0, 1.0).powi(2);
+        let c = |v: f32| (v * light) as u8;
+        mesh.colored_vertex(at(x, y), Color32::from_rgb(c(128.0), c(124.0), c(122.0)));
+        mesh.colored_vertex(at(x, y + 0.035), Color32::from_rgb(c(60.0), c(60.0), c(66.0)));
+        mesh.colored_vertex(at(x, 1.02), Color32::from_rgb(9, 10, 15));
+        if i < N {
+            let a = i * 3;
+            for (u, v, w) in [(a, a + 3, a + 1), (a + 1, a + 3, a + 4), (a + 1, a + 4, a + 2), (a + 2, a + 4, a + 5)] {
+                mesh.add_triangle(u, v, w);
+            }
+        }
+    }
+    p.add(mesh);
+    for n in 0..26u32 {
+        let k = 90_000 + n * 3;
+        let x = scatter(k);
+        let depth = 0.03 + scatter(k + 1).powi(2) * 0.17;
+        let w = (6.0 + 70.0 * depth * 4.0 * scatter(k + 2)) * r.width() / 1680.0;
+        let c = at(x, ground(x) + depth);
+        let size = Vec2::new(w, w * 0.20);
+        // Sunlight from the left: the far wall is lit and the near one is in shadow
+        let shift = Vec2::new(size.x * 0.10, size.y * 0.16);
+        p.add(egui::epaint::EllipseShape::filled(c + shift, size, Color32::from_white_alpha(15)));
+        p.add(egui::epaint::EllipseShape::filled(c, size, Color32::from_black_alpha(120)));
+        p.add(egui::epaint::EllipseShape::filled(c + shift * 1.4, size * 0.72, Color32::from_white_alpha(7)));
+    }
+
+    // Five dishes, all turned toward the beating star, with slow red lamps
+    for (n, (x, size)) in [(0.60, 1.0), (0.665, 0.72), (0.715, 0.55), (0.80, 0.84), (0.875, 0.62)].into_iter().enumerate() {
+        let base = at(x, ground(x) + 0.004);
+        let h = r.height() * 0.085 * size;
+        let dark = Color32::from_rgb(17, 19, 26);
+        let top = base - Vec2::new(0.0, h);
+        p.line_segment([base - Vec2::new(h * 0.16, 0.0), top], Stroke::new(2.4 * size, dark));
+        p.line_segment([base + Vec2::new(h * 0.16, 0.0), top], Stroke::new(2.4 * size, dark));
+        let aim = (star - top).normalized();
+        let side = Vec2::new(-aim.y, aim.x);
+        let dish: Vec<Pos2> = (0..=16)
+            .map(|k| {
+                let u = k as f32 / 8.0 - 1.0;
+                top + side * (u * h * 0.62) + aim * (u * u * h * 0.24)
+            })
+            .collect();
+        p.add(egui::Shape::convex_polygon(dish.clone(), Color32::from_rgb(24, 27, 36), Stroke::NONE));
+        p.add(egui::Shape::line(dish, Stroke::new(1.3, Color32::from_rgb(150, 142, 134))));
+        p.line_segment([top, top + aim * h * 0.46], Stroke::new(1.0, dark));
+        let lamp = ((time as f32 * 0.5 + n as f32 * 0.21).fract() * TAU).sin().max(0.0).powi(6);
+        p.circle_filled(top + aim * h * 0.46, 1.6, Color32::from_rgba_unmultiplied(255, 90, 70, (50.0 + 205.0 * lamp) as u8));
+    }
+}
+
+impl LunarTerminalApp {
+    pub(crate) fn draw_title(&mut self, ctx: &egui::Context) {
+        let time = ctx.input(|i| i.time);
+        let mut action = None;
+        egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
+            let r = ui.max_rect();
+            paint_sky(ui.painter(), r, time);
+            let left = r.left() + r.width() * 0.075;
+            let top = r.top() + r.height() * 0.15;
+            let p = ui.painter();
+            p.text(Pos2::new(left + 3.0, top), Align2::LEFT_TOP, "LUNAR FAR SIDE  5.9 S  179.4 E", FontId::monospace(12.0), AMBER);
+            p.text(Pos2::new(left, top + 20.0), Align2::LEFT_TOP, "DAEDALUS-01", FontId::proportional(68.0), Color32::from_rgb(242, 240, 232));
+            p.text(
+                Pos2::new(left + 3.0, top + 102.0),
+                Align2::LEFT_TOP,
+                "The quietest place we know. Until it wasn't.",
+                FontId::proportional(19.0),
+                Color32::from_rgb(178, 186, 198),
+            );
+
+            let menu = Rect::from_min_size(Pos2::new(left, top + 158.0), Vec2::new(330.0, 380.0));
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(menu));
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| {
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(330.0, 46.0), egui::Sense::click());
+                let hot = resp.hovered() || resp.has_focus();
+                let fill = if hot { Color32::from_rgba_unmultiplied(255, 188, 92, 38) } else { Color32::from_black_alpha(190) };
+                let edge = if hot || main { AMBER } else { EDGE };
+                ui.painter().rect(rect, Rounding::same(4.0), fill, Stroke::new(1.0, edge));
+                ui.painter().text(rect.left_top() + Vec2::new(14.0, 7.0), Align2::LEFT_TOP, title, FontId::proportional(16.0), TEXT);
+                ui.painter().text(rect.left_top() + Vec2::new(14.0, 28.0), Align2::LEFT_TOP, note, FontId::monospace(10.0), DIM);
+                resp.clicked()
+            };
+            if self.game_started {
+                let note = format!("Chapter {}: {}", self.campaign.chapter, chapter_name(self.campaign.chapter));
+                if item(&mut ui, "Resume", &note, true) {
+                    action = Some(0);
+                }
+            } else if let Some((_, note)) = &self.saved_game {
+                if item(&mut ui, "Continue", note, true) {
+                    action = Some(1);
+                }
+            }
+            let fresh = !self.game_started && self.saved_game.is_none();
+            if self.confirm_new {
+                if item(&mut ui, "Yes, start a new game", "Your unsaved progress here will be dropped", true) {
+                    action = Some(2);
+                }
+            } else if item(&mut ui, "New game", "A new signal, somewhere else in the sky", fresh) {
+                if self.game_started {
+                    self.confirm_new = true;
+                } else {
+                    action = Some(2);
+                }
+            }
+            if item(&mut ui, "Save and quit", "The game also saves itself every minute", false) {
+                action = Some(3);
+            }
+            ui.add_space(6.0);
+            egui::Frame::none()
+                .fill(Color32::from_black_alpha(190))
+                .inner_margin(10.0)
+                .rounding(4.0)
+                .show(&mut ui, |ui| {
+                    ui.set_width(310.0);
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.audio_enabled, "Sound");
+                        ui.add(egui::Slider::new(&mut self.audio_volume, 0.0..=1.0).show_value(false));
+                    });
+                    ui.checkbox(&mut self.use_live_data, "Live data from NASA, NOAA and USGS");
+                    ui.checkbox(&mut self.inst.crt_scanlines, "Scan lines on the instrument screens");
+                });
+            ui.label(RichText::new("ESC opens this menu at any time.").font(FontId::monospace(10.0)).color(DIM));
+        });
+        if self.game_started && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            action = Some(0);
+        }
+        match action {
+            Some(0) => self.leave_title(),
+            Some(1) => {
+                if let Some((path, _)) = self.saved_game.clone() {
+                    self.load_state_json(&path);
+                    self.leave_title();
+                }
+            }
+            Some(2) => {
+                self.new_game();
+                self.leave_title();
+            }
+            Some(_) => {
+                self.autosave();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            None => {}
+        }
+    }
+
+    fn leave_title(&mut self) {
+        self.on_title = false;
+        self.game_started = true;
+        self.confirm_new = false;
+    }
+}

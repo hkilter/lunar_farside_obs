@@ -211,18 +211,20 @@ impl BlindSearchMatrix {
         if peak < 0.5 {
             return;
         }
-        let offset = |lo: f32, hi: f32| {
-            let [l, m, h] = [lo - floor, peak, hi - floor].map(|v| v.max(1e-6).ln());
-            (0.5 * (l - h) / (l - 2.0 * m + h)).clamp(-0.5, 0.5)
+        // Distance in cells from the middle of three neighbours to the top of the curve. At the
+        // edge of the grid the three cells are the first or last ones, so the top can be one
+        // cell further out than the middle.
+        let top = |cells: [f32; 3]| {
+            let [l, m, h] = cells.map(|v| (v - floor).max(1e-6).ln());
+            (0.5 * (l - h) / (l - 2.0 * m + h)).clamp(-1.5, 1.5)
         };
-        if pr > 0 && pr < SEARCH_DM_BINS - 1 {
-            let d = offset(self.grid_snr[pr - 1][pc], self.grid_snr[pr + 1][pc]);
-            self.best_dm += d * (Self::dm_for_row(1) - Self::dm_for_row(0));
-        }
-        if pc > 0 && pc < SEARCH_P_BINS - 1 {
-            let d = offset(self.grid_snr[pr][pc - 1], self.grid_snr[pr][pc + 1]);
-            self.best_period += d * (Self::period_for_col(1) - Self::period_for_col(0));
-        }
+        let r = pr.clamp(1, SEARCH_DM_BINS - 2);
+        let c = pc.clamp(1, SEARCH_P_BINS - 2);
+        let d = top([r - 1, r, r + 1].map(|i| self.grid_snr[i][pc]));
+        self.best_dm = (Self::dm_for_row(r) + d * Self::dm_for_row(1)).max(0.0);
+        let d = top([c - 1, c, c + 1].map(|i| self.grid_snr[pr][i]));
+        self.best_period =
+            Self::period_for_col(c) + d * (Self::period_for_col(1) - Self::period_for_col(0));
     }
 }
 
@@ -484,6 +486,8 @@ impl InterferometerSystem {
 
 /// Above this contamination the 21-cm trough can't be measured until the buffer is cleared.
 pub const RFI_LIMIT: f32 = 0.25;
+/// How clearly the 21-cm dip must stand out to finish chapter 2.
+pub const TROUGH_SIGMA: f32 = 3.5;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CosmologyPipeline {

@@ -5,16 +5,11 @@ use crate::observatory::{
     daedalus_next_change_sec, daedalus_sun_deg, earth_subsolar, flare_class, moon_subsolar, sun_height, unix_now, wrap_lon, Contact, Feed, Picture, SkyData,
     SkyTab, DAEDALUS, SUN_BANDS,
 };
+use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
 use egui_plot::{Line, Plot, PlotPoints};
 use std::collections::HashMap;
 
-const GREEN: Color32 = Color32::from_rgb(0, 230, 145);
-const AMBER: Color32 = Color32::from_rgb(245, 200, 75);
-const BLUE: Color32 = Color32::from_rgb(95, 205, 255);
-const RED: Color32 = Color32::from_rgb(240, 105, 75);
-const TEXT: Color32 = Color32::from_rgb(185, 235, 205);
-const DIM: Color32 = Color32::from_rgb(120, 150, 135);
 const PANEL_W: f32 = 290.0;
 
 pub struct LiveViewState {
@@ -133,11 +128,6 @@ fn fit(area: Rect, aspect: f32) -> Rect {
     )
 }
 
-fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(6.0);
-    ui.label(RichText::new(text).font(FontId::monospace(11.5)).strong().color(AMBER));
-}
-
 fn line(ui: &mut egui::Ui, text: impl Into<String>, color: Color32) {
     ui.label(RichText::new(text.into()).font(FontId::monospace(11.0)).color(color));
 }
@@ -190,7 +180,7 @@ fn source(ui: &mut egui::Ui, sky: &SkyData, feed: Feed, name: &str, live: bool) 
     } else if live {
         (format!("{name}: loading..."), DIM)
     } else {
-        (format!("{name}: turn on LIVE FEED"), RED)
+        (format!("{name}: turn on LIVE DATA"), RED)
     };
     ui.label(RichText::new(text).font(FontId::monospace(10.0)).color(color));
 }
@@ -249,9 +239,9 @@ impl LunarTerminalApp {
     }
 
     fn missing(&self, painter: &egui::Painter, rect: Rect, error: Option<&String>) {
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
         let text = match (self.use_live_data, error) {
-            (false, _) => "TICK 'LIVE FEED' AT THE TOP TO LOAD THIS PICTURE".to_string(),
+            (false, _) => "TICK 'LIVE DATA' AT THE TOP TO LOAD THIS PICTURE".to_string(),
             (true, Some(e)) => format!("COULDN'T LOAD THIS PICTURE: {}", e.to_uppercase()),
             (true, None) => "LOADING LIVE PICTURE...".into(),
         };
@@ -371,7 +361,7 @@ impl LunarTerminalApp {
             }
             None => self.missing(&map, top, sky.errors.get(&Feed::MoonMap)),
         }
-        painter.rect_stroke(top, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(top, 0.0, Stroke::new(1.0, EDGE));
 
         let below = Rect::from_min_max(Pos2::new(area.left(), top.bottom() + 8.0), area.max);
         let disc = fit(below, 1.0);
@@ -444,7 +434,7 @@ impl LunarTerminalApp {
             let text = format!("M{:.1} {}, {}", q.magnitude, q.place, ago(now - q.unix_sec));
             tag(&map, rect, globe.at(q.lat, q.lon), &text, Color32::WHITE);
         }
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 }
 
@@ -527,11 +517,11 @@ fn deep_space_panel(ui: &mut egui::Ui, sky: &SkyData, live: bool) {
 
 /// One row per spacecraft, placed along a logarithmic distance scale with signals moving on it.
 fn paint_deep_space(painter: &egui::Painter, area: Rect, sky: &SkyData, time: f64, live: bool) {
-    painter.rect_filled(area, 0.0, Color32::from_rgb(5, 8, 10));
-    painter.rect_stroke(area, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+    painter.rect_filled(area, 0.0, WELL);
+    painter.rect_stroke(area, 0.0, Stroke::new(1.0, EDGE));
     if sky.contacts.is_empty() {
         let text = match (live, sky.errors.get(&Feed::Dsn), sky.updated.contains_key(&Feed::Dsn)) {
-            (false, _, _) => "TICK 'LIVE FEED' AT THE TOP TO SEE LIVE CONTACTS".to_string(),
+            (false, _, _) => "TICK 'LIVE DATA' AT THE TOP TO SEE LIVE CONTACTS".to_string(),
             (_, Some(e), _) => format!("COULDN'T REACH NASA'S DSN: {}", e.to_uppercase()),
             (_, None, true) => "NO SPACECRAFT IN CONTACT THIS MINUTE".into(),
             (_, None, false) => "LOADING LIVE CONTACTS...".into(),

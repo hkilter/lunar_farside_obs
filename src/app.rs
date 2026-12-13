@@ -10,8 +10,14 @@ use crate::instruments::{
 use crate::commands;
 use crate::earthquakes::{Earthquakes, MIN_MAGNITUDE};
 use crate::live_view::{ago, LiveViewState};
+use crate::shell::Notice;
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
 use crate::observatory::{daedalus_sun_report, flare_class, unix_now, Feed, Observatory, Quake};
+use crate::message::{self, Ending, Page};
+use crate::pulsars;
+use crate::story::{self, Card, Progress, ENTRIES, MEDALS};
+use crate::instruments::TROUGH_SIGMA;
+use crate::theme::{self, *};
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
@@ -71,10 +77,29 @@ pub struct LunarTerminalApp {
     pub scope_trail: VecDeque<[f32; 2]>,
     pub logs: VecDeque<String>,
     pub cmd_input: String,
+    pub(crate) cmd_history: Vec<String>,
+    /// How far back in the history the arrow keys have gone; 0 is a fresh line.
+    pub(crate) cmd_recall: usize,
+    pub progress: Progress,
+    pub message_pages: Vec<Page>,
+    pub(crate) notices: Vec<Notice>,
+    pub(crate) card: Option<Card>,
+    /// Where the top of the console is, so notices can sit above it.
+    pub(crate) console_top: f32,
+    pub(crate) atlas_pick: usize,
+    pub(crate) archive_open: &'static str,
+    /// The title screen is showing and the station is paused.
+    pub(crate) on_title: bool,
+    pub(crate) game_started: bool,
+    pub(crate) confirm_new: bool,
+    /// The newest save on disk and a line describing it.
+    pub(crate) saved_game: Option<(String, String)>,
+    autosave_path: Option<PathBuf>,
+    since_autosave_sec: f32,
     pub last_frame_time: f64,
     pub show_debrief_modal: bool,
     pub tutorial: Tutorial,
-    focus_cmd: bool,
+    pub(crate) focus_cmd: bool,
     meteors_held: bool,
     rfi_alert_active: bool,
     cryo_alert_active: bool,
@@ -85,9 +110,29 @@ pub struct LunarTerminalApp {
 }
 
 /// Steady power from the isotope generator, day and night.
-const ISOTOPE_POWER_W: f32 = 360.0;
+pub const ISOTOPE_POWER_W: f32 = 360.0;
 /// Solar panels in full sunlight.
 const SOLAR_POWER_W: f32 = 240.0;
+
+const AUTOSAVE: &str = "daedalus_autosave.json";
+const AUTOSAVE_SEC: f32 = 60.0;
+
+/// Each game's message starts at a different point.
+fn message_seed(a: &AnomalyProfile) -> usize {
+    (a.freq_mhz * 100.0 + a.dm * 10.0) as usize
+}
+
+/// The most recently written save, with a line for the title screen.
+fn newest_save() -> Option<(String, String)> {
+    let path = [AUTOSAVE, "daedalus_state.json"]
+        .into_iter()
+        .filter_map(|p| Some((fs::metadata(p).ok()?.modified().ok()?, p)))
+        .max()?
+        .1;
+    let snap: SaveSnapshot = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    let chapter = if snap.campaign.chapter_completed[3] { 5 } else { snap.campaign.chapter };
+    Some((path.into(), format!("Chapter {chapter}: {}", story::chapter_name(chapter))))
+}
 
 impl LunarTerminalApp {
     const VAULT_COORDS_KM: [[f32; 2]; 3] = [[0.0, 32.0], [-30.0, -14.0], [28.0, -18.0]];
@@ -97,8 +142,12 @@ impl LunarTerminalApp {
         let audio_stream = spawn_audio_stream(audio_bridge.clone());
         let anomaly =
             AnomalyProfile::random(&mut rand::thread_rng(), &UniverseTruth::catalogued_positions());
-        let app = Self::build(audio_bridge, audio_stream, spawn_live_feed_poller(), anomaly);
+        let mut app = Self::build(audio_bridge, audio_stream, spawn_live_feed_poller(), anomaly);
         app.observatory.start();
+        app.on_title = true;
+        app.game_started = false;
+        app.autosave_path = Some(AUTOSAVE.into());
+        app.saved_game = newest_save();
         app
     }
 
@@ -111,6 +160,7 @@ impl LunarTerminalApp {
         let audio_available = audio_stream.is_some();
 
         let comms = CommsSystem::new(&anomaly);
+        let message_pages = message::pages(message_seed(&anomaly));
         let mut truth = UniverseTruth::new(anomaly);
         if let Ok(dur) = SystemTime::now().duration_since(UNIX_EPOCH) {
             truth.mission_time_sec = dur.as_secs_f64();
@@ -118,7 +168,7 @@ impl LunarTerminalApp {
 
         let mut logs = VecDeque::with_capacity(180);
         logs.push_back("[00:00:01] LUNA-FARSIDE STATION // CRATER DAEDALUS TERMINAL v8.8".into());
-        logs.push_back("[00:00:02] HOTKEYS: F1..F12 SWITCH INSTRUMENTS | ENTER SUBMIT CMD".into());
+        logs.push_back("[00:00:02] F1-F12 SWITCH SCREENS | HOVER OVER ANYTHING TO LEARN WHAT IT IS".into());
         if audio_available {
             logs.push_back("[00:00:02] CPAL BFO & PROCEDURAL CRT AUDIO SYNTH ONLINE".into());
         } else {
@@ -193,6 +243,21 @@ impl LunarTerminalApp {
             scope_trail,
             logs,
             cmd_input: String::new(),
+            cmd_history: Vec::new(),
+            cmd_recall: 0,
+            progress: Progress::default(),
+            message_pages,
+            notices: Vec::new(),
+            card: None,
+            console_top: 0.0,
+            atlas_pick: 0,
+            archive_open: "",
+            on_title: false,
+            game_started: true,
+            confirm_new: false,
+            saved_game: None,
+            autosave_path: None,
+            since_autosave_sec: 0.0,
             last_frame_time: 0.0,
             show_debrief_modal: false,
             tutorial: Tutorial::start(),
@@ -218,7 +283,7 @@ impl LunarTerminalApp {
             .push_back(format!("[{:02}:{:02}:{:02}] {}", h, m, s, msg));
     }
 
-    fn switch_mode(&mut self, mode: InstrumentMode) {
+    pub(crate) fn switch_mode(&mut self, mode: InstrumentMode) {
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.audio_bridge.trigger_cue(UiSoundCue::ModeSwitch);
@@ -341,7 +406,139 @@ impl LunarTerminalApp {
         }
     }
 
-    pub fn save_state_json(&mut self, path: &str) {
+    /// Starts over with a new anomaly. Sound, live data and screen settings stay as they are.
+    pub(crate) fn new_game(&mut self) {
+        let anomaly =
+            AnomalyProfile::random(&mut rand::thread_rng(), &UniverseTruth::catalogued_positions());
+        let mut new = Self::build(self.audio_bridge.clone(), None, self.live_feeds.clone(), anomaly);
+        std::mem::swap(&mut new._audio_stream, &mut self._audio_stream);
+        std::mem::swap(&mut new.observatory, &mut self.observatory);
+        std::mem::swap(&mut new.live_view, &mut self.live_view);
+        new.audio_enabled = self.audio_enabled;
+        new.audio_volume = self.audio_volume;
+        new.use_live_data = self.use_live_data;
+        new.inst.crt_scanlines = self.inst.crt_scanlines;
+        new.last_frame_time = self.last_frame_time;
+        new.autosave_path = self.autosave_path.take();
+        // Keep the game being replaced, in case this was a mistake.
+        if let Some(path) = new.autosave_path.as_ref().filter(|p| p.exists()) {
+            let _ = fs::rename(path, path.with_file_name("daedalus_autosave_previous.json"));
+        }
+        *self = new;
+    }
+
+    pub(crate) fn open_title(&mut self) {
+        self.autosave();
+        self.on_title = true;
+    }
+
+    pub(crate) fn autosave(&mut self) {
+        self.since_autosave_sec = 0.0;
+        if !self.game_started {
+            return;
+        }
+        if let (Some(path), Ok(json)) = (self.autosave_path.clone(), self.state_json()) {
+            if let Err(e) = fs::write(path, json) {
+                self.push_log(&format!("WARN: AUTOSAVE FAILED ({e})"));
+            }
+        }
+    }
+
+    /// Adds the atlas pulsar being surveyed to what the receiver can hear.
+    fn refresh_sources(&mut self) {
+        self.truth.sources = UniverseTruth::sources_with(&self.truth.anomaly);
+        if let Some(p) = self.progress.survey.as_deref().and_then(pulsars::find) {
+            self.truth.sources.push(p.source());
+        }
+    }
+
+    pub(crate) fn aim_at_anomaly(&mut self) {
+        let a = self.truth.anomaly.clone();
+        self.progress.survey = None;
+        self.refresh_sources();
+        self.inst.libration_comp_enabled = true;
+        self.inst.bfo_freq_mhz = a.freq_mhz;
+        self.inst.dedispersion_dm = a.dm;
+        self.fold.fold_period_sec = a.period_sec;
+        self.execute_command(&format!("SLEW {:.2} {:.2}", a.ra_deg, a.dec_deg));
+    }
+
+    pub(crate) fn choose_ending(&mut self, ending: Ending) {
+        if self.progress.message.ending.is_some() || !self.progress.message.all_read() {
+            return;
+        }
+        self.progress.message.ending = Some(ending);
+        self.campaign.campaign_complete = true;
+        self.push_log("CAMPAIGN [STORY COMPLETE]: THE STATION IS YOURS. TYPE 'DEBRIEF' FOR YOUR REPORT");
+        self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
+        self.finish_debrief();
+        self.show_debrief_modal = false;
+        self.card = Some(story::ending_card(ending));
+        self.autosave();
+    }
+
+    /// Message, atlas, archive and commendations.
+    fn update_progress(&mut self, dt: f32) {
+        self.progress.played_sec += dt as f64;
+        let a = &self.truth.anomaly;
+        let on_anomaly = self.inst.angular_separation(a.ra_deg, a.dec_deg) < 5.5
+            && (self.inst.dedispersion_dm - a.dm).abs() < 6.0
+            && (self.fold.fold_period_sec - a.period_sec).abs() < 0.025
+            && self.fold.is_locked();
+        if self.campaign.chapter >= 5 && on_anomaly {
+            if let Some(page) = self.progress.message.receive(&self.message_pages, dt) {
+                self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+                self.notify("MESSAGE", &format!("Page {} is complete", page + 1), AMBER);
+                self.push_log(&format!("EVENT [MESSAGE]: PAGE {} RECORDED. OPEN THE DECODER", page + 1));
+            }
+        }
+
+        if let Some(p) = self.progress.survey.as_deref().and_then(pulsars::find) {
+            let target_off = (self.inst.target_dec - p.dec_deg).abs() > 15.0
+                || crate::observatory::wrap_lon(self.inst.target_ra - p.ra_deg).abs() > 15.0;
+            if target_off {
+                // The player has moved on.
+                self.progress.survey = None;
+                self.refresh_sources();
+            } else if self.fold.is_locked()
+                && self.inst.angular_separation(p.ra_deg, p.dec_deg) < 5.0
+                && (self.fold.fold_period_sec - p.period_sec).abs() < 0.02
+                && !self.progress.pulsars.iter().any(|n| n == p.name)
+            {
+                self.progress.pulsars.push(p.name.into());
+                self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
+                self.notify("PULSAR FOUND", &format!("PSR {}", p.name), AMBER);
+                self.push_log(&format!("ATLAS: PSR {} BEATS EVERY {:.4}s. ADDED TO THE ATLAS", p.name, p.period_sec));
+            }
+        }
+        self.progress.heard_earthquake |= self.earthquakes.playing.is_some();
+        self.progress.slept_through_night |= !self.truth.is_day();
+
+        for e in ENTRIES {
+            if !self.progress.entries.iter().any(|id| id == e.id) && (e.unlocked)(self) {
+                self.progress.entries.push(e.id.into());
+                self.progress.unread.push(e.id.into());
+                self.notify("ARCHIVE", e.title, BLUE);
+                self.push_log(&format!("ARCHIVE: NEW ENTRY, \"{}\"", e.title.to_uppercase()));
+            }
+        }
+        for m in MEDALS {
+            if !self.progress.medals.iter().any(|id| id == m.id) && (m.earned)(self) {
+                self.progress.medals.push(m.id.into());
+                self.notify("COMMENDATION", m.name, AMBER);
+            }
+        }
+        if self.campaign.chapter > self.progress.cards_seen {
+            self.progress.cards_seen = self.campaign.chapter;
+            self.card = Some(story::chapter_card(self.campaign.chapter));
+        }
+        self.since_autosave_sec += dt;
+        if self.since_autosave_sec > AUTOSAVE_SEC {
+            self.autosave();
+        }
+    }
+
+    fn state_json(&self) -> serde_json::Result<String> {
         let snap = SaveSnapshot {
             truth: UniverseTruth {
                 mission_time_sec: self.truth.mission_time_sec,
@@ -386,9 +583,13 @@ impl LunarTerminalApp {
                 quarantined: self.inspector.quarantined_count,
             },
             tutorial: self.tutorial.clone(),
+            progress: self.progress.clone(),
         };
+        serde_json::to_string_pretty(&snap)
+    }
 
-        match serde_json::to_string_pretty(&snap) {
+    pub fn save_state_json(&mut self, path: &str) {
+        match self.state_json() {
             Ok(json) => match fs::write(path, json) {
                 Ok(_) => {
                     self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
@@ -404,7 +605,6 @@ impl LunarTerminalApp {
         match fs::read_to_string(path) {
             Ok(content) => match serde_json::from_str::<SaveSnapshot>(&content) {
                 Ok(mut snap) => {
-                    snap.truth.sources = UniverseTruth::sources_with(&snap.truth.anomaly);
                     snap.truth.quasars = UniverseTruth::default_quasars();
                     self.truth = snap.truth;
                     self.truth.set_sun(unix_now(), None);
@@ -421,6 +621,16 @@ impl LunarTerminalApp {
                     self.logs = snap.logs.into_iter().collect();
                     self.rover = snap.rover;
                     self.tutorial = snap.tutorial;
+                    self.progress = snap.progress;
+                    self.message_pages = message::pages(message_seed(&self.truth.anomaly));
+                    self.refresh_sources();
+                    self.card = None;
+                    self.notices.clear();
+                    // Saves from before there was a fifth chapter
+                    if self.campaign.chapter_completed[3] && self.progress.message.ending.is_none() {
+                        self.campaign.chapter = 5;
+                        self.campaign.campaign_complete = false;
+                    }
                     self.inspector = FrameInspector::new();
                     self.inspector.next_id = snap.frames.next_id.max(self.inspector.next_id);
                     self.inspector.spoof_detected_count = snap.frames.spoof_detected;
@@ -714,9 +924,6 @@ impl LunarTerminalApp {
             for l in camp_logs {
                 self.push_log(&l);
             }
-            if self.campaign.campaign_complete {
-                self.finish_debrief();
-            }
         }
     }
 
@@ -756,7 +963,31 @@ impl LunarTerminalApp {
                 a.freq_mhz
             ),
             3 => "TYPE 'REPLY SIGMA-42' TO REPORT WHAT YOU FOUND".into(),
-            _ if self.campaign.campaign_complete => "MISSION COMPLETE. RESTART FOR A NEW ANOMALY".into(),
+            _ if self.campaign.campaign_complete => {
+                "THE STORY IS DONE. HUNT PULSARS IN THE ATLAS, PLANETS ON F3, OR START A NEW GAME FROM THE MENU".into()
+            }
+            5 => {
+                let m = &self.progress.message;
+                match (0..message::PAGE_COUNT).find(|&i| !m.read[i]) {
+                    None => "OPEN THE DECODER. THE LAST STEP IS YOURS TO CHOOSE".into(),
+                    Some(i) if !m.is_received(&self.message_pages, i) => {
+                        "OPEN THE DECODER AND PRESS 'AIM AND TUNE', THEN HOLD STILL WHILE THE PAGE COMES IN".into()
+                    }
+                    Some(i) => {
+                        let p = &self.message_pages[i];
+                        format!(
+                            "PAGE {}: WIDTH {}{}",
+                            i + 1,
+                            p.width,
+                            match i {
+                                0 => "",
+                                1 => ". THEN MOVE START UNTIL THE SOLID LINE IS AT THE TOP",
+                                _ => ", SWAP ONES AND ZEROS, AND PUT THE SOLID LINE AT THE TOP",
+                            }
+                        )
+                    }
+                }
+            }
             _ => "QUARANTINE A CRC-ERR FRAME ON F9, REPAIR NODE 2 ('ROVER GOTO -310 390', THEN 'ROVER REPAIR'), THEN 'DECRYPT' AND 'REPLY OMEGA-00'".into(),
         }
     }
@@ -770,12 +1001,13 @@ impl LunarTerminalApp {
             &self.comms,
             &self.inspector,
             self.anomaly.stage,
+            &self.progress,
         );
         self.show_debrief_modal = true;
         let path = self.debrief_path.display().to_string();
         match fs::write(&self.debrief_path, report) {
             Ok(_) => self.push_log(&format!(
-                "SYS: POST-MISSION DEBRIEFING GENERATED & SAVED TO '{}'",
+                "SYS: REPORT GENERATED & SAVED TO '{}'",
                 path
             )),
             Err(e) => self.push_log(&format!("ERR: DEBRIEF SAVE FAILED ({})", e)),
@@ -837,12 +1069,14 @@ impl LunarTerminalApp {
             self.rfi_alert_active = false;
         }
 
+        self.update_progress(dt);
+
         let mut tutorial = std::mem::take(&mut self.tutorial);
         let finished = tutorial.update(self, dt);
         self.tutorial = tutorial;
         if finished {
             self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
-            self.push_log("GUIDE: FIRST MISSION COMPLETE — YOUR NEXT GOAL IS IN YELLOW AT THE TOP. OPEN F7 TO BEGIN");
+            self.push_log("GUIDE: FIRST MISSION COMPLETE — YOUR NEXT GOALS ARE LISTED UNDER THE TABS. OPEN F7 TO BEGIN");
         }
 
         let t_base = self.truth.mission_time_sec;
@@ -1034,13 +1268,7 @@ impl LunarTerminalApp {
             * (1.0 + self.facility.optical_dust_pct * 0.04)
             * (1.0 + 1.5 * self.truth.solar_illumination);
         let photo_noise = Normal::new(0.0, dust_noise).unwrap().sample(&mut self.rng);
-        let transit_phase = phase_at(t_base, 20.0);
-        let transit_dip = if transit_phase > 0.42 && transit_phase < 0.58 {
-            -0.0085
-        } else {
-            0.0
-        };
-        let latest_photo = 1.0 + transit_dip + photo_noise;
+        let latest_photo = self.progress.hunt.observe(t_base, dt, photo_noise);
         self.photometer_buffer.pop_front();
         self.photometer_buffer.push_back(latest_photo);
 
@@ -1087,12 +1315,30 @@ impl LunarTerminalApp {
                     self.push_log("GUIDE: COVERS CHAPTER 1, WHICH YOU HAVE FINISHED");
                 } else {
                     self.tutorial = Tutorial::start();
-                    self.push_log("GUIDE: STARTED — FOLLOW THE STEPS ABOVE THE MAIN SCREEN");
+                    self.push_log("GUIDE: STARTED — FOLLOW THE STEPS UNDER THE TABS");
                 }
+            }
+            "MENU" => self.open_title(),
+            "MEASURE" => self.record_planet(),
+            "SURVEY" if parts.len() >= 2 => {
+                let name = parts[1..].join(" ");
+                let Some(p) = pulsars::find(&name) else {
+                    self.push_log(&format!("ERR: NO PULSAR '{name}' IN THE ATLAS. TRY 'SURVEY B1919+21'"));
+                    return;
+                };
+                self.progress.survey = Some(p.name.into());
+                self.atlas_pick = pulsars::ATLAS.iter().position(|a| a.name == p.name).unwrap_or(0);
+                self.refresh_sources();
+                self.inst.libration_comp_enabled = true;
+                self.inst.target_ra = p.ra_deg;
+                self.inst.target_dec = p.dec_deg;
+                self.inst.bfo_freq_mhz = pulsars::SURVEY_MHZ;
+                self.fold.reset();
+                self.push_log(&format!("ATLAS: TURNING TO PSR {}. AUTOLOCK WHEN YOU GET THERE", p.name));
             }
             "HELP" => {
                 self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION | STUCK? TYPE 'HINT'");
-                self.push_log("HOTKEYS: F1..F12 INSTRUMENTS (F12: LIVE SUN, MOON, EARTH & DEEP SPACE) | DEBRIEF (POST-MISSION REPORT)");
+                self.push_log("SCREENS: F1-F12, SHIFT+F1 ATLAS, SHIFT+F2 DECODER, SHIFT+F3 ARCHIVE, ESC MENU | SURVEY <PULSAR> | MEASURE | DEBRIEF");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
@@ -1509,7 +1755,7 @@ impl LunarTerminalApp {
         ctx.input(|i| {
             for (idx, &k) in f_keys.iter().enumerate() {
                 if i.key_pressed(k) {
-                    target_idx = Some(idx);
+                    target_idx = Some(if i.modifiers.shift && idx < 3 { idx + 12 } else { idx });
                     break;
                 }
             }
@@ -1545,13 +1791,13 @@ impl LunarTerminalApp {
         );
     }
 
-    fn draw_sky_map(&mut self, ui: &mut egui::Ui) {
-        let desired_size = Vec2::new(ui.available_width(), 145.0);
+    pub(crate) fn draw_sky_map(&mut self, ui: &mut egui::Ui) {
+        let desired_size = Vec2::new(ui.available_width(), 118.0);
         let (rect, response) =
             ui.allocate_exact_size(desired_size, egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 11, 9));
+        painter.rect_filled(rect, 0.0, WELL);
 
         if response.clicked() || response.dragged() {
             if let Some(pos) = response.interact_pointer_pos() {
@@ -1569,7 +1815,7 @@ impl LunarTerminalApp {
             egui::pos2(x, y)
         };
 
-        let grid_stroke = Stroke::new(0.75, Color32::from_rgb(24, 48, 36));
+        let grid_stroke = Stroke::new(0.75, GRID);
         for i in 1..6 {
             let x = rect.left() + (i as f32 / 6.0) * rect.width();
             painter.line_segment(
@@ -1592,9 +1838,9 @@ impl LunarTerminalApp {
                 continue;
             }
             let col = if is_anomaly {
-                Color32::from_rgb(240, 175, 45)
+                AMBER
             } else {
-                Color32::from_rgb(110, 220, 170)
+                GREEN
             };
             painter.circle_stroke(p, 3.5, Stroke::new(1.2, col));
             let short_tag = src.name.split_whitespace().next().unwrap_or("SRC");
@@ -1609,7 +1855,7 @@ impl LunarTerminalApp {
 
         if self.anomaly.stage == 0 && self.comms.directives[1].decrypted {
             let a = &self.truth.anomaly;
-            let amber = Color32::from_rgb(240, 175, 45);
+            let amber = AMBER;
             let center = to_screen(a.search_ra_deg, a.search_dec_deg);
             let radius = Vec2::new(
                 SEARCH_RADIUS_DEG / 360.0 * rect.width(),
@@ -1631,7 +1877,7 @@ impl LunarTerminalApp {
 
         for q in &self.truth.quasars {
             let p = to_screen(q.ra_deg, q.dec_deg);
-            painter.circle_stroke(p, 2.5, Stroke::new(1.0, Color32::from_rgb(95, 195, 250)));
+            painter.circle_stroke(p, 2.5, Stroke::new(1.0, BLUE));
         }
 
         let act_pos = to_screen(self.inst.actual_ra, self.inst.actual_dec);
@@ -1639,14 +1885,14 @@ impl LunarTerminalApp {
         let ry = (self.inst.beamwidth_deg / 180.0) * rect.height();
         let beam_r = rx.max(ry).max(7.0);
         let beam_color = if self.inst.libration_comp_enabled {
-            Color32::from_rgb(0, 230, 140)
+            GREEN
         } else {
-            Color32::from_rgb(240, 175, 45)
+            AMBER
         };
 
         painter.circle_stroke(act_pos, beam_r, Stroke::new(1.4, beam_color));
         painter.circle_filled(act_pos, 2.0, beam_color);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn draw_waterfall_sized(&self, ui: &mut egui::Ui, height: f32) {
@@ -1654,7 +1900,7 @@ impl LunarTerminalApp {
         let (rect, _response) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(8, 12, 10));
+        painter.rect_filled(rect, 0.0, WELL);
 
         let cols = FFT_SIZE / 2;
         let rows = self.waterfall_history.len();
@@ -1669,15 +1915,8 @@ impl LunarTerminalApp {
                 .clamp(0.35, 1.0);
             let y = rect.top() + r_idx as f32 * cell_h;
             for (c_idx, &db) in row.iter().enumerate() {
-                let norm = (((db + 85.0) / 65.0) * age_decay).clamp(0.0, 1.0);
-                let color = if norm < 0.75 {
-                    let g = (18.0 + norm * 240.0) as u8;
-                    let b = (12.0 + norm * 90.0) as u8;
-                    Color32::from_rgb(8, g, b)
-                } else {
-                    let t = (norm - 0.75) / 0.25;
-                    Color32::from_rgb((8.0 + t * 240.0) as u8, 225, (82.0 + t * 140.0) as u8)
-                };
+                let norm = (((db + 42.0) / 32.0) * age_decay).clamp(0.0, 1.0);
+                let color = heat(norm);
 
                 let cell_rect = Rect::from_min_size(
                     egui::pos2(rect.left() + c_idx as f32 * cell_w, y),
@@ -1694,14 +1933,14 @@ impl LunarTerminalApp {
         );
 
         self.apply_crt_overlay(&painter, rect);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn draw_polarization_scope(&self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "STOKES Q / U POLARIZATION VECTOR SCOPE // CME RM: +{:.2} rad/m² | SOLAR PLASMA: {:.1} cm⁻³",
+                    "HOW THE RADIO WAVES ARE TWISTED (STOKES Q, U)   SOLAR STORM {:+.2} rad/m²   PLASMA {:.1} cm⁻³",
                     self.truth.cme_faraday_rm, self.truth.cme_plasma_density_cm3
                 ))
                 .font(FontId::monospace(11.5))
@@ -1713,12 +1952,12 @@ impl LunarTerminalApp {
         let (rect, _response) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 11, 9));
+        painter.rect_filled(rect, 0.0, WELL);
 
         let center = rect.center();
         let radius = (rect.width().min(rect.height()) * 0.44).max(20.0);
 
-        let grat_stroke = Stroke::new(0.85, Color32::from_rgb(28, 62, 46));
+        let grat_stroke = Stroke::new(0.85, GRID);
         for frac in [0.33, 0.66, 1.0] {
             painter.circle_stroke(center, radius * frac, grat_stroke);
         }
@@ -1760,21 +1999,21 @@ impl LunarTerminalApp {
         }
 
         self.apply_crt_overlay(&painter, rect);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn draw_blind_search_matrix(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "BLIND DM × PERIOD SEARCH MATRIX // PEAK: DM {:.2} pc/cm³ | P {:.4}s | SNR {:.1}",
+                    "EVERY PERIOD (ACROSS) AND DISPERSION (UP) AT ONCE   BEST: {:.2} DM, {:.4} s, {:.1}σ",
                     self.blind_search.best_dm,
                     self.blind_search.best_period,
                     self.blind_search.best_snr
                 ))
                 .font(FontId::monospace(11.5))
                 .strong()
-                .color(Color32::from_rgb(245, 200, 75)),
+                .color(AMBER),
             );
             if ui
                 .button(RichText::new("AUTO-LOCK PEAK").font(FontId::monospace(11.0)))
@@ -1788,7 +2027,7 @@ impl LunarTerminalApp {
         let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 11, 9));
+        painter.rect_filled(rect, 0.0, WELL);
 
         let cell_w = rect.width() / SEARCH_P_BINS as f32;
         let cell_h = rect.height() / SEARCH_DM_BINS as f32;
@@ -1815,12 +2054,7 @@ impl LunarTerminalApp {
             for c in 0..SEARCH_P_BINS {
                 let val = self.blind_search.grid_snr[r][c];
                 let norm = (val / norm_denom).clamp(0.0, 1.0);
-                let col = if norm < 0.65 {
-                    Color32::from_rgb(8, (18.0 + norm * 220.0) as u8, (25.0 + norm * 140.0) as u8)
-                } else {
-                    let t = (norm - 0.65) / 0.35;
-                    Color32::from_rgb((20.0 + t * 235.0) as u8, 220, (110.0 - t * 65.0) as u8)
-                };
+                let col = heat(norm);
                 let cell_rect = Rect::from_min_size(
                     Pos2::new(rect.left() + c as f32 * cell_w, y),
                     Vec2::new(cell_w.ceil(), cell_h.ceil()),
@@ -1834,10 +2068,10 @@ impl LunarTerminalApp {
         let peak_y =
             rect.bottom() - (self.blind_search.best_dm / 200.0).clamp(0.0, 1.0) * rect.height();
         let peak_pos = Pos2::new(peak_x, peak_y);
-        painter.circle_stroke(peak_pos, 9.0, Stroke::new(1.5, Color32::from_rgb(255, 95, 75)));
+        painter.circle_stroke(peak_pos, 9.0, Stroke::new(1.5, RED));
 
         self.apply_crt_overlay(&painter, rect);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn render_sky_grid(
@@ -1845,9 +2079,8 @@ impl LunarTerminalApp {
         rect: Rect,
         grid: &[[f32; UV_GRID_SIZE]; UV_GRID_SIZE],
         title: &str,
-        amber_palette: bool,
     ) {
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 11, 9));
+        painter.rect_filled(rect, 0.0, WELL);
         let cw = rect.width() / UV_GRID_SIZE as f32;
         let ch = rect.height() / UV_GRID_SIZE as f32;
         for gy in 0..UV_GRID_SIZE {
@@ -1855,18 +2088,7 @@ impl LunarTerminalApp {
             let y = rect.bottom() - (gy + 1) as f32 * ch;
             for gx in 0..UV_GRID_SIZE {
                 let b = grid[gy][gx];
-                let col = if amber_palette {
-                    Color32::from_rgb(
-                        (12.0 + b * 240.0) as u8,
-                        (14.0 + b.powf(1.3) * 195.0) as u8,
-                        (10.0 + b.powf(2.0) * 65.0) as u8,
-                    )
-                } else if b < 0.7 {
-                    Color32::from_rgb(8, (20.0 + b * 220.0) as u8, (18.0 + b * 120.0) as u8)
-                } else {
-                    let t = (b - 0.7) / 0.3;
-                    Color32::from_rgb((15.0 + t * 240.0) as u8, 230, (100.0 + t * 130.0) as u8)
-                };
+                let col = heat(b);
                 let cr = Rect::from_min_size(
                     Pos2::new(rect.left() + gx as f32 * cw, y),
                     Vec2::new(cw.ceil(), ch.ceil()),
@@ -1879,16 +2101,16 @@ impl LunarTerminalApp {
             egui::Align2::LEFT_TOP,
             title,
             FontId::monospace(10.0),
-            Color32::from_rgb(235, 240, 225),
+            TEXT,
         );
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn draw_interferometer_view(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "APERTURE SYNTHESIS // BASELINES: {}/10 | λ: {:.2}m | CLEAN PEAK: {:.2}",
+                    "FIVE MASTS, ONE EYE   PAIRS {}/10   WAVELENGTH {:.1} m   PEAK {:.2}",
                     self.interferometer.active_baselines,
                     299.792 / self.inst.bfo_freq_mhz.max(1.0),
                     self.interferometer.clean_peak_flux
@@ -1896,10 +2118,10 @@ impl LunarTerminalApp {
                 .font(FontId::monospace(11.5))
                 .strong(),
             );
-            ui.checkbox(&mut self.interferometer.clean_enabled, "HOGBOM CLEAN");
+            ui.checkbox(&mut self.interferometer.clean_enabled, "REMOVE GHOSTS");
             ui.add(
                 egui::Slider::new(&mut self.interferometer.clean_gain, 0.05..=0.50)
-                    .text("LOOP GAIN"),
+                    .text("STRENGTH"),
             );
         });
 
@@ -1911,11 +2133,11 @@ impl LunarTerminalApp {
             let (uv_rect, _) =
                 ui.allocate_exact_size(Vec2::new(third_w, avail_h), egui::Sense::hover());
             let uv_painter = ui.painter_at(uv_rect);
-            uv_painter.rect_filled(uv_rect, 0.0, Color32::from_rgb(7, 11, 9));
+            uv_painter.rect_filled(uv_rect, 0.0, WELL);
 
             let c = uv_rect.center();
             let rad = (uv_rect.width().min(uv_rect.height()) * 0.43).max(20.0);
-            let grat = Stroke::new(0.8, Color32::from_rgb(26, 56, 42));
+            let grat = Stroke::new(0.8, GRID);
             for f in [0.33, 0.66, 1.0] {
                 uv_painter.circle_stroke(c, rad * f, grat);
             }
@@ -1940,10 +2162,10 @@ impl LunarTerminalApp {
                 egui::Align2::LEFT_TOP,
                 "(u,v) VISIBILITY TRACKS",
                 FontId::monospace(10.0),
-                Color32::from_rgb(185, 235, 205),
+                TEXT,
             );
             self.apply_crt_overlay(&uv_painter, uv_rect);
-            uv_painter.rect_stroke(uv_rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+            uv_painter.rect_stroke(uv_rect, 0.0, Stroke::new(1.0, EDGE));
 
             let (dirty_rect, _) =
                 ui.allocate_exact_size(Vec2::new(third_w, avail_h), egui::Sense::hover());
@@ -1952,8 +2174,7 @@ impl LunarTerminalApp {
                 &dirty_painter,
                 dirty_rect,
                 &self.interferometer.dirty_map,
-                "DIRTY MAP (PSF SIDELOBES)",
-                false,
+                "RAW IMAGE, WITH GHOSTS",
             );
             self.apply_crt_overlay(&dirty_painter, dirty_rect);
 
@@ -1964,8 +2185,7 @@ impl LunarTerminalApp {
                 &clean_painter,
                 clean_rect,
                 &self.interferometer.clean_map,
-                "HOGBOM CLEAN RESTORED MAP",
-                true,
+                "CLEANED IMAGE",
             );
             self.apply_crt_overlay(&clean_painter, clean_rect);
         });
@@ -1986,9 +2206,9 @@ impl LunarTerminalApp {
                     "VAULT-RIM (+28, -18 km)",
                 ];
                 let station_colors = [
-                    Color32::from_rgb(240, 180, 40),
-                    Color32::from_rgb(80, 220, 160),
-                    Color32::from_rgb(95, 195, 250),
+                    AMBER,
+                    GREEN,
+                    BLUE,
                 ];
                 let plot_h = ((avail_h - 68.0) / 3.0).max(75.0);
 
@@ -2024,7 +2244,7 @@ impl LunarTerminalApp {
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(right_w, map_h), egui::Sense::click());
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 11, 9));
+                painter.rect_filled(rect, 0.0, WELL);
 
                 let center = rect.center();
                 let scale = (rect.width().min(rect.height()) * 0.44) / 50.0;
@@ -2037,7 +2257,7 @@ impl LunarTerminalApp {
                     }
                 }
 
-                let rim_stroke = Stroke::new(0.85, Color32::from_rgb(30, 62, 46));
+                let rim_stroke = Stroke::new(0.85, GRID);
                 for r_km in [15.0, 30.0, 46.0] {
                     painter.circle_stroke(center, r_km * scale, rim_stroke);
                 }
@@ -2054,13 +2274,13 @@ impl LunarTerminalApp {
                         true_dist_km * scale,
                         Stroke::new(0.7, Color32::from_rgba_unmultiplied(90, 175, 135, 65)),
                     );
-                    painter.circle_filled(vp, 3.5, Color32::from_rgb(0, 225, 135));
+                    painter.circle_filled(vp, 3.5, GREEN);
                     painter.text(
                         vp + Vec2::new(6.0, -5.0),
                         egui::Align2::LEFT_CENTER,
                         vault_labels[i],
                         FontId::monospace(10.0),
-                        Color32::from_rgb(175, 235, 205),
+                        TEXT,
                     );
                 }
 
@@ -2068,23 +2288,23 @@ impl LunarTerminalApp {
                     center.x + self.inst.operator_est_epicenter[0] * scale,
                     center.y - self.inst.operator_est_epicenter[1] * scale,
                 );
-                painter.circle_stroke(est_pos, 6.5, Stroke::new(1.5, Color32::from_rgb(245, 195, 65)));
+                painter.circle_stroke(est_pos, 6.5, Stroke::new(1.5, AMBER));
 
                 self.apply_crt_overlay(&painter, rect);
-                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
                 self.draw_earthquake_list(ui);
             });
         });
     }
 
     fn draw_earthquake_list(&mut self, ui: &mut egui::Ui) {
-        let dim = Color32::from_rgb(120, 150, 135);
-        let blue = Color32::from_rgb(95, 205, 255);
+        let dim = DIM;
+        let blue = BLUE;
         let text = |s: String, color: Color32| {
             RichText::new(s).font(FontId::monospace(10.5)).color(color)
         };
         ui.add_space(4.0);
-        ui.label(text("REAL EARTHQUAKES, LAST 24 H (CLICK TO REPLAY)".into(), Color32::from_rgb(245, 200, 75)));
+        ui.label(text("REAL EARTHQUAKES, LAST 24 H (CLICK TO REPLAY)".into(), AMBER));
         let (status, color) = match &self.earthquakes.playing {
             Some(s) => (
                 format!(
@@ -2104,7 +2324,7 @@ impl LunarTerminalApp {
             let why = if let Some(e) = data.errors.get(&Feed::Quakes) {
                 format!("Couldn't reach USGS: {e}. Will retry.")
             } else if !self.use_live_data {
-                "Tick LIVE FEED at the top to load them.".into()
+                "Tick LIVE DATA at the top to load them.".into()
             } else if data.updated.contains_key(&Feed::Quakes) {
                 format!("None of M{MIN_MAGNITUDE} or more.")
             } else {
@@ -2119,7 +2339,7 @@ impl LunarTerminalApp {
             for q in quakes {
                 let chosen = self.earthquakes.playing.as_ref().is_some_and(|s| s.quake.id == q.id);
                 let row = format!("M{:.1} {}, {}", q.magnitude, q.place, ago(now - q.unix_sec));
-                let button = egui::Button::new(text(row, Color32::from_rgb(185, 235, 205)))
+                let button = egui::Button::new(text(row, TEXT))
                     .truncate()
                     .frame(chosen)
                     .min_size(Vec2::new(ui.available_width(), 0.0));
@@ -2131,37 +2351,26 @@ impl LunarTerminalApp {
     }
 
     fn draw_cosmology_21cm_view(&mut self, ui: &mut egui::Ui) {
+        let snr = self.cosmo.trough_snr;
+        ui.label(
+            RichText::new(format!(
+                "THE FIRST HYDROGEN   {:.1} h OF DATA   DIP {:.1}σ OF {TROUGH_SIGMA} NEEDED   NODE NOISE {:.0}%",
+                self.cosmo.integrated_hours,
+                snr,
+                self.cosmo.rfi_contamination * 100.0,
+            ))
+            .font(FontId::monospace(11.5))
+            .color(if snr > TROUGH_SIGMA { GREEN } else { AMBER }),
+        );
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!(
-                    "21-CM DARK AGES PIPELINE (z ~ 65–95) // INT: {:.1}h | RFI: {:.0}% | TROUGH SNR: {:.2} σ",
-                    self.cosmo.integrated_hours,
-                    self.cosmo.rfi_contamination * 100.0,
-                    self.cosmo.trough_snr
-                ))
-                .font(FontId::monospace(11.5))
-                .strong()
-                .color(if self.cosmo.trough_snr > 4.0 {
-                    Color32::from_rgb(0, 230, 145)
-                } else {
-                    Color32::from_rgb(240, 185, 65)
-                }),
-            );
-            if ui
-                .button(RichText::new("CLEAR BUFFER").font(FontId::monospace(10.5)))
-                .clicked()
-            {
+            ui.add(egui::Slider::new(&mut self.cosmo.fg_spectral_index, 2.00..=3.10).text("SLOPE"))
+                .on_hover_text("How steeply the Galaxy fades with frequency. Right value: about 2.55");
+            ui.add(egui::Slider::new(&mut self.cosmo.fg_gain_scale, 0.70..=1.30).text("GAIN"))
+                .on_hover_text("How bright the Galaxy is. Right value: about 1.00");
+            if ui.button("START OVER").clicked() {
                 self.cosmo.clear_buffer();
                 self.push_log("COSMO: 21-CM INTEGRATION BUFFER FLUSHED");
             }
-            ui.add(
-                egui::Slider::new(&mut self.cosmo.fg_spectral_index, 2.00..=3.10)
-                    .text("β (2.55)"),
-            );
-            ui.add(
-                egui::Slider::new(&mut self.cosmo.fg_gain_scale, 0.70..=1.30)
-                    .text("GAIN (1.00)"),
-            );
         });
 
         let total_w = ui.available_width();
@@ -2172,7 +2381,7 @@ impl LunarTerminalApp {
             ui.vertical(|ui| {
                 ui.set_width(half_w);
                 ui.label(
-                    RichText::new("RAW SYNCHROTRON FOREGROUND (KELVIN vs MHz)")
+                    RichText::new("THE GALAXY, IN THE WAY (KELVIN, MHz)")
                         .font(FontId::monospace(10.5)),
                 );
                 let fg_pts: PlotPoints = self
@@ -2190,7 +2399,7 @@ impl LunarTerminalApp {
                     .show(ui, |plot_ui| {
                         plot_ui.line(
                             Line::new(fg_pts)
-                                .color(Color32::from_rgb(235, 115, 75))
+                                .color(RED)
                                 .width(1.6),
                         );
                     });
@@ -2199,7 +2408,7 @@ impl LunarTerminalApp {
             ui.vertical(|ui| {
                 ui.set_width(half_w);
                 ui.label(
-                    RichText::new("SUBTRACTED RESIDUAL (mK vs MHz) — TARGET: -165 mK @ 16.8 MHz")
+                    RichText::new("WHAT IS LEFT (mK). LOOK FOR -165 AT 16.8 MHz")
                         .font(FontId::monospace(10.5))
                         .strong(),
                 );
@@ -2220,7 +2429,7 @@ impl LunarTerminalApp {
                     .show(ui, |plot_ui| {
                         plot_ui.line(
                             Line::new(res_pts)
-                                .color(Color32::from_rgb(0, 235, 155))
+                                .color(GREEN)
                                 .width(1.8),
                         );
                     });
@@ -2229,48 +2438,39 @@ impl LunarTerminalApp {
     }
 
     fn draw_rover_console(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new(format!(
+                "PERDIX   AT {:.0}, {:.0} m   BATTERY {:.0}%   {}",
+                self.rover.pos_m[0], self.rover.pos_m[1], self.rover.battery_pct, self.rover.status_text
+            ))
+            .font(FontId::monospace(11.5))
+            .color(AMBER),
+        );
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!(
-                    "HERMES-01 TELEOPERATION // POS: ({:.0}, {:.0})m | BAT: {:.0}% | MOTOR: {:.2}A | DUST: {:.0}%",
-                    self.rover.pos_m[0],
-                    self.rover.pos_m[1],
-                    self.rover.battery_pct,
-                    self.rover.wheel_current_a,
-                    self.facility.optical_dust_pct
-                ))
-                .font(FontId::monospace(11.0))
-                .strong(),
-            );
-            ui.label(
-                RichText::new(format!("| {}", self.rover.status_text))
-                    .font(FontId::monospace(11.0))
-                    .color(Color32::from_rgb(245, 200, 75)),
-            );
-            if ui
-                .button(RichText::new("REPAIR NODE").font(FontId::monospace(10.5)))
-                .clicked()
-            {
-                self.execute_command("ROVER REPAIR");
+            for (label, command, hint) in [
+                ("REPAIR MAST", "ROVER REPAIR", "Repair the nearest mast. Drive there first"),
+                ("CLEAN RADIATORS", "ROVER CLEAN", "Brush the dust off the radiators"),
+                ("COME HOME", "ROVER GOTO 0 0", "Drive back to the charging pad"),
+            ] {
+                if ui.button(label).on_hover_text(hint).clicked() {
+                    self.execute_command(command);
+                }
             }
-            if ui
-                .button(RichText::new("CLEAN DUST").font(FontId::monospace(10.5)))
-                .clicked()
-            {
-                self.execute_command("ROVER CLEAN");
+            for node in 0..5 {
+                let [x, y] = self.interferometer.node_xy_m[node];
+                if self.inst.array_node_health[node] < 95.0
+                    && ui.button(format!("GO TO N{node}")).clicked()
+                {
+                    self.execute_command(&format!("ROVER GOTO {x:.0} {y:.0}"));
+                }
             }
-            if ui
-                .button(RichText::new("RTB PAD").font(FontId::monospace(10.5)))
-                .clicked()
-            {
-                self.execute_command("ROVER GOTO 0 0");
-            }
+            ui.label(RichText::new("or click the map").font(FontId::monospace(10.0)).color(DIM));
         });
 
         let desired_size = Vec2::new(ui.available_width(), ui.available_height());
         let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 11, 9));
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(20, 21, 25));
 
         let center = rect.center();
         let scale = (rect.width().min(rect.height()) * 0.44) / 550.0;
@@ -2283,10 +2483,23 @@ impl LunarTerminalApp {
             }
         }
 
-        let topo_stroke = Stroke::new(0.8, Color32::from_rgb(24, 52, 38));
-        for r_m in [120.0, 260.0, 400.0, 520.0] {
-            painter.circle_stroke(center, r_m * scale, topo_stroke);
+        // The ground: craters in low light, always in the same places
+        for n in 0..110u32 {
+            let h = |k: u32| theme::scatter(n * 3 + k);
+            let at = rect.min + Vec2::new(h(0) * rect.width(), h(1) * rect.height());
+            let r = 3.0 + h(2).powi(6) * 42.0;
+            painter.circle_filled(at + Vec2::splat(r * 0.10), r, Color32::from_rgb(38, 39, 45));
+            painter.circle_filled(at, r, Color32::from_rgb(11, 11, 14));
+            painter.circle_filled(at + Vec2::splat(r * 0.16), r * 0.78, Color32::from_rgb(17, 18, 21));
         }
+        for n in 1..5 {
+            let [x, y] = self.interferometer.node_xy_m[n];
+            let mast = center + Vec2::new(x, -y) * scale;
+            painter.line_segment([center, mast], Stroke::new(1.0, EDGE));
+        }
+        let bar = rect.left_bottom() + Vec2::new(12.0, -14.0);
+        painter.line_segment([bar, bar + Vec2::new(100.0 * scale, 0.0)], Stroke::new(1.5, DIM));
+        painter.text(bar + Vec2::new(0.0, -4.0), egui::Align2::LEFT_BOTTOM, "100 m", FontId::monospace(9.5), DIM);
 
         for n in 0..5 {
             let nx = center.x + self.interferometer.node_xy_m[n][0] * scale;
@@ -2294,9 +2507,9 @@ impl LunarTerminalApp {
             let np = Pos2::new(nx, ny);
             let hp = self.inst.array_node_health[n];
             let col = if hp >= 90.0 {
-                Color32::from_rgb(0, 225, 135)
+                GREEN
             } else {
-                Color32::from_rgb(240, 155, 50)
+                AMBER
             };
             painter.circle_stroke(np, 6.0, Stroke::new(1.4, col));
             painter.text(
@@ -2320,40 +2533,43 @@ impl LunarTerminalApp {
             [rp, wp],
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 200, 75, 160)),
         );
-        painter.circle_filled(rp, 4.5, Color32::from_rgb(95, 205, 255));
+        painter.circle_filled(rp, 4.5, BLUE);
+        painter.text(rp + Vec2::new(8.0, 8.0), egui::Align2::LEFT_CENTER, "PERDIX", FontId::monospace(10.0), BLUE);
 
         self.apply_crt_overlay(&painter, rect);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn draw_frame_inspector(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "CCSDS TELEMETRY FRAME INSPECTOR // SPOOFED DETECTED: {} | QUARANTINED: {}",
+                    "STATION DATA FRAMES   FALSE {}   SET ASIDE {}",
                     self.inspector.spoof_detected_count, self.inspector.quarantined_count
                 ))
                 .font(FontId::monospace(11.5))
-                .strong(),
+                .color(AMBER),
             );
-            if ui
-                .button(RichText::new("RUN CRC AUDIT").font(FontId::monospace(10.5)))
-                .clicked()
-            {
+            if ui.button("CHECK ALL").on_hover_text("AUDIT: work out every checksum again").clicked() {
                 self.execute_command("AUDIT");
             }
         });
+        ui.label(
+            RichText::new("Each line is one packet. Its last two bytes should match its contents. A red one was not written by this station.")
+                .size(13.0)
+                .color(DIM),
+        );
 
         let mut quarantine_target = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for f in self.inspector.frames.iter().rev() {
                 let crc_ok = f.computed_crc == f.packet_crc;
                 let row_col = if f.quarantined {
-                    Color32::from_rgb(105, 130, 115)
+                    DIM
                 } else if !crc_ok || f.spoof_flag {
-                    Color32::from_rgb(240, 95, 75)
+                    RED
                 } else {
-                    Color32::from_rgb(175, 235, 205)
+                    TEXT
                 };
 
                 let mut hex_str = String::with_capacity(96);
@@ -2366,15 +2582,15 @@ impl LunarTerminalApp {
 
                 ui.horizontal(|ui| {
                     let status_tag = if f.quarantined {
-                        "[PURGED]"
+                        "[ASIDE]"
                     } else if !crc_ok {
-                        "[CRC-ERR]"
+                        "[FALSE]"
                     } else {
-                        "[VALID]  "
+                        "[OK]    "
                     };
                     ui.label(
                         RichText::new(format!(
-                            "#{} {:<8} {} {} (CALC:{:04X}/PKT:{:04X})",
+                            "#{} {:<8} {} {} {:04X}/{:04X}",
                             f.frame_id,
                             f.subsystem,
                             status_tag,
@@ -2382,12 +2598,12 @@ impl LunarTerminalApp {
                             f.computed_crc,
                             f.packet_crc
                         ))
-                        .font(FontId::monospace(10.5))
+                        .font(FontId::monospace(10.0))
                         .color(row_col),
                     );
                     if !f.quarantined && !crc_ok {
                         if ui
-                            .button(RichText::new("QUARANTINE").font(FontId::monospace(10.0)))
+                            .button(RichText::new("SET ASIDE").font(FontId::monospace(10.0)))
                             .clicked()
                         {
                             quarantine_target = Some(f.frame_id);
@@ -2403,38 +2619,26 @@ impl LunarTerminalApp {
     }
 
     fn draw_astrometry_clock_view(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new(format!(
+                "CLOCK {:+.1} μs OFF, DRIFTING {:.2} μs/s   STAR TRACKER OFF BY {:+.2}°, {:+.2}°",
+                self.inst.rb_clock_drift_us,
+                self.inst.rb_clock_rate_us_s,
+                self.inst.tracker_bias_ra_deg,
+                self.inst.tracker_bias_dec_deg
+            ))
+            .font(FontId::monospace(11.5))
+            .color(AMBER),
+        );
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!(
-                    "ASTROMETRIC STAR-TRACKER & RUBIDIUM CLOCK // RB DRIFT: {:+.2} μs ({:.3} μs/s) | BIAS: ({:+.3}°, {:+.3}°)",
-                    self.inst.rb_clock_drift_us,
-                    self.inst.rb_clock_rate_us_s,
-                    self.inst.tracker_bias_ra_deg,
-                    self.inst.tracker_bias_dec_deg
-                ))
-                .font(FontId::monospace(11.5))
-                .strong()
-                .color(Color32::from_rgb(245, 200, 75)),
-            );
-            if ui
-                .button(RichText::new("DISCIPLINE RB CLOCK (1PPS)").font(FontId::monospace(10.5)))
-                .clicked()
-            {
-                self.execute_command("CALIBRATE CLOCK");
+            for (label, command) in [("SET CLOCK", "CALIBRATE CLOCK"), ("ZERO TRACKER", "CALIBRATE TRACKER")] {
+                if ui.button(label).clicked() {
+                    self.execute_command(command);
+                }
             }
-            if ui
-                .button(RichText::new("ZERO TRACKER ON QUASAR").font(FontId::monospace(10.5)))
-                .clicked()
-            {
-                self.execute_command("CALIBRATE TRACKER");
-            }
+            ui.label(RichText::new("TURN TO QUASAR").font(FontId::monospace(10.0)).color(DIM));
             for q in self.truth.quasars.clone() {
-                if ui
-                    .button(
-                        RichText::new(format!("SLEW {}", q.catalog_id)).font(FontId::monospace(10.0)),
-                    )
-                    .clicked()
-                {
+                if ui.button(q.catalog_id.to_string()).clicked() {
                     self.execute_command(&format!("SLEW {:.2} {:.2}", q.ra_deg, q.dec_deg));
                 }
             }
@@ -2444,11 +2648,11 @@ impl LunarTerminalApp {
         let desired_size = Vec2::new(ui.available_width(), ui.available_height());
         let (rect, _) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 11, 9));
+        painter.rect_filled(rect, 0.0, WELL);
 
         let center = rect.center();
         let rad = (rect.width().min(rect.height()) * 0.42).max(24.0);
-        let grat = Stroke::new(0.85, Color32::from_rgb(26, 58, 44));
+        let grat = Stroke::new(0.85, GRID);
         for f in [0.25, 0.5, 0.75, 1.0] {
             painter.circle_stroke(center, rad * f, grat);
         }
@@ -2476,18 +2680,18 @@ impl LunarTerminalApp {
                     true_pos.x + self.inst.tracker_bias_ra_deg * scale * 6.0,
                     true_pos.y - self.inst.tracker_bias_dec_deg * scale * 6.0,
                 );
-                painter.circle_stroke(true_pos, 5.0, Stroke::new(1.3, Color32::from_rgb(0, 230, 145)));
-                painter.circle_filled(app_pos, 3.5, Color32::from_rgb(245, 105, 75));
+                painter.circle_stroke(true_pos, 5.0, Stroke::new(1.3, GREEN));
+                painter.circle_filled(app_pos, 3.5, RED);
                 painter.line_segment(
                     [true_pos, app_pos],
-                    Stroke::new(1.0, Color32::from_rgb(245, 200, 75)),
+                    Stroke::new(1.0, AMBER),
                 );
                 painter.text(
                     true_pos + Vec2::new(8.0, -6.0),
                     egui::Align2::LEFT_CENTER,
                     format!("{} ({:.1} Jy)", q.catalog_id, q.flux_jy),
                     FontId::monospace(10.5),
-                    Color32::from_rgb(185, 235, 205),
+                    TEXT,
                 );
             }
         }
@@ -2509,14 +2713,14 @@ impl LunarTerminalApp {
             cme_status,
             FontId::monospace(11.0),
             if self.truth.cme_storm_active {
-                Color32::from_rgb(245, 105, 75)
+                RED
             } else {
-                Color32::from_rgb(110, 220, 170)
+                GREEN
             },
         );
 
         self.apply_crt_overlay(&painter, rect);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
     fn draw_comms_uplink_view(&mut self, ui: &mut egui::Ui) {
@@ -2525,19 +2729,19 @@ impl LunarTerminalApp {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "ORBITAL RELAY & L2 DIRECTIVE CONSOLE // LRO (NORAD 35315): EL {:+.1}° | RNG {:.0} km | INC {:.2}° | OMEGA-KEY: {}",
+                    "MESSAGES FROM EARTH   LUNAR RECONNAISSANCE ORBITER {:+.0}° UP, {:.0} km AWAY, ORBIT {:.1}°   OMEGA KEY {}",
                     snap.lro_elevation_deg,
                     snap.lro_range_km,
                     snap.lro_inclination_deg,
                     if self.comms.cipher_key_unlocked {
                         "UNLOCKED"
                     } else {
-                        "LOCKED (REQ STAGE 2)"
+                        "LOCKED"
                     }
                 ))
                 .font(FontId::monospace(11.5))
                 .strong()
-                .color(Color32::from_rgb(95, 205, 255)),
+                .color(BLUE),
             );
             if ui
                 .button(RichText::new("DECRYPT ALL PENDING").font(FontId::monospace(10.5)))
@@ -2578,17 +2782,17 @@ impl LunarTerminalApp {
                     .show(ui, |ui| {
                         for d in &self.comms.directives {
                             let frame_col = if d.replied {
-                                Color32::from_rgb(0, 225, 135)
+                                GREEN
                             } else if d.decrypted {
-                                Color32::from_rgb(245, 200, 75)
+                                AMBER
                             } else if d.received {
-                                Color32::from_rgb(240, 105, 75)
+                                RED
                             } else {
-                                Color32::from_rgb(80, 105, 90)
+                                DIM
                             };
 
                             egui::Frame::none()
-                                .fill(Color32::from_rgb(13, 19, 16))
+                                .fill(WELL)
                                 .stroke(Stroke::new(1.0, frame_col))
                                 .inner_margin(8.0)
                                 .show(ui, |ui| {
@@ -2646,7 +2850,7 @@ impl LunarTerminalApp {
                                                             d.auth_code
                                                         ))
                                                         .font(FontId::monospace(10.5))
-                                                        .color(Color32::from_rgb(0, 235, 150)),
+                                                        .color(GREEN),
                                                     )
                                                     .clicked()
                                                 {
@@ -2659,7 +2863,7 @@ impl LunarTerminalApp {
                                                         d.auth_code
                                                     ))
                                                     .font(FontId::monospace(10.5))
-                                                    .color(Color32::from_rgb(0, 225, 135)),
+                                                    .color(GREEN),
                                                 );
                                             }
                                         });
@@ -2688,11 +2892,11 @@ impl LunarTerminalApp {
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(right_w, radar_h), egui::Sense::hover());
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 11, 9));
+                painter.rect_filled(rect, 0.0, WELL);
 
                 let center = rect.center();
                 let rad = (rect.width().min(rect.height()) * 0.42).max(24.0);
-                let grat = Stroke::new(0.85, Color32::from_rgb(26, 58, 44));
+                let grat = Stroke::new(0.85, GRID);
                 for f in [0.33, 0.66, 1.0] {
                     painter.circle_stroke(center, rad * f, grat);
                 }
@@ -2712,9 +2916,9 @@ impl LunarTerminalApp {
                     center.y - lro_r * lro_az.sin(),
                 );
                 let lro_col = if snap.lro_elevation_deg > 0.0 {
-                    Color32::from_rgb(95, 205, 255)
+                    BLUE
                 } else {
-                    Color32::from_rgb(240, 105, 75)
+                    RED
                 };
                 painter.circle_filled(lro_pos, 4.5, lro_col);
                 painter.text(
@@ -2733,9 +2937,9 @@ impl LunarTerminalApp {
                     center.y - l2_r * l2_az.sin(),
                 );
                 let l2_col = if self.truth.l2_relay_elevation_deg > 0.0 {
-                    Color32::from_rgb(0, 230, 145)
+                    GREEN
                 } else {
-                    Color32::from_rgb(245, 175, 55)
+                    AMBER
                 };
                 painter.circle_stroke(l2_pos, 5.0, Stroke::new(1.4, l2_col));
                 painter.text(
@@ -2747,7 +2951,7 @@ impl LunarTerminalApp {
                 );
 
                 self.apply_crt_overlay(&painter, rect);
-                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
             });
         });
     }
@@ -2756,6 +2960,10 @@ impl LunarTerminalApp {
 impl eframe::App for LunarTerminalApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.draw_frame(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.autosave();
     }
 }
 
@@ -2766,8 +2974,8 @@ impl LunarTerminalApp {
         };
         let done = self.tutorial.step_is_done();
         let status = self.tutorial.status(self);
-        let green = Color32::from_rgb(0, 230, 145);
-        let amber = Color32::from_rgb(245, 200, 75);
+        let green = GREEN;
+        let amber = AMBER;
 
         egui::TopBottomPanel::top("tutorial_panel").show(ctx, |ui| {
             ui.add_space(3.0);
@@ -2789,7 +2997,7 @@ impl LunarTerminalApp {
                     ui.label(
                         RichText::new(status)
                             .font(FontId::monospace(12.0))
-                            .color(Color32::from_rgb(95, 205, 255)),
+                            .color(BLUE),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2823,6 +3031,17 @@ impl LunarTerminalApp {
     }
 
     fn draw_frame(&mut self, ctx: &egui::Context) {
+        if self.on_title {
+            theme::apply(ctx);
+            self.last_frame_time = ctx.input(|i| i.time);
+            self.observatory.watch(self.use_live_data, false, self.live_view.tab, 0);
+            self.audio_bridge.enabled.store(self.audio_enabled, Ordering::Relaxed);
+            self.audio_bridge.mode.store(3, Ordering::Relaxed);
+            AudioBridge::store_f32(&self.audio_bridge.volume, self.audio_volume);
+            ctx.request_repaint();
+            self.draw_title(ctx);
+            return;
+        }
         self.handle_hotkeys(ctx);
 
         let now = ctx.input(|i| i.time);
@@ -2839,17 +3058,21 @@ impl LunarTerminalApp {
             self.live_view.tab,
             self.live_view.sun_band,
         );
-        self.update_simulation(dt as f32);
         ctx.request_repaint();
+        if ctx.input(|i| i.key_pressed(Key::Escape)) && self.card.is_none() {
+            self.open_title();
+            return;
+        }
+        // The station waits while the player reads a card.
+        if !self.draw_card(ctx) {
+            self.update_simulation(dt as f32);
+        }
 
-        let mut style = (*ctx.style()).clone();
-        style.visuals.window_fill = Color32::from_rgb(10, 14, 12);
-        style.visuals.panel_fill = Color32::from_rgb(10, 14, 12);
-        style.visuals.override_text_color = Some(Color32::from_rgb(185, 235, 205));
-        ctx.set_style(style);
+        theme::apply(ctx);
+        self.draw_notices(ctx, dt as f32);
 
         if self.show_debrief_modal {
-            egui::Window::new("POST-MISSION DEBRIEFING REPORT")
+            egui::Window::new("OPERATOR'S REPORT")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -2858,360 +3081,16 @@ impl LunarTerminalApp {
                         ui.label(RichText::new(text).font(FontId::monospace(11.5)));
                     }
                     ui.add_space(8.0);
-                    if ui.button("CLOSE DEBRIEFING").clicked() {
+                    if ui.button("CLOSE").clicked() {
                         self.show_debrief_modal = false;
                     }
                 });
         }
 
-        egui::TopBottomPanel::top("telemetry_header").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("DAEDALUS-01")
-                        .font(FontId::monospace(14.0))
-                        .strong()
-                        .color(Color32::from_rgb(0, 220, 130)),
-                );
-                ui.separator();
-                ui.label(
-                    RichText::new(format!("MET:{:.0}s", self.truth.mission_time_sec))
-                        .font(FontId::monospace(12.0)),
-                );
-                ui.separator();
-                let bat_pct = (self.facility.battery_wh / self.facility.battery_capacity_wh) * 100.0;
-                ui.label(
-                    RichText::new(format!(
-                        "PWR:{:+.0}W ({:.0}%)",
-                        self.facility.net_power_w, bat_pct
-                    ))
-                    .font(FontId::monospace(12.0)),
-                );
-                ui.separator();
-                ui.label(
-                    RichText::new(format!(
-                        "BAY:{:.0}K | CRYO:{:.1}K",
-                        self.facility.bay_temp_k, self.inst.cryo_temp_k
-                    ))
-                    .font(FontId::monospace(12.0)),
-                );
-                ui.separator();
-                let relay_status = if self.truth.l2_relay_elevation_deg > 0.0 {
-                    format!("RELAY:+{:.1}° [LOCK]", self.truth.l2_relay_elevation_deg)
-                } else {
-                    format!("RELAY:{:.1}° [OCCULT]", self.truth.l2_relay_elevation_deg)
-                };
-                ui.label(RichText::new(relay_status).font(FontId::monospace(12.0)));
-                ui.separator();
-                ui.checkbox(&mut self.use_live_data, "LIVE FEED");
-                ui.label(
-                    RichText::new(&self.live_status_banner)
-                        .font(FontId::monospace(11.0))
-                        .color(if self.use_live_data {
-                            Color32::from_rgb(95, 205, 255)
-                        } else {
-                            Color32::from_rgb(130, 155, 140)
-                        }),
-                );
-            });
-
-            ui.separator();
-
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                let short_labels = [
-                    "F1:VLF/FOLD",
-                    "F2:SEISMIC",
-                    "F3:PHOTOM",
-                    "F4:STOKES",
-                    "F5:SEARCH",
-                    "F6:(u,v)CLEAN",
-                    "F7:21-CM",
-                    "F8:ROVER",
-                    "F9:CCSDS",
-                    "F10:CAL/CLK",
-                    "F11:L2/LRO",
-                    "F12:LIVE",
-                ];
-                for idx in 0..short_labels.len() {
-                    if let Some(mode) = InstrumentMode::from_hotkey_index(idx) {
-                        let selected = self.inst.mode == mode;
-                        let btn = egui::SelectableLabel::new(
-                            selected,
-                            RichText::new(short_labels[idx]).font(FontId::monospace(11.5)),
-                        );
-                        if ui.add(btn).clicked() {
-                            self.switch_mode(mode);
-                        }
-                    }
-                }
-                ui.separator();
-                ui.label(
-                    RichText::new(self.campaign.current_objective())
-                        .font(FontId::monospace(11.0))
-                        .color(Color32::from_rgb(245, 200, 75)),
-                );
-            });
-        });
-
+        self.draw_header(ctx);
         self.draw_tutorial(ctx);
-
-        egui::TopBottomPanel::bottom("console_panel")
-            .resizable(true)
-            .default_height(132.0)
-            .show(ctx, |ui| {
-                let total_w = ui.available_width();
-                let log_w = (total_w * 0.66).max(420.0);
-                let ops_w = (total_w - log_w - 10.0).max(240.0);
-
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(log_w);
-                        egui::ScrollArea::vertical()
-                            .max_height(92.0)
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                for line in &self.logs {
-                                    let color = if line.contains("CRIT:") || line.contains("ALERT:") {
-                                        Color32::from_rgb(240, 105, 75)
-                                    } else if line.contains("EVENT [")
-                                        || line.contains("COMMS [")
-                                        || line.contains("CAMPAIGN [")
-                                        || line.contains("SPACE-WX [")
-                                        || line.contains("USGS:")
-                                    {
-                                        Color32::from_rgb(245, 200, 75)
-                                    } else {
-                                        Color32::from_rgb(185, 235, 205)
-                                    };
-                                    ui.label(
-                                        RichText::new(line)
-                                            .font(FontId::monospace(11.0))
-                                            .color(color),
-                                    );
-                                }
-                            });
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("CMD>").font(FontId::monospace(12.5)).strong());
-                            let resp = ui.add(
-                                egui::TextEdit::singleline(&mut self.cmd_input)
-                                    .font(FontId::monospace(12.5))
-                                    .desired_width(ui.available_width()),
-                            );
-                            if self.focus_cmd {
-                                self.focus_cmd = false;
-                                resp.request_focus();
-                            }
-                            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                let cmd = self.cmd_input.clone();
-                                self.cmd_input.clear();
-                                self.execute_command(&cmd);
-                                resp.request_focus();
-                            }
-                        });
-                    });
-
-                    ui.separator();
-
-                    ui.vertical(|ui| {
-                        ui.set_width(ops_w);
-                        ui.horizontal(|ui| {
-                            if ui
-                                .button(RichText::new("DEBRIEF").font(FontId::monospace(10.0)))
-                                .clicked()
-                            {
-                                self.execute_command("DEBRIEF");
-                            }
-                            if ui
-                                .button(RichText::new("SAVE").font(FontId::monospace(10.0)))
-                                .clicked()
-                            {
-                                self.execute_command("SAVE");
-                            }
-                            if ui
-                                .button(RichText::new("LOAD").font(FontId::monospace(10.0)))
-                                .clicked()
-                            {
-                                self.execute_command("LOAD");
-                            }
-                            if ui
-                                .button(RichText::new("EXPORT").font(FontId::monospace(10.0)))
-                                .clicked()
-                            {
-                                self.execute_command("EXPORT");
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            if ui
-                                .button(RichText::new("DECRYPT L2").font(FontId::monospace(10.0)))
-                                .clicked()
-                            {
-                                self.execute_command("DECRYPT");
-                            }
-                            if ui
-                                .button(RichText::new("COMMS TAB").font(FontId::monospace(10.0)))
-                                .clicked()
-                            {
-                                self.switch_mode(InstrumentMode::CommsUplink);
-                            }
-                        });
-                        for d in &self.comms.directives {
-                            if d.received {
-                                let badge = if d.replied {
-                                    "[OK]"
-                                } else if d.decrypted {
-                                    "[OPEN]"
-                                } else {
-                                    "[ENC]"
-                                };
-                                ui.label(
-                                    RichText::new(format!("{} {} {}", badge, d.id, d.title))
-                                        .font(FontId::monospace(10.0)),
-                                );
-                            }
-                        }
-                    });
-                });
-            });
-
-        egui::SidePanel::left("control_deck")
-            .resizable(false)
-            .default_width(345.0)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("ARRAY POINTING (J2000 SKY MAP)")
-                            .font(FontId::monospace(11.5))
-                            .strong(),
-                    );
-                    self.draw_sky_map(ui);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "ACT: {:.2}°, {:+.2}°",
-                                self.inst.actual_ra, self.inst.actual_dec
-                            ))
-                            .font(FontId::monospace(10.5)),
-                        );
-                        ui.checkbox(&mut self.inst.libration_comp_enabled, "LIB COMP (+40W)");
-                    });
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.inst.target_ra, 0.0..=360.0)
-                                .text("TGT RA°"),
-                        )
-                        .changed()
-                    {
-                        self.fold.reset();
-                    }
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.inst.target_dec, -90.0..=90.0)
-                                .text("TGT DEC°"),
-                        )
-                        .changed()
-                    {
-                        self.fold.reset();
-                    }
-
-                    ui.separator();
-                    ui.label(
-                        RichText::new("DSP, EPOCH FOLD & CPAL AUDIO")
-                            .font(FontId::monospace(11.5))
-                            .strong(),
-                    );
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.inst.bfo_freq_mhz, 0.5..=BAND_MHZ)
-                                .text("BFO MHz"),
-                        )
-                        .changed()
-                    {
-                        self.fold.reset();
-                    }
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.inst.dedispersion_dm, 0.0..=200.0)
-                                .text("DM pc/cm³"),
-                        )
-                        .changed()
-                    {
-                        self.fold.reset();
-                    }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut self.fold.fold_period_sec, 0.10..=4.00)
-                                    .text("FOLD P(s)"),
-                            )
-                            .changed()
-                        {
-                            self.fold.reset();
-                        }
-                        if ui.button("RST").clicked() {
-                            self.fold.reset();
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut self.audio_enabled, "AUDIO");
-                        ui.checkbox(&mut self.inst.crt_scanlines, "CRT FX");
-                        ui.add(
-                            egui::Slider::new(&mut self.audio_volume, 0.0..=1.0).text("AF GAIN"),
-                        );
-                    });
-
-                    ui.separator();
-                    ui.label(
-                        RichText::new("INTERFEROMETER NODES & FACILITY")
-                            .font(FontId::monospace(11.5))
-                            .strong(),
-                    );
-                    ui.horizontal(|ui| {
-                        for n in 0..5 {
-                            ui.checkbox(&mut self.inst.array_nodes_online[n], format!("N{}", n));
-                        }
-                    });
-                    let (sun, color) = if self.truth.is_day() {
-                        (format!("DAY: SUN {:.0}° UP", self.truth.sun_deg), Color32::from_rgb(245, 200, 75))
-                    } else {
-                        (
-                            format!("NIGHT: SUN {:.0}° DOWN", -self.truth.sun_deg),
-                            Color32::from_rgb(95, 205, 255),
-                        )
-                    };
-                    ui.label(
-                        RichText::new(format!(
-                            "{sun}, SOLAR {:.0}W{}",
-                            self.facility.generation_w - ISOTOPE_POWER_W,
-                            if self.truth.sun_simulated { " (PRACTICE)" } else { "" }
-                        ))
-                        .font(FontId::monospace(11.0))
-                        .color(color),
-                    )
-                    .on_hover_text(daedalus_sun_report(self.truth.sun_time()));
-                    ui.checkbox(&mut self.inst.cryo_active, "HELIUM CRYOCOOLER (+175W)");
-                    ui.checkbox(&mut self.inst.high_voltage_enabled, "ARRAY PREAMP HV (+130W)");
-                    ui.checkbox(
-                        &mut self.facility.radiators_deployed,
-                        format!("RADIATORS ({:.0}% HP)", self.facility.radiator_health_pct),
-                    );
-                    let can_tx =
-                        self.truth.l2_relay_elevation_deg > 0.0 && self.facility.storage_mb > 0.1;
-                    if ui
-                        .add_enabled(
-                            can_tx || self.facility.transmitting,
-                            egui::Button::new(
-                                RichText::new("TRANSMIT PACKETS TO RELAY (+145W)")
-                                    .font(FontId::monospace(10.5)),
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.execute_command("TX");
-                    }
-                });
-            });
+        self.draw_console(ctx);
+        self.draw_control_deck(ctx);
 
         egui::CentralPanel::default().show(ctx, |ui| match self.inst.mode {
             InstrumentMode::VlfRadioArray => {
@@ -3225,7 +3104,7 @@ impl LunarTerminalApp {
                         ui.set_width(left_w);
                         ui.label(
                             RichText::new(format!(
-                                "DYNAMIC WATERFALL [0.0—30.0 MHz] // BFO: {:.2} MHz",
+                                "RADIO SKY, NEWEST AT THE TOP, 0-30 MHz (LISTENING AT {:.2})",
                                 self.inst.bfo_freq_mhz
                             ))
                             .font(FontId::monospace(11.5))
@@ -3239,7 +3118,7 @@ impl LunarTerminalApp {
                         let half_h = ((avail_h - 52.0) * 0.5).max(120.0);
 
                         ui.label(
-                            RichText::new("REAL-TIME FFT PSD (dBFS vs MHz)")
+                            RichText::new("SPECTRUM NOW (dB AGAINST MHz)")
                                 .font(FontId::monospace(11.5))
                                 .strong(),
                         );
@@ -3261,7 +3140,7 @@ impl LunarTerminalApp {
                             .show(ui, |plot_ui| {
                                 plot_ui.line(
                                     Line::new(psd_points)
-                                        .color(Color32::from_rgb(0, 230, 140))
+                                        .color(GREEN)
                                         .width(1.5),
                                 );
                             });
@@ -3269,7 +3148,7 @@ impl LunarTerminalApp {
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(format!(
-                                "EPOCH FOLD (P={:.4}s | N={} | SNR={:.2}σ{})",
+                                "PULSE FOLD: PERIOD {:.4}s, {} SAMPLES, {:.2}σ{}",
                                 self.fold.fold_period_sec,
                                 self.fold.total_samples,
                                 self.fold.snr_sigma,
@@ -3294,7 +3173,7 @@ impl LunarTerminalApp {
                             .show(ui, |plot_ui| {
                                 plot_ui.line(
                                     Line::new(fold_points)
-                                        .color(Color32::from_rgb(245, 195, 65))
+                                        .color(AMBER)
                                         .width(1.8),
                                 );
                             });
@@ -3302,34 +3181,7 @@ impl LunarTerminalApp {
                 });
             }
             InstrumentMode::Seismometer => self.draw_triaxial_seismic_view(ui),
-            InstrumentMode::TransitPhotometer => {
-                ui.label(
-                    RichText::new(if self.truth.is_day() {
-                        "TRANSIT PHOTOMETRY (RELATIVE FLUX) // DAYTIME: SCATTERED SUNLIGHT ADDS NOISE"
-                    } else {
-                        "TRANSIT PHOTOMETRY (RELATIVE FLUX) // LUNAR NIGHT: BEST CONDITIONS"
-                    })
-                        .font(FontId::monospace(11.5))
-                        .strong(),
-                );
-                let points: PlotPoints = self
-                    .photometer_buffer
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &v)| [i as f64, v as f64])
-                    .collect();
-                Plot::new("photometer_plot")
-                    .height(ui.available_height())
-                    .include_y(0.985)
-                    .include_y(1.005)
-                    .show(ui, |plot_ui| {
-                        plot_ui.line(
-                            Line::new(points)
-                                .color(Color32::from_rgb(90, 200, 255))
-                                .width(1.5),
-                        );
-                    });
-            }
+            InstrumentMode::TransitPhotometer => self.draw_planet_hunt(ui),
             InstrumentMode::PolarizationScope => self.draw_polarization_scope(ui),
             InstrumentMode::BlindSearchMatrix => self.draw_blind_search_matrix(ui),
             InstrumentMode::InterferometerUv => self.draw_interferometer_view(ui),
@@ -3339,6 +3191,9 @@ impl LunarTerminalApp {
             InstrumentMode::AstrometryClock => self.draw_astrometry_clock_view(ui),
             InstrumentMode::CommsUplink => self.draw_comms_uplink_view(ui),
             InstrumentMode::LiveSky => self.draw_live_view(ui),
+            InstrumentMode::PulsarAtlas => self.draw_atlas(ui),
+            InstrumentMode::Decoder => self.draw_decoder(ui),
+            InstrumentMode::Archive => self.draw_archive(ui),
         });
     }
 }
@@ -3658,12 +3513,32 @@ mod tests {
         run_until(&mut app, "relay rise", 300.0, relay_up);
         app.execute_command("DECRYPT");
         app.execute_command("REPLY OMEGA-00");
-        run_until(&mut app, "campaign complete", 60.0, |a| a.campaign.campaign_complete);
+        run_until(&mut app, "chapter 5", 60.0, |a| a.campaign.chapter == 5);
+
+        app.aim_at_anomaly();
+        run_until(&mut app, "whole message", 240.0, |a| {
+            (0..message::PAGE_COUNT).all(|i| a.progress.message.is_received(&a.message_pages, i))
+        });
+        app.choose_ending(Ending::Answer);
+        assert!(app.progress.message.ending.is_none(), "ended before reading the message");
+        for i in 0..message::PAGE_COUNT {
+            let p = &app.message_pages[i];
+            app.progress.message.open_page = i;
+            app.progress.message.dials[i] =
+                message::Dials { width: p.width, start: p.start, invert: p.inverted };
+            assert!(app.progress.message.check(&app.message_pages));
+        }
+        app.choose_ending(Ending::Listen);
+        wait(&mut app, 0.1);
+        assert!(app.campaign.campaign_complete);
+        assert!(app.progress.medals.iter().any(|m| m == "end"));
+        assert_eq!(app.progress.cards_seen, 5);
 
         println!("campaign: {:.0} s, battery {:.0} Wh", app.truth.mission_time_sec - start, app.facility.battery_wh);
         let report = fs::read_to_string(&app.debrief_path).unwrap();
         fs::remove_file(&app.debrief_path).unwrap();
-        assert!(report.contains("4/4 COMPLETED"));
+        assert!(report.contains("5/5 COMPLETED"));
+        assert!(report.contains("You left the silence as it was"));
         assert!(report.contains(&format!("P = {:.4}s", app.truth.anomaly.period_sec)));
     }
 
@@ -3954,10 +3829,50 @@ mod tests {
     }
 
     #[test]
+    fn test_drawing_leaves_the_tuning_alone() {
+        let mut app = offline_app();
+        app.execute_command("SURVEY B0525+21");
+        app.inst.dedispersion_dm = 50.934;
+        app.fold.fold_period_sec = 3.74552;
+        let ctx = egui::Context::default();
+        for n in 0..40 {
+            app.card = None;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                time: Some(1.0 + n as f64 / 30.0),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.draw_frame(ctx));
+        }
+        assert_eq!(app.inst.target_ra, 82.20);
+        assert_eq!(app.inst.dedispersion_dm, 50.934);
+        assert_eq!(app.fold.fold_period_sec, 3.74552);
+        assert!(app.fold.elapsed_sec > 1.0, "fold restarted by drawing");
+    }
+
+    #[test]
+    fn test_every_atlas_pulsar_can_be_found() {
+        for p in pulsars::ATLAS {
+            let mut app = offline_app();
+            app.truth.mission_time_sec = noon_and_midnight().1;
+            app.execute_command(&format!("SURVEY {}", p.name));
+            run_until(&mut app, p.name, 60.0, |a| a.inst.angular_separation(p.ra_deg, p.dec_deg) < 2.5);
+            wait(&mut app, 2.0);
+            app.execute_command("AUTOLOCK");
+            run_until(&mut app, p.name, 90.0, |a| !a.progress.pulsars.is_empty());
+            assert_eq!(app.progress.pulsars, [p.name]);
+            // Pointing elsewhere puts the receiver back to normal.
+            app.execute_command("SLEW 180 -60");
+            app.update_simulation(0.03);
+            assert_eq!(app.truth.sources.len(), 3);
+        }
+    }
+
+    #[test]
     fn test_every_screen_draws() {
         let mut app = offline_app();
         let ctx = egui::Context::default();
-        for idx in 0..12 {
+        for idx in 0..15 {
             app.switch_mode(InstrumentMode::from_hotkey_index(idx).unwrap());
             for n in 0..3 {
                 let input = egui::RawInput {

@@ -9,6 +9,7 @@ pub enum UiSoundCue {
     ModeSwitch = 2,
     AlertChime = 3,
     ConfirmAck = 4,
+    Discovery = 5,
 }
 
 /// Lock-free atomic state shared with the real-time cpal audio callback thread
@@ -110,6 +111,10 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
 
                     let dt_s = 1.0 / sample_rate;
                     clock_sec += dt_s;
+                    // Wrapped, because a large f32 clock turns tones rough
+                    if mode == 3 && clock_sec > 7.145 * 8.0 {
+                        clock_sec = 0.0;
+                    }
 
                     // 1. Scientific Instrument Sonification
                     let sci_sample = match mode {
@@ -124,6 +129,20 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                             let freq = (440.0 + delta).clamp(180.0, 880.0);
                             phase_carrier = (phase_carrier + freq * dt_s).fract();
                             (phase_carrier * 2.0 * PI).sin() * 0.22 + white * 0.015
+                        }
+                        3 => {
+                            // Title screen: a low, slowly breathing chord over the beat of B0329+54
+                            let t = clock_sec;
+                            let voice = |hz: f32, rate: f32| {
+                                (t * hz).fract().mul_add(2.0 * PI, 0.0).sin() * (0.6 + 0.4 * (t * rate).sin())
+                            };
+                            let chord = voice(55.0, 0.21) * 0.30
+                                + voice(82.5, 0.17) * 0.20
+                                + voice(110.0, 0.13) * 0.12
+                                + voice(130.8, 0.11) * 0.08;
+                            let beat = (clock_sec / 0.7145).fract();
+                            let tick = (beat * 2.0 * PI * 340.0).sin() * (-beat * 26.0).exp() * 0.16;
+                            white * 0.012 + chord * 0.55 + tick
                         }
                         _ => {
                             let p_phase = (clock_sec / period).fract();
@@ -185,6 +204,19 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                                     let freq = if cue_timer < 0.08 { 660.0 } else { 990.0 };
                                     phase_ui = (phase_ui + freq * dt_s).fract();
                                     ui_sample = (phase_ui * 2.0 * PI).sin() * 0.35;
+                                } else {
+                                    active_cue = 0;
+                                }
+                            }
+                            5 => {
+                                // Discovery: four rising bell notes (1.5s)
+                                if cue_timer < 1.5 {
+                                    for (n, hz) in [523.25, 659.25, 783.99, 1046.5].into_iter().enumerate() {
+                                        let since = cue_timer - n as f32 * 0.13;
+                                        if since > 0.0 {
+                                            ui_sample += (since * hz * 2.0 * PI).sin() * (-since * 4.0).exp() * 0.2;
+                                        }
+                                    }
                                 } else {
                                     active_cue = 0;
                                 }

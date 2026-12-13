@@ -1,0 +1,250 @@
+//! The story: chapter cards, the station archive, commendations and endings.
+
+use crate::app::LunarTerminalApp;
+use crate::message::{Ending, MessageState};
+use crate::pulsars::ATLAS;
+use crate::transit::{PlanetHunt, STARS};
+use serde::{Deserialize, Serialize};
+
+/// Everything the player has collected. Saved with the game.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    pub entries: Vec<String>,
+    pub unread: Vec<String>,
+    pub medals: Vec<String>,
+    pub pulsars: Vec<String>,
+    /// The atlas pulsar the receiver is set up for.
+    pub survey: Option<String>,
+    pub planets: Vec<String>,
+    pub hunt: PlanetHunt,
+    pub message: MessageState,
+    /// The last chapter whose opening card was shown.
+    pub cards_seen: u8,
+    pub played_sec: f64,
+    pub slept_through_night: bool,
+    pub heard_earthquake: bool,
+}
+
+pub struct Card {
+    pub kicker: String,
+    pub title: String,
+    pub body: Vec<String>,
+    pub button: &'static str,
+}
+
+impl Card {
+    fn new(kicker: &str, title: &str, body: &[&str], button: &'static str) -> Self {
+        Self {
+            kicker: kicker.into(),
+            title: title.into(),
+            body: body.iter().map(|s| s.to_string()).collect(),
+            button,
+        }
+    }
+}
+
+pub fn chapter_name(chapter: u8) -> &'static str {
+    match chapter {
+        1 => "First Light",
+        2 => "Before the Stars",
+        3 => "Something Is Ticking",
+        4 => "The Wrong Frames",
+        _ => "The Hole in the Noise",
+    }
+}
+
+pub fn chapter_card(chapter: u8) -> Card {
+    let body: &[&str] = match chapter {
+        1 => &[
+            "You are the new operator at Daedalus, a radio observatory on the far side of the Moon. The Earth never rises here. Three thousand kilometres of rock keep its noise away, and that is why we built here.",
+            "The last operator, Marit Oyelaran, left on yesterday's lander. The kettle is still warm, in a manner of speaking.",
+            "First, prove the array works. There is a dead star that ticks every 0.7145 seconds. Find it, and tell Earth you can hear it.",
+        ],
+        2 => &[
+            "Good. The array hears what it should. Now the work it was built for.",
+            "Long ago, before any star had lit, the universe was dark and full of cold hydrogen. That gas left a faint dip in the radio sky. It is tens of thousands of times weaker than the Galaxy shining in front of it.",
+            "Take the Galaxy away, keep the relay satellite from spoiling the data, and see what is left.",
+        ],
+        3 => &[
+            "Earth has sent you something odd: a patch of sky, and a request not to discuss it on the open channel.",
+            "Marit's log mentions it too. She wrote, 'Not a pulsar. Pulsars slow down.'",
+            "Find it. Then find out how fast it ticks.",
+        ],
+        4 => &[
+            "Since you locked on, some of the station's own data frames have been arriving damaged. They carry our format, our headers, our counters. But we did not write them.",
+            "And Node 2 has gone quiet, out on the north-west arm.",
+            "Set one of the false frames aside, and send Perdix, the rover, to look at that mast.",
+        ],
+        _ => &[
+            "The false frames were not an attack. Set end to end, they are an invitation to keep listening.",
+            "Under the ticking there is a second layer: long strings of ones and zeros, repeating. Stay locked on the source and the decoder will write them down.",
+            "Then the strings have to be folded into pictures. Nobody on Earth can do this for you. The relay is too slow, and, for once, so are they.",
+        ],
+    };
+    Card::new(
+        &format!("CHAPTER {chapter}"),
+        chapter_name(chapter),
+        body,
+        if chapter == 1 { "TAKE THE CHAIR" } else { "CONTINUE" },
+    )
+}
+
+pub fn ending_card(ending: Ending) -> Card {
+    match ending {
+        Ending::Answer => Card::new(
+            "ENDING: THE ANSWER",
+            "You drew them a sixth mast",
+            &[
+                "You send their own picture back, with one change. Beside the crossed-out mast you draw it whole again, and next to it a small figure, waving.",
+                "The transmitter runs for forty seconds. It is the first deliberate sound ever made from the quietest place we know.",
+                "The ticking stops. For eleven minutes there is nothing. Then it starts again, at 0.7145 seconds: the beat of your calibration star. They have been listening to your first day.",
+            ],
+            "KEEP OBSERVING",
+        ),
+        Ending::Listen => Card::new(
+            "ENDING: THE LISTENER",
+            "You left the silence as it was",
+            &[
+                "You write a careful report, mark it 'equipment fault, Node 2', and put it in the drawer with Marit's. Hers says the same thing.",
+                "There is no reply, because nobody asked a question. But the next night the ticking is a little slower, and a little softer, the way you would speak to someone who has not yet decided to come to the door.",
+                "You pour two cups. It is a long night, and the hearing is good.",
+            ],
+            "KEEP OBSERVING",
+        ),
+        Ending::Share => Card::new(
+            "ENDING: THE OPEN CHANNEL",
+            "You told everyone",
+            &[
+                "Not to one office. To all of them: every dish, every school, every ham radio in every shed. Raw data, three pictures, and how to fold them.",
+                "For one evening a great many people stand outside and look at a patch of sky with nothing in it. Somebody in a car park starts counting aloud in primes, and strangers join in.",
+                "From the far side you can't see any of it. But on the night side of the Earth, just for an hour, the radio noise drops. They have all stopped to listen.",
+            ],
+            "KEEP OBSERVING",
+        ),
+    }
+}
+
+pub struct Entry {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub from: &'static str,
+    pub body: &'static str,
+    pub how: &'static str,
+    pub unlocked: fn(&LunarTerminalApp) -> bool,
+}
+
+const fn entry(
+    id: &'static str,
+    title: &'static str,
+    from: &'static str,
+    how: &'static str,
+    body: &'static str,
+    unlocked: fn(&LunarTerminalApp) -> bool,
+) -> Entry {
+    Entry { id, title, from, body, how, unlocked }
+}
+
+fn read_page(a: &LunarTerminalApp, page: usize) -> bool {
+    a.progress.message.read[page]
+}
+
+fn found(a: &LunarTerminalApp, name: &str) -> bool {
+    a.progress.pulsars.iter().any(|p| p == name)
+}
+
+pub const ENTRIES: &[Entry] = &[
+    entry("handover", "Handover note", "Marit Oyelaran, outgoing operator", "Start the game",
+        "Welcome. A few things the manual leaves out.\n\nThe array drifts, so turn libration compensation on first thing and don't argue with it. If the detector gets warm, look at the radiators before you look at anything else. Perdix, the rover, will clean them if you ask.\n\nThe relay satellite comes and goes every few minutes. Write your messages while it's down and they'll go out by themselves.\n\nAnd don't play music the first night. Listen to the hiss for a while. You will want to know what it sounds like when it's only hiss.\n\nM.",
+        |_| true),
+    entry("quiet", "Why it is quiet here", "Station manual, section 1", "Finish chapter 1",
+        "Earth is the loudest radio source in this part of the sky: television, radar, phones, power lines, and aurorae that crackle at just the wavelengths we care about.\n\nThe Moon always keeps the same face toward the Earth. From the other face, the Earth never rises. The rock in between blocks everything.\n\nBy agreement between nations this is a protected zone. Nobody transmits here without a reason. It is, as far as anyone can tell, the quietest place humans can reach.",
+        |a| a.campaign.chapter_completed[0]),
+    entry("perdix", "On the name of the rover", "Dov Kessler, engineering", "Send the rover somewhere",
+        "People ask. In the story, Daedalus had a nephew, Perdix, who was cleverer than he was. He invented the saw and the compass. Daedalus threw him off a tower out of jealousy, and a goddess turned him into a partridge on the way down.\n\nA partridge never flies high and never nests in trees. It remembers the fall.\n\nSo: a clever little machine that keeps close to the ground. Be kind to him. He's only got the one set of wheels.\n\nD.K.",
+        |a| (a.rover.pos_m[0] - 40.0).abs() > 5.0 || (a.rover.pos_m[1] + 40.0).abs() > 5.0),
+    entry("hiss", "Log: the hiss", "Marit Oyelaran, night 3", "Reach chapter 2",
+        "You stop hearing it after a day, like the sea. Then one night you hear that you're hearing it.\n\nTonight it was smoother than it should be, for about a minute, right over the array. As if somebody had put a hand on it.\n\nInstrument fault, probably. Logged as instrument fault.",
+        |a| a.campaign.chapter >= 2),
+    entry("night", "Fourteen days of dark", "Station manual, section 6", "See the Sun set, or try SUN NIGHT",
+        "Sunset here takes about an hour, and then it is night for two weeks. The ground falls to minus 170 degrees. The solar panels give nothing, and you live on the isotope generator and whatever is in the batteries.\n\nNew operators dread it. Old ones ask for it. With the Sun below the horizon, its radio bursts are blocked too, and the sky is as still as it will ever be.\n\nSwitch off what you aren't using. Then open your ears.",
+        |a| a.progress.slept_through_night),
+    entry("darkages", "What the dip means", "Note to the operator from Ruza Tamm, Earth", "Finish chapter 2",
+        "You found it. I have shown the plot to four people, and three of them had to sit down.\n\nThat little trough is hydrogen, about a hundred million years after the beginning, cooling in the dark. No stars had formed yet. There was no light of any kind except the fading glow of the start itself.\n\nEverything that ever happened came after that dip. I thought you should know what you were looking at before we bury you in error bars.\n\nR.T.",
+        |a| a.campaign.chapter_completed[1]),
+    entry("node2", "Log: Node 2", "Marit Oyelaran, night 19", "Detect the anomaly",
+        "Node 2 dropped out again. I had Dov's manual open and was about to blame the preamp when I noticed the time.\n\nIt fails every time I point at that empty patch. Not when the dish moves. When it arrives.\n\nI moved off. Node 2 came back. I moved on. It went.\n\nI did this eleven times, like a child with a light switch. Then I had the strong feeling that I was the light switch.",
+        |a| a.anomaly.stage >= 1),
+    entry("steady", "Log: too steady", "Marit Oyelaran, night 26", "Lock on to the anomaly",
+        "Pulsars slow down. Every one of them, always. They're spinning, and they're losing energy, and you can measure it in a week if you are careful.\n\nThis one does not slow down. I've been careful for a month.\n\nThere are two kinds of clock that keep perfect time. One is a clock that nobody has ever built. The other is a clock that someone keeps correcting.",
+        |a| a.anomaly.stage >= 2),
+    entry("memo", "Not for the open channel", "Ruza Tamm, Earth", "Reach chapter 4",
+        "You will have worked out by now that we knew.\n\nMarit reported it as a fault in Node 2. She reported it nine times, very politely, until somebody here read the attachments. By then her rotation was over.\n\nWe sent you because we needed someone to find it who hadn't been told it was there. If you found the same thing, it was real. I'm sorry. It was the only clean experiment we had.\n\nShe asked us to send someone patient.",
+        |a| a.campaign.chapter >= 4),
+    entry("page1", "Somebody is counting", "Your notes", "Read the first page",
+        "2, 3, 5, 7, 11.\n\nIt isn't information. Whoever sent it knows I know this. It's what you do when you knock on a door: you don't say anything with a knock except that a hand did it.",
+        |a| read_page(a, 0)),
+    entry("page2", "A drawing of my house", "Your notes", "Read the second page",
+        "I checked it against the survey map. The arms are the right lengths. The mast they crossed out is the one that is broken.\n\nYou can't see the station from anywhere but straight above, and nothing passes straight above except our own relay.\n\nSo either they are very close, or they can do something with our silence that we do with noise: use it to see by.",
+        |a| read_page(a, 1)),
+    entry("page3", "The hole in the noise", "Your notes", "Read the third page",
+        "We always assumed that if anyone found us it would be because of the racket. A century of radio, leaking out in all directions.\n\nBut everyone must make a racket. The sky is full of it. Think what it looks like from far away: a whole system hissing and crackling, and on one small moon a single round patch where it has been switched off. On purpose.\n\nNothing in nature goes quiet on purpose. We put up a sign that says WE ARE LISTENING, and we wrote it in the only ink that stands out.",
+        |a| read_page(a, 2)),
+    entry("lgm", "Little Green Men", "Station library", "Find pulsar B1919+21",
+        "In 1967 a graduate student, Jocelyn Bell Burnell, was reading a hundred metres of paper chart a week by eye. She found a quarter inch of 'scruff' that came back at the same star time each day. When she ran the recorder fast, it ticked.\n\nFor some weeks nobody could rule out that it was a message. Then she found a second one, in another part of the sky, and that was that: it's unlikely that two lots of little green men would choose the same strange way to call the same planet.\n\nSomebody has underlined the last sentence. In the margin, in Marit's hand: 'Unless.'",
+        |a| found(a, "B1919+21")),
+    entry("earth", "Home shakes", "Marit Oyelaran, night 8", "Play a real earthquake on F2",
+        "They patched the Earth's seismic feed into our vaults, to give us something to calibrate on. The ground here doesn't move with it, of course. It's just a line drawn on a line.\n\nStill. There was a big one tonight, and I watched it roll across all three traces, slow as breathing, and I thought: that is the actual floor of the actual place where everybody is.\n\nI've never felt so far away, or so fond of it.",
+        |a| a.progress.heard_earthquake),
+    entry("worlds", "Other people's suns", "Station library", "Measure a planet on F3",
+        "You never see the planet. You see the star, and then very slightly less of the star, for an hour or two, on a schedule.\n\nFrom that shadow you can get the size of a world. If you are lucky, the thin ring of sunlight that comes through its air will tell you what the air is made of.\n\nWorth remembering which way round it goes. From out there, once a year, somebody could watch the Sun dim by one part in twelve thousand. That's us. That's everyone.",
+        |a| !a.progress.planets.is_empty()),
+    entry("lighthouses", "The map on the plaque", "Station library", "Find every pulsar in the atlas",
+        "In 1972 we bolted a small metal plate to a spacecraft and threw it out of the Solar System. On it is a map to our home, for anyone who finds it. The map has no stars on it, because stars all look alike.\n\nIt has fourteen pulsars, with the beat of each scratched beside it in binary. Anyone who knows those beats can find the one place where they all line up.\n\nYou have now listened to thirteen, and your calibration star makes fourteen. You could find your own way home.",
+        |a| a.progress.pulsars.len() == ATLAS.len()),
+    entry("after", "Re: equipment fault", "Marit Oyelaran, Earth", "Finish the story",
+        "They let me read your report. It's a good report. Mine were longer and said less.\n\nI go out to the garden most evenings. You can't see the far side from here, obviously. I look at the near side and think, right behind that.\n\nI hope you turned the music on eventually. I hope you turned it off again.\n\nTell me one thing, when the relay's up and nobody is listening. The hand on the hiss. Was it there for you, too?\n\nM.",
+        |a| a.progress.message.ending.is_some()),
+];
+
+pub struct Medal {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub how: &'static str,
+    pub earned: fn(&LunarTerminalApp) -> bool,
+}
+
+pub const MEDALS: &[Medal] = &[
+    Medal { id: "light", name: "First Light", how: "Finish chapter 1", earned: |a| a.campaign.chapter_completed[0] },
+    Medal { id: "dawn", name: "Cosmic Archaeologist", how: "Find the dark-ages dip", earned: |a| a.campaign.chapter_completed[1] },
+    Medal { id: "contact", name: "Not a Pulsar", how: "Lock on to the anomaly", earned: |a| a.anomaly.stage >= 2 },
+    Medal { id: "folder", name: "Paper Folder", how: "Read all three pages", earned: |a| a.progress.message.all_read() },
+    Medal { id: "ears3", name: "Good Ears", how: "Find 3 atlas pulsars", earned: |a| a.progress.pulsars.len() >= 3 },
+    Medal { id: "ears", name: "Keeper of Lighthouses", how: "Find every atlas pulsar", earned: |a| a.progress.pulsars.len() == ATLAS.len() },
+    Medal { id: "world", name: "Shadow Watcher", how: "Measure a planet", earned: |a| !a.progress.planets.is_empty() },
+    Medal { id: "worlds", name: "Surveyor of Worlds", how: "Measure every planet", earned: |a| a.progress.planets.len() == STARS.len() },
+    Medal { id: "night", name: "Night Owl", how: "Lock on to any pulse at night", earned: |a| !a.truth.is_day() && a.fold.is_locked() },
+    Medal { id: "rover", name: "Friend of Perdix", how: "Repair Node 2 with the rover", earned: |a| a.inst.array_node_health[2] >= 95.0 },
+    Medal { id: "quake", name: "Homesick", how: "Play a real earthquake", earned: |a| a.progress.heard_earthquake },
+    Medal { id: "end", name: "Operator of Record", how: "Finish the story", earned: |a| a.progress.message.ending.is_some() },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_text_is_complete() {
+        let unique = |mut ids: Vec<&str>| {
+            let n = ids.len();
+            ids.sort_unstable();
+            ids.dedup();
+            ids.len() == n
+        };
+        assert!(unique(ENTRIES.iter().map(|e| e.id).collect()));
+        assert!(unique(MEDALS.iter().map(|m| m.id).collect()));
+        for c in 1..=5 {
+            assert!(chapter_card(c).body.len() >= 3);
+        }
+    }
+}

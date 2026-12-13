@@ -28,6 +28,9 @@ pub enum InstrumentMode {
     AstrometryClock,
     CommsUplink,
     LiveSky,
+    PulsarAtlas,
+    Decoder,
+    Archive,
 }
 
 impl InstrumentMode {
@@ -45,6 +48,9 @@ impl InstrumentMode {
             9 => Some(Self::AstrometryClock),
             10 => Some(Self::CommsUplink),
             11 => Some(Self::LiveSky),
+            12 => Some(Self::PulsarAtlas),
+            13 => Some(Self::Decoder),
+            14 => Some(Self::Archive),
             _ => None,
         }
     }
