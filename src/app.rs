@@ -64,6 +64,7 @@ pub struct LunarTerminalApp {
     pub show_debrief_modal: bool,
     pub tutorial: Tutorial,
     focus_cmd: bool,
+    meteors_held: bool,
     rfi_alert_active: bool,
     cryo_alert_active: bool,
     debrief_path: PathBuf,
@@ -162,6 +163,7 @@ impl LunarTerminalApp {
             show_debrief_modal: false,
             tutorial: Tutorial::start(),
             focus_cmd: false,
+            meteors_held: true,
             rfi_alert_active: false,
             cryo_alert_active: false,
             debrief_path: "daedalus_debrief.txt".into(),
@@ -616,6 +618,13 @@ impl LunarTerminalApp {
 
     pub fn update_simulation(&mut self, dt: f32) {
         self.truth.step(dt as f64, self.anomaly.stage);
+        // No meteor showers until chapter 1 is done, and never start one halfway through.
+        if self.campaign.chapter_completed[0] && self.truth.micrometeorite_flux == 0.0 {
+            self.meteors_held = false;
+        }
+        if self.meteors_held {
+            self.truth.micrometeorite_flux = 0.0;
+        }
         self.apply_live_feeds();
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
@@ -3223,6 +3232,34 @@ mod tests {
         assert!(!app.tutorial.active);
         assert_eq!(app.campaign.chapter, 2);
         assert!(!app.logs.iter().any(|l| l.contains("ERR:")));
+    }
+
+    #[test]
+    fn test_meteors_wait_for_chapter_one_and_start_from_the_beginning() {
+        let mut app = offline_app();
+        let dt = 1.0 / 30.0;
+        let raw_flux = |a: &LunarTerminalApp| {
+            let mut t = a.truth.clone();
+            t.step(0.0, 0);
+            t.micrometeorite_flux
+        };
+        // Longer than one 331 s shower cycle
+        for _ in 0..(400 * 30) {
+            app.update_simulation(dt);
+            assert_eq!(app.truth.micrometeorite_flux, 0.0);
+        }
+        assert_eq!(app.facility.radiator_health_pct, 100.0);
+        assert!(!app.logs.iter().any(|l| l.contains("MICROMETEORITE")));
+
+        // Finish chapter 1 in the middle of a would-be shower.
+        run_until(&mut app, "hidden shower", 400.0, |a| raw_flux(a) > 0.5);
+        app.campaign.chapter_completed[0] = true;
+        app.campaign.chapter = 2;
+        app.update_simulation(dt);
+        assert_eq!(app.truth.micrometeorite_flux, 0.0);
+
+        run_until(&mut app, "first shower", 400.0, |a| a.truth.micrometeorite_flux > 0.0);
+        assert!(app.truth.micrometeorite_flux < 0.1, "shower started halfway");
     }
 
     #[test]
