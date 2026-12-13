@@ -1,4 +1,5 @@
 use crate::anomaly::AnomalyProfile;
+use crate::observatory::{daedalus_next_change_sec, daedalus_sun_deg};
 use crate::types::SeismicEvent;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
@@ -47,7 +48,18 @@ pub struct UniverseTruth {
     #[serde(skip)]
     pub quasars: Vec<ReferenceQuasar>,
     pub solar_flux_index: f32,
+    /// Share of full solar power available, 0 at night.
     pub solar_illumination: f32,
+    /// The Sun's height above the horizon.
+    #[serde(skip)]
+    pub sun_deg: f32,
+    /// How far the Sun's clock runs ahead of mission time: a loaded game resumes at the time it
+    /// was saved, but the Sun is always where it really is now.
+    #[serde(skip)]
+    pub sun_lead_sec: f64,
+    /// The player chose day or night with the SUN command.
+    #[serde(skip)]
+    pub sun_simulated: bool,
     pub seismic_activity: f32,
     pub l2_relay_elevation_deg: f32,
     pub micrometeorite_flux: f32,
@@ -139,7 +151,10 @@ impl UniverseTruth {
             sources: Self::sources_with(&anomaly),
             quasars: Self::default_quasars(),
             solar_flux_index: 1.0,
-            solar_illumination: 0.45,
+            solar_illumination: 1.0,
+            sun_deg: 0.0,
+            sun_lead_sec: 0.0,
+            sun_simulated: false,
             seismic_activity: 0.0,
             l2_relay_elevation_deg: 14.2,
             micrometeorite_flux: 0.0,
@@ -168,6 +183,32 @@ impl UniverseTruth {
         ((tau - (self.mission_time_sec * RELAY_RATE).rem_euclid(tau)) / RELAY_RATE) as f32
     }
 
+    pub fn sun_time(&self) -> f64 {
+        self.mission_time_sec + self.sun_lead_sec
+    }
+
+    pub fn is_day(&self) -> bool {
+        self.sun_deg > 0.0
+    }
+
+    /// Puts the Sun where it is at `real_now`, or a week into the next day or night if that
+    /// isn't what it is now.
+    pub fn set_sun(&mut self, real_now: f64, want_day: Option<bool>) {
+        self.sun_lead_sec = real_now - self.mission_time_sec;
+        let real_day = daedalus_sun_deg(real_now) > 0.0;
+        self.sun_simulated = want_day.is_some_and(|d| d != real_day);
+        if self.sun_simulated {
+            self.sun_lead_sec += daedalus_next_change_sec(real_now) + 7.0 * 86_400.0;
+        }
+        self.update_sun();
+    }
+
+    fn update_sun(&mut self) {
+        self.sun_deg = daedalus_sun_deg(self.sun_time());
+        // The panels turn to face the Sun, so they reach full power soon after sunrise.
+        self.solar_illumination = (self.sun_deg / 4.0).clamp(0.0, 1.0);
+    }
+
     /// Seconds since the active quake's origin time.
     pub fn since_quake_sec(&self) -> f32 {
         (self.mission_time_sec - self.active_quake.origin_time_sec).max(0.0) as f32
@@ -179,7 +220,7 @@ impl UniverseTruth {
         let t = self.mission_time_sec;
 
         self.l2_relay_elevation_deg = 45.0 * (t * RELAY_RATE).sin() as f32;
-        self.solar_illumination = (0.5 + 0.5 * (t * 0.008).sin() as f32).clamp(0.0, 1.0);
+        self.update_sun();
 
         // Solar CME periodic shock cycle (~65s period)
         let cme_cycle = ((t - 418_240.0) % 65.0) as f32;

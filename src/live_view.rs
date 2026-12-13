@@ -2,8 +2,8 @@
 
 use crate::app::LunarTerminalApp;
 use crate::observatory::{
-    earth_subsolar, flare_class, sun_height, unix_now, wrap_lon, Contact, Feed, Picture, SkyData,
-    SkyTab, SUN_BANDS,
+    daedalus_next_change_sec, daedalus_sun_deg, earth_subsolar, flare_class, moon_subsolar, sun_height, unix_now, wrap_lon, Contact, Feed, Picture, SkyData,
+    SkyTab, DAEDALUS, SUN_BANDS,
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
 use egui_plot::{Line, Plot, PlotPoints};
@@ -16,9 +16,6 @@ const RED: Color32 = Color32::from_rgb(240, 105, 75);
 const TEXT: Color32 = Color32::from_rgb(185, 235, 205);
 const DIM: Color32 = Color32::from_rgb(120, 150, 135);
 const PANEL_W: f32 = 290.0;
-
-/// Crater Daedalus, the player's station.
-const DAEDALUS: (f32, f32) = (-5.9, 179.4);
 
 pub struct LiveViewState {
     pub tab: SkyTab,
@@ -331,7 +328,7 @@ impl LunarTerminalApp {
                     .collect()
             })
             .show(ui, |p| p.line(Line::new(points).color(AMBER).width(1.6)));
-        line(ui, "Real M and X flares raise the noise in your receiver.", DIM);
+        line(ui, "Real M and X flares raise the noise in your receiver while the Sun is up at Daedalus.", DIM);
 
         heading(ui, "SPACE WEATHER AT EARTH");
         let wind = self.live_feeds.lock().unwrap().clone();
@@ -366,9 +363,7 @@ impl LunarTerminalApp {
             Some(pic) => {
                 let id = self.live_view.texture(ctx, "moon_map", pic);
                 globe.paint_picture(&map, id);
-                if let Some(moon) = &sky.moon {
-                    globe.paint_night(&map, moon.subsolar, 185.0, 0.03);
-                }
+                globe.paint_night(&map, moon_subsolar(unix_now()), 185.0, 0.03);
                 globe.label(&map, 0.67, 23.47, "APOLLO 11", BLUE);
                 globe.label(&map, -45.46, 177.60, "CHANG'E 4 ", BLUE);
                 globe.label(&map, -41.64, -153.99, "CHANG'E 6", BLUE);
@@ -460,16 +455,21 @@ fn moon_panel(ui: &mut egui::Ui, sky: &SkyData, live: bool) {
         line(ui, format!("AGE         {:.1} days since new Moon", m.age_days), TEXT);
         line(ui, format!("DISTANCE    {:.0} km", m.distance_km), TEXT);
         line(ui, format!("LIGHT DELAY {:.2} s each way", m.distance_km / 299_792.46), TEXT);
-
-        heading(ui, "AT CRATER DAEDALUS");
-        let up = sun_height(DAEDALUS.0, DAEDALUS.1, m.subsolar).asin().to_degrees();
-        if up > 0.0 {
-            line(ui, format!("DAYLIGHT: the Sun is {up:.0}° up"), AMBER);
-        } else {
-            line(ui, format!("NIGHT: the Sun is {:.0}° below the horizon", -up), BLUE);
-        }
-        line(ui, "A lunar day lasts about 29.5 Earth days, so the shadow edge moves half a degree an hour.", DIM);
     }
+    heading(ui, "AT CRATER DAEDALUS");
+    let now = unix_now();
+    let up = daedalus_sun_deg(now);
+    let days = daedalus_next_change_sec(now) / 86_400.0;
+    if up > 0.0 {
+        line(ui, format!("DAYLIGHT: the Sun is {up:.0}° up"), AMBER);
+        line(ui, format!("Sunset in {days:.1} days"), TEXT);
+        line(ui, "Plenty of solar power, but more heat and solar radio noise.", DIM);
+    } else {
+        line(ui, format!("NIGHT: the Sun is {:.0}° below the horizon", -up), BLUE);
+        line(ui, format!("Sunrise in {days:.1} days"), TEXT);
+        line(ui, "No solar power, but a cold and radio-quiet sky.", DIM);
+    }
+    line(ui, "Day and night each last about two weeks here.", DIM);
     heading(ui, "THE MAP");
     line(ui, "The far side is in the middle. Earth never rises there, which is what keeps it radio-quiet. The edges are the side we see.", TEXT);
     line(ui, "Blue dots are real landing sites.", BLUE);

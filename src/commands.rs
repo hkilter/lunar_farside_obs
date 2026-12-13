@@ -16,6 +16,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("GUIDE", "GUIDE [OFF]", 0),
     cmd("HINT", "HINT", 0),
     cmd("LIVE", "LIVE <ON|OFF>", 0),
+    cmd("SUN", "SUN <REAL|DAY|NIGHT>", 0),
     cmd("CLEAN", "CLEAN <ON|OFF|ITERATIONS>", 0),
     cmd("CALIBRATE", "CALIBRATE <CLOCK|TRACKER>", 0),
     cmd("DEBRIEF", "DEBRIEF", 0),

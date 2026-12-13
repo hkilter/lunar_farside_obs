@@ -109,7 +109,6 @@ pub struct MoonNow {
     pub lit_percent: f32,
     pub age_days: f32,
     pub distance_km: f32,
-    pub subsolar: (f32, f32),
     image_url: String,
 }
 
@@ -120,7 +119,6 @@ impl MoonNow {
             lit_percent: 16.0,
             age_days: 4.3,
             distance_km: 404_607.0,
-            subsolar: (-1.4, 129.3),
             image_url: String::new(),
         }
     }
@@ -428,7 +426,6 @@ pub fn parse_moon(json: &Value) -> Option<MoonNow> {
         lit_percent: num("phase")?,
         age_days: num("age")?,
         distance_km: num("distance")?,
-        subsolar: (num("subsolar_lat")?, num("subsolar_lon")?),
         image_url,
     })
 }
@@ -534,10 +531,65 @@ pub fn flare_class(flux: f64) -> String {
 }
 
 /// Latitude and longitude where the Sun is overhead on Earth.
-pub fn earth_subsolar(unix_sec: f64) -> (f32, f32) {
-    let days = unix_sec / 86_400.0 - 10_957.5; // since J2000
+/// Crater Daedalus, the player's station: latitude and longitude on the Moon.
+pub const DAEDALUS: (f32, f32) = (-5.9, 179.4);
+
+fn days_since_j2000(unix_sec: f64) -> f64 {
+    unix_sec / 86_400.0 - 10_957.5
+}
+
+/// The Sun's direction along the ecliptic as seen from Earth, in degrees.
+fn sun_ecliptic_lon(days: f64) -> f64 {
     let g = (357.529 + 0.985_600_28 * days).to_radians();
-    let lon = (280.459 + 0.985_647_36 * days + 1.915 * g.sin() + 0.020 * (2.0 * g).sin()).to_radians();
+    280.459 + 0.985_647_36 * days + 1.915 * g.sin() + 0.020 * (2.0 * g).sin()
+}
+
+/// Where on the Moon the Sun is overhead. Within 0.2° of NASA's Dial-A-Moon, with no network.
+pub fn moon_subsolar(unix_sec: f64) -> (f32, f32) {
+    let days = days_since_j2000(unix_sec);
+    let from_sun = sun_ecliptic_lon(days) + 180.0;
+    let moon_mean_lon = 218.3165 + 13.176_396_48 * days;
+    let node = 125.0445 - 0.052_953_8 * days;
+    let lat = -1.5424 * (from_sun - node).to_radians().sin();
+    let lon = (from_sun - moon_mean_lon + 180.0).rem_euclid(360.0) - 180.0;
+    (lat as f32, lon as f32)
+}
+
+/// The Sun's height above the horizon at Daedalus, in degrees.
+pub fn daedalus_sun_deg(unix_sec: f64) -> f32 {
+    sun_height(DAEDALUS.0, DAEDALUS.1, moon_subsolar(unix_sec)).asin().to_degrees()
+}
+
+/// Seconds until the next sunrise or sunset at Daedalus, to the nearest few minutes.
+pub fn daedalus_next_change_sec(unix_sec: f64) -> f64 {
+    const STEP: f64 = 600.0;
+    let is_day = daedalus_sun_deg(unix_sec) > 0.0;
+    let mut wait = STEP;
+    while wait < 20.0 * 86_400.0 && (daedalus_sun_deg(unix_sec + wait) > 0.0) == is_day {
+        wait += STEP;
+    }
+    wait
+}
+
+/// "40° UP, SUNSET IN 3.2 DAYS"
+pub fn daedalus_sun_report(unix_sec: f64) -> String {
+    let height = daedalus_sun_deg(unix_sec);
+    let hours = daedalus_next_change_sec(unix_sec) / 3600.0;
+    let wait = if hours < 48.0 {
+        format!("{hours:.0} HOURS")
+    } else {
+        format!("{:.1} DAYS", hours / 24.0)
+    };
+    if height > 0.0 {
+        format!("{height:.0}° UP, SUNSET IN {wait}")
+    } else {
+        format!("{:.0}° BELOW HORIZON, SUNRISE IN {wait}", -height)
+    }
+}
+
+pub fn earth_subsolar(unix_sec: f64) -> (f32, f32) {
+    let days = days_since_j2000(unix_sec);
+    let lon = sun_ecliptic_lon(days).to_radians();
     let tilt = 23.439_f64.to_radians();
     let ra = (tilt.cos() * lon.sin()).atan2(lon.cos()).to_degrees();
     let dec = (tilt.sin() * lon.sin()).asin().to_degrees();
@@ -641,7 +693,7 @@ pub mod tests {
         assert_eq!((quakes[0].lat, quakes[0].lon), (57.8, -153.8));
         assert!(parse_quakes(&json!("nonsense")).is_empty());
         let mut moon = json!({"image": {"url": "http://svs.gsfc.nasa.gov/m.jpg"}, "phase": 15.96, "age": 4.3,
-            "distance": 404607.0, "subsolar_lat": -1.4, "subsolar_lon": 129.3});
+            "distance": 404607.0});
         assert_eq!(parse_moon(&moon).unwrap().image_url, "https://svs.gsfc.nasa.gov/m.jpg");
         moon["image"]["url"] = "http://example.com/m.jpg".into();
         assert!(parse_moon(&moon).is_none(), "picture from another site accepted");
@@ -656,6 +708,35 @@ pub mod tests {
         // A waxing crescent Moon: Sun over 129 E, so it is day at Daedalus and night at 60 W
         assert!(sun_height(-5.9, 179.4, (-1.4, 129.3)) > 0.5);
         assert!(sun_height(0.0, -60.0, (-1.4, 129.3)) < -0.9);
+    }
+
+    #[test]
+    fn lunar_sun_matches_nasa() {
+        // Dial-A-Moon subsolar latitude and longitude
+        for (unix, lat, lon) in [
+            (1_736_467_200.0, -1.453, 52.703),
+            (1_750_248_000.0, 1.522, -91.176),
+            (1_762_311_600.0, -1.285, 4.380),
+            (1_772_517_600.0, 0.130, 7.602),
+            (1_779_634_800.0, 1.543, 82.870),
+            (1_787_335_200.0, 0.050, 73.788),
+            (1_797_152_400.0, -1.394, 129.300),
+            (1_798_329_600.0, -1.117, -36.151),
+        ] {
+            let (a, b) = moon_subsolar(unix);
+            assert!((a - lat).abs() < 0.1 && (b - lon).abs() < 0.3, "{unix}: {a} {b}");
+        }
+    }
+
+    #[test]
+    fn lunar_days_last_about_two_weeks() {
+        let start = 1_797_152_400.0;
+        assert!((daedalus_sun_deg(start) - 40.0).abs() < 1.0);
+        let sunset = start + daedalus_next_change_sec(start);
+        assert!(daedalus_sun_deg(sunset + 3600.0) < 0.0);
+        let night = daedalus_next_change_sec(sunset) / 86_400.0;
+        assert!((14.0..15.6).contains(&night), "{night}");
+        assert_eq!(daedalus_sun_report(start), "40° UP, SUNSET IN 3.3 DAYS");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use crate::instruments::{
 use crate::commands;
 use crate::live_view::LiveViewState;
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
-use crate::observatory::{flare_class, Observatory};
+use crate::observatory::{daedalus_sun_report, flare_class, unix_now, Observatory};
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
@@ -76,8 +76,16 @@ pub struct LunarTerminalApp {
     meteors_held: bool,
     rfi_alert_active: bool,
     cryo_alert_active: bool,
+    low_power_alert_active: bool,
+    /// Whether the Sun was up last frame, to announce sunrise and sunset.
+    was_day: Option<bool>,
     debrief_path: PathBuf,
 }
+
+/// Steady power from the isotope generator, day and night.
+const ISOTOPE_POWER_W: f32 = 360.0;
+/// Solar panels in full sunlight.
+const SOLAR_POWER_W: f32 = 240.0;
 
 impl LunarTerminalApp {
     const VAULT_COORDS_KM: [[f32; 2]; 3] = [[0.0, 32.0], [-30.0, -14.0], [28.0, -18.0]];
@@ -117,6 +125,11 @@ impl LunarTerminalApp {
         logs.push_back(
             "[00:00:03] LIVE UPLINK ARMED (NOAA SWPC RTSW + USGS SEISMIC + CELESTRAK LRO)".into(),
         );
+
+        logs.push_back(format!(
+            "[00:00:04] SUN AT DAEDALUS: {}",
+            daedalus_sun_report(truth.sun_time())
+        ));
 
         let mut waterfall_history = VecDeque::with_capacity(WATERFALL_ROWS);
         for _ in 0..WATERFALL_ROWS {
@@ -184,6 +197,8 @@ impl LunarTerminalApp {
             meteors_held: true,
             rfi_alert_active: false,
             cryo_alert_active: false,
+            low_power_alert_active: false,
+            was_day: None,
             debrief_path: "daedalus_debrief.txt".into(),
         }
     }
@@ -284,9 +299,30 @@ impl LunarTerminalApp {
             self.flare_alert_active = true;
             self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
             self.push_log(&format!(
-                "ALERT: REAL {} SOLAR FLARE IN PROGRESS — RECEIVER NOISE IS UP. SEE IT ON F12",
-                flare_class(flux)
+                "ALERT: REAL {} SOLAR FLARE IN PROGRESS — {}. SEE IT ON F12",
+                flare_class(flux),
+                if self.truth.is_day() {
+                    "RECEIVER NOISE IS UP"
+                } else {
+                    "BUT IT IS NIGHT HERE, SO THE MOON SHIELDS YOU"
+                }
             ));
+        }
+    }
+
+    /// Announces sunrise and sunset. At night the Moon blocks the Sun's radio noise.
+    fn apply_day_and_night(&mut self) {
+        let day = self.truth.is_day();
+        if !day {
+            self.truth.solar_flux_index = 1.0;
+        }
+        if self.was_day.replace(day).is_some_and(|before| before != day) {
+            self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
+            self.push_log(if day {
+                "SUNRISE AT DAEDALUS: SOLAR POWER IS BACK. EXPECT HEAT AND SOLAR RADIO NOISE"
+            } else {
+                "SUNSET AT DAEDALUS: NO SOLAR POWER, BUT THE SKY IS COLD AND RADIO-QUIET. SWITCH OFF WHAT YOU DON'T NEED"
+            });
         }
     }
 
@@ -298,6 +334,9 @@ impl LunarTerminalApp {
                 quasars: Vec::new(),
                 solar_flux_index: self.truth.solar_flux_index,
                 solar_illumination: self.truth.solar_illumination,
+                sun_deg: self.truth.sun_deg,
+                sun_lead_sec: self.truth.sun_lead_sec,
+                sun_simulated: self.truth.sun_simulated,
                 seismic_activity: self.truth.seismic_activity,
                 l2_relay_elevation_deg: self.truth.l2_relay_elevation_deg,
                 micrometeorite_flux: self.truth.micrometeorite_flux,
@@ -353,6 +392,8 @@ impl LunarTerminalApp {
                     snap.truth.sources = UniverseTruth::sources_with(&snap.truth.anomaly);
                     snap.truth.quasars = UniverseTruth::default_quasars();
                     self.truth = snap.truth;
+                    self.truth.set_sun(unix_now(), None);
+                    self.was_day = None;
                     self.facility = snap.facility;
                     self.inst = snap.inst;
                     self.cosmo = snap.cosmo;
@@ -406,7 +447,7 @@ impl LunarTerminalApp {
 
     fn update_facility(&mut self, dt: f32) {
         let dust_loss = (self.facility.optical_dust_pct / 100.0) * 0.35;
-        self.facility.generation_w = 360.0 + 240.0 * self.truth.solar_illumination * (1.0 - dust_loss);
+        self.facility.generation_w = ISOTOPE_POWER_W + SOLAR_POWER_W * self.truth.solar_illumination * (1.0 - dust_loss);
         self.facility.optical_dust_pct = (self.facility.optical_dust_pct + 0.08 * dt).min(65.0);
 
         let mut load = 95.0;
@@ -429,16 +470,32 @@ impl LunarTerminalApp {
             + (self.facility.net_power_w * dt * 60.0) / 3600.0)
             .clamp(0.0, self.facility.battery_capacity_wh);
 
-        if self.facility.battery_wh <= 1.0 && self.facility.net_power_w < 0.0 {
+        let net = self.facility.net_power_w;
+        if self.facility.battery_wh <= 1.0 && net < 0.0 {
+            self.inst.high_voltage_enabled = false;
+            self.facility.transmitting = false;
             if !self.anomaly.brownout_alert_active {
                 self.anomaly.brownout_alert_active = true;
-                self.inst.high_voltage_enabled = false;
-                self.facility.transmitting = false;
                 self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
                 self.push_log("CRIT: BATTERY DEPLETED — AUTOMATIC LOAD SHEDDING (HV & TX ISOLATED)");
+                self.push_log("POWER: SWITCH THE CRYOCOOLER OFF TOO AND THE BATTERY WILL RECHARGE FASTER");
             }
-        } else if self.facility.battery_wh > 150.0 {
+        } else if self.facility.battery_wh > 600.0 && self.anomaly.brownout_alert_active {
             self.anomaly.brownout_alert_active = false;
+            self.push_log("POWER: BATTERY BACK TO 20% — YOU CAN SWITCH THE COOLER AND HV ON AGAIN");
+        }
+        if self.facility.battery_wh < 750.0 && net < 0.0 && !self.facility.transmitting {
+            if !self.low_power_alert_active && !self.anomaly.brownout_alert_active {
+                self.low_power_alert_active = true;
+                self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
+                // One minute of play uses an hour of battery.
+                self.push_log(&format!(
+                    "WARN: BATTERY LOW, EMPTY IN ABOUT {:.0} MIN — SWITCH OFF PREAMP HV WHEN YOU ARE NOT OBSERVING",
+                    (self.facility.battery_wh / -net).max(1.0)
+                ));
+            }
+        } else if self.facility.battery_wh > 1000.0 {
+            self.low_power_alert_active = false;
         }
 
         if self.truth.micrometeorite_flux > 0.25 && self.facility.radiators_deployed {
@@ -447,7 +504,13 @@ impl LunarTerminalApp {
                     .max(15.0);
         }
 
-        let heat_in_w = self.facility.load_w * 0.85;
+        // Sunlit ground bakes the bay; at night it loses heat to the sky.
+        let outside_heat_w = if self.truth.is_day() {
+            40.0 * self.truth.sun_deg.to_radians().sin()
+        } else {
+            -70.0
+        };
+        let heat_in_w = self.facility.load_w * 0.85 + outside_heat_w;
         let radiator_eff = if self.facility.radiators_deployed {
             (self.facility.radiator_health_pct / 100.0) * 520.0
         } else {
@@ -714,6 +777,7 @@ impl LunarTerminalApp {
         }
         self.apply_live_feeds();
         self.apply_real_flares();
+        self.apply_day_and_night();
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
 
@@ -947,7 +1011,10 @@ impl LunarTerminalApp {
             self.seismic_vaults[idx].push_back(val);
         }
 
-        let dust_noise = 0.0004 * (1.0 + self.facility.optical_dust_pct * 0.04);
+        // Scattered sunlight makes daytime photometry noisier.
+        let dust_noise = 0.0004
+            * (1.0 + self.facility.optical_dust_pct * 0.04)
+            * (1.0 + 1.5 * self.truth.solar_illumination);
         let photo_noise = Normal::new(0.0, dust_noise).unwrap().sample(&mut self.rng);
         let transit_phase = phase_at(t_base, 20.0);
         let transit_dip = if transit_phase > 0.42 && transit_phase < 0.58 {
@@ -1009,8 +1076,29 @@ impl LunarTerminalApp {
                 self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION | STUCK? TYPE 'HINT'");
                 self.push_log("HOTKEYS: F1..F12 INSTRUMENTS (F12: LIVE SUN, MOON, EARTH & DEEP SPACE) | DEBRIEF (POST-MISSION REPORT)");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
-                self.push_log("FIELD/LIVE: LIVE <ON|OFF> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
+                self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
+            }
+            "SUN" if parts.len() == 2 => {
+                let want_day = match parts[1].to_uppercase().as_str() {
+                    "REAL" => None,
+                    "DAY" => Some(true),
+                    "NIGHT" => Some(false),
+                    _ => {
+                        self.push_log("ERR: USE SUN REAL|DAY|NIGHT");
+                        return;
+                    }
+                };
+                self.truth.set_sun(unix_now(), want_day);
+                self.push_log(&format!(
+                    "SUN: {} — {}",
+                    if self.truth.sun_simulated {
+                        "PRACTICE MODE, 'SUN REAL' GOES BACK"
+                    } else {
+                        "REAL POSITION, RIGHT NOW"
+                    },
+                    daedalus_sun_report(self.truth.sun_time())
+                ));
             }
             "LIVE" if parts.len() == 2 => match parts[1].to_uppercase().as_str() {
                 "ON" => {
@@ -1270,6 +1358,13 @@ impl LunarTerminalApp {
                     self.facility.battery_capacity_wh,
                     self.facility.bay_temp_k,
                     self.facility.optical_dust_pct
+                ));
+                self.push_log(&format!(
+                    "SUN: {}{} | SOLAR {:.0}W + ISOTOPE {:.0}W",
+                    daedalus_sun_report(self.truth.sun_time()),
+                    if self.truth.sun_simulated { " (PRACTICE)" } else { "" },
+                    self.facility.generation_w - ISOTOPE_POWER_W,
+                    ISOTOPE_POWER_W
                 ));
                 self.push_log(&format!(
                     "FEED: {} | RB-DRIFT: {:+.2}us | CME-RM: +{:.2} rad/m^2",
@@ -3005,6 +3100,24 @@ impl LunarTerminalApp {
                             ui.checkbox(&mut self.inst.array_nodes_online[n], format!("N{}", n));
                         }
                     });
+                    let (sun, color) = if self.truth.is_day() {
+                        (format!("DAY: SUN {:.0}° UP", self.truth.sun_deg), Color32::from_rgb(245, 200, 75))
+                    } else {
+                        (
+                            format!("NIGHT: SUN {:.0}° DOWN", -self.truth.sun_deg),
+                            Color32::from_rgb(95, 205, 255),
+                        )
+                    };
+                    ui.label(
+                        RichText::new(format!(
+                            "{sun}, SOLAR {:.0}W{}",
+                            self.facility.generation_w - ISOTOPE_POWER_W,
+                            if self.truth.sun_simulated { " (PRACTICE)" } else { "" }
+                        ))
+                        .font(FontId::monospace(11.0))
+                        .color(color),
+                    )
+                    .on_hover_text(daedalus_sun_report(self.truth.sun_time()));
                     ui.checkbox(&mut self.inst.cryo_active, "HELIUM CRYOCOOLER (+175W)");
                     ui.checkbox(&mut self.inst.high_voltage_enabled, "ARRAY PREAMP HV (+130W)");
                     ui.checkbox(
@@ -3119,7 +3232,11 @@ impl LunarTerminalApp {
             InstrumentMode::Seismometer => self.draw_triaxial_seismic_view(ui),
             InstrumentMode::TransitPhotometer => {
                 ui.label(
-                    RichText::new("CONTINUOUS LUNAR-NIGHT TRANSIT PHOTOMETRY (RELATIVE FLUX)")
+                    RichText::new(if self.truth.is_day() {
+                        "TRANSIT PHOTOMETRY (RELATIVE FLUX) // DAYTIME: SCATTERED SUNLIGHT ADDS NOISE"
+                    } else {
+                        "TRANSIT PHOTOMETRY (RELATIVE FLUX) // LUNAR NIGHT: BEST CONDITIONS"
+                    })
                         .font(FontId::monospace(11.5))
                         .strong(),
                 );
@@ -3298,6 +3415,10 @@ mod tests {
             app.update_simulation(dt);
             // Play sensibly: shelter the radiators while meteors are falling.
             app.facility.radiators_deployed = app.truth.micrometeorite_flux <= 0.2;
+            // Do what the overheating alert says.
+            if app.cryo_alert_active && app.facility.radiators_deployed && app.rover.active_task.is_none() {
+                app.execute_command("ROVER CLEAN");
+            }
         }
         let log: Vec<_> = app.logs.iter().rev().take(12).collect();
         panic!("never reached: {what}\nRA {:.1} DEC {:.1} HV {} cryo {:.1}K bay {:.0}K battery {:.0}Wh net {:.0}W\n{log:#?}", app.inst.actual_ra, app.inst.actual_dec, app.inst.high_voltage_enabled, app.inst.cryo_temp_k, app.facility.bay_temp_k, app.facility.battery_wh, app.facility.net_power_w);
@@ -3422,8 +3543,15 @@ mod tests {
     }
 
     #[test]
-    fn test_campaign_can_be_completed() {
+    fn test_campaign_can_be_completed_by_day_and_by_night() {
+        let (noon, midnight) = noon_and_midnight();
+        play_campaign(noon);
+        play_campaign(midnight);
+    }
+
+    fn play_campaign(start: f64) {
         let mut app = offline_app_with(random_anomaly(7));
+        app.truth.mission_time_sec = start;
         for cmd in ["LIBCOMP ON", "CALIBRATE TRACKER", "CALIBRATE CLOCK"] {
             app.execute_command(cmd);
         }
@@ -3460,6 +3588,7 @@ mod tests {
         app.execute_command("REPLY OMEGA-00");
         run_until(&mut app, "campaign complete", 60.0, |a| a.campaign.campaign_complete);
 
+        println!("campaign: {:.0} s, battery {:.0} Wh", app.truth.mission_time_sec - start, app.facility.battery_wh);
         let report = fs::read_to_string(&app.debrief_path).unwrap();
         fs::remove_file(&app.debrief_path).unwrap();
         assert!(report.contains("4/4 COMPLETED"));
@@ -3590,7 +3719,6 @@ mod tests {
 
     #[test]
     fn test_real_flares_raise_noise_and_alert_once() {
-        use crate::observatory::unix_now;
         let mut app = offline_app();
         app.execute_command("LIVE ON");
         let set = |app: &LunarTerminalApp, flux, age| {
@@ -3609,6 +3737,92 @@ mod tests {
         wait(&mut app, 2.0);
         assert_eq!(alerts(&app), 1);
         assert!(app.truth.solar_flux_index > 3.0);
+    }
+
+    /// Mission times in the middle of a day and a night at Daedalus.
+    fn noon_and_midnight() -> (f64, f64) {
+        use crate::observatory::daedalus_next_change_sec;
+        let sunset = UNIX_START + daedalus_next_change_sec(UNIX_START);
+        (sunset - 7.0 * 86_400.0, sunset + 7.0 * 86_400.0)
+    }
+
+    #[test]
+    fn test_day_gives_power_and_night_gives_quiet() {
+        let (noon, midnight) = noon_and_midnight();
+        let run = |start: f64| {
+            let mut app = offline_app();
+            app.truth.mission_time_sec = start;
+            let mut noisiest = 0.0_f32;
+            for _ in 0..(200 * 30) {
+                app.update_simulation(1.0 / 30.0);
+                noisiest = noisiest.max(app.truth.solar_flux_index);
+            }
+            (app.facility.net_power_w, noisiest)
+        };
+        let (day_net, day_noise) = run(noon);
+        let (night_net, night_noise) = run(midnight);
+        assert!(day_net > 80.0, "{day_net}");
+        assert!(day_noise > 2.4, "{day_noise}");
+        assert!(night_net < 0.0, "{night_net}");
+        assert_eq!(night_noise, 1.0);
+    }
+
+    #[test]
+    fn test_sunset_is_announced_once() {
+        use crate::observatory::daedalus_next_change_sec;
+        let mut app = offline_app();
+        app.truth.mission_time_sec += daedalus_next_change_sec(UNIX_START) - 900.0;
+        wait(&mut app, 1.0);
+        let sunsets = |a: &LunarTerminalApp| {
+            a.logs.iter().filter(|l| l.contains("SUNSET AT DAEDALUS")).count()
+        };
+        assert_eq!(sunsets(&app), 0);
+        app.truth.mission_time_sec += 1800.0;
+        wait(&mut app, 1.0);
+        assert_eq!(sunsets(&app), 1);
+        assert_eq!(app.truth.solar_illumination, 0.0);
+    }
+
+    #[test]
+    fn test_flat_battery_always_sheds_load_then_recovers() {
+        let mut app = offline_app();
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        app.execute_command("LIBCOMP ON");
+        app.facility.battery_wh = 700.0;
+        run_until(&mut app, "empty battery", 900.0, |a| !a.inst.high_voltage_enabled);
+        assert!(app.logs.iter().any(|l| l.contains("BATTERY LOW, EMPTY IN")));
+        wait(&mut app, 30.0);
+        assert!(app.facility.battery_wh > 1.0);
+
+        // Switching straight back on must not give free power.
+        app.inst.high_voltage_enabled = true;
+        run_until(&mut app, "second shutdown", 120.0, |a| !a.inst.high_voltage_enabled);
+
+        app.inst.cryo_active = false;
+        run_until(&mut app, "recharge", 300.0, |a| a.facility.battery_wh > 605.0);
+        assert!(app.logs.iter().any(|l| l.contains("BATTERY BACK TO 20%")));
+    }
+
+    #[test]
+    fn test_loaded_games_use_the_real_sun() {
+        use crate::observatory::daedalus_sun_deg;
+        let path = temp_file("sun.json").display().to_string();
+        let mut app = offline_app();
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        app.save_state_json(&path);
+        app.load_state_json(&path);
+        fs::remove_file(&path).unwrap();
+        wait(&mut app, 0.1);
+        assert!((app.truth.sun_deg - daedalus_sun_deg(unix_now())).abs() < 0.1);
+
+        for (cmd, day) in [("SUN NIGHT", false), ("SUN DAY", true)] {
+            app.execute_command(cmd);
+            wait(&mut app, 0.1);
+            assert_eq!(app.truth.is_day(), day, "{cmd}");
+        }
+        app.execute_command("SUN REAL");
+        assert!(!app.truth.sun_simulated);
+        assert!((app.truth.sun_deg - daedalus_sun_deg(unix_now())).abs() < 0.1);
     }
 
     #[test]
