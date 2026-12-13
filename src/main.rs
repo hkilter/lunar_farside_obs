@@ -1,0 +1,26 @@
+mod app;
+mod audio;
+mod campaign;
+mod instruments;
+mod live_feeds;
+mod truth;
+mod types;
+
+use app::LunarTerminalApp;
+use eframe::egui;
+
+fn main() -> eframe::Result<()> {
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("DAEDALUS-01 // LUNAR FAR-SIDE OBSERVATORY TERMINAL")
+            .with_inner_size([1680.0, 960.0])
+            .with_min_inner_size([1280.0, 760.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "DAEDALUS-01 // LUNAR FAR-SIDE OBSERVATORY TERMINAL",
+        native_options,
+        Box::new(|cc| Ok(Box::new(LunarTerminalApp::new(cc)))),
+    )
+}

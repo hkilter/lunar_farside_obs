@@ -1,0 +1,5 @@
+/target
+/.claude
+# Files the game writes while you play
+/daedalus_*.txt
+/daedalus_*.json
