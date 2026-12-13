@@ -1,5 +1,6 @@
 use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverState};
 use crate::truth::UniverseTruth;
+use crate::tutorial::Tutorial;
 use crate::types::{FacilityState, InstrumentState};
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +33,7 @@ impl CommsSystem {
                     title: "CALIBRATION & PULSAR EPOCH FOLD".into(),
                     encrypted_payload: "0x9F2A::77C1::E40B::[AES-256-GCM]".into(),
                     decrypted_text:
-                        "VERIFY PSR B0329+54 (RA 53.24 DEC 54.57) AT FOLD PERIOD 0.7145s. REPLY AUTH: ALPHA-09".into(),
+                        "VERIFY PSR B0329+54 (RA 53.24 DEC 54.57) AT FOLD PERIOD 0.7145s. THEN SEND: REPLY ALPHA-09".into(),
                     auth_code: "ALPHA-09".into(),
                     received: true,
                     decrypted: true,
@@ -43,7 +44,7 @@ impl CommsSystem {
                     title: "SOUTHERN GALACTIC SECTOR SWEEP".into(),
                     encrypted_payload: "0x4B88::19D0::F21E::[AES-256-GCM]".into(),
                     decrypted_text:
-                        "INVESTIGATE UNCATALOGED 8.65 MHz EMISSION NEAR RA 266.41 DEC -29.00. ISOLATE DM & PERIOD. REPLY AUTH: SIGMA-42".into(),
+                        "INVESTIGATE UNCATALOGED 8.65 MHz EMISSION NEAR RA 266.41 DEC -29.00. ISOLATE DM & PERIOD. THEN SEND: REPLY SIGMA-42".into(),
                     auth_code: "SIGMA-42".into(),
                     received: false,
                     decrypted: false,
@@ -54,7 +55,7 @@ impl CommsSystem {
                     title: "PRIORITY QUARANTINE & HARMONIC AUDIT".into(),
                     encrypted_payload: "0xCC01::88A4::339F::[OMEGA-CIPHER]".into(),
                     decrypted_text:
-                        "ANOMALY-09 CONFIRMED NON-NATURAL (P=1.6180s, DM=142.5). QUARANTINE SPOOFED FRAMES. REPLY AUTH: OMEGA-00".into(),
+                        "ANOMALY-09 CONFIRMED NON-NATURAL (P=1.6180s, DM=142.5). QUARANTINE SPOOFED FRAMES. THEN SEND: REPLY OMEGA-00".into(),
                     auth_code: "OMEGA-00".into(),
                     received: false,
                     decrypted: false,
@@ -264,6 +265,8 @@ pub struct SaveSnapshot {
     pub rover: RoverState,
     #[serde(default)]
     pub frames: FrameProgress,
+    #[serde(default)]
+    pub tutorial: Tutorial,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

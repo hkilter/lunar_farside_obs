@@ -1,9 +1,11 @@
 mod app;
 mod audio;
 mod campaign;
+mod commands;
 mod instruments;
 mod live_feeds;
 mod truth;
+mod tutorial;
 mod types;
 
 use app::LunarTerminalApp;

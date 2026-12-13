@@ -6,8 +6,10 @@ use crate::instruments::{
     BlindSearchMatrix, CosmologyPipeline, FoldAnalyzer, FrameInspector, InterferometerSystem,
     QuarantineResult, RoverState, RFI_LIMIT,
 };
+use crate::commands;
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
 use crate::truth::{phase_at, UniverseTruth};
+use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
     FacilityState, InstrumentMode, InstrumentState, SeismicEvent, COSMO_BINS, FFT_SIZE,
     SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
@@ -60,6 +62,8 @@ pub struct LunarTerminalApp {
     pub cmd_input: String,
     pub last_frame_time: f64,
     pub show_debrief_modal: bool,
+    pub tutorial: Tutorial,
+    focus_cmd: bool,
     rfi_alert_active: bool,
     cryo_alert_active: bool,
     debrief_path: PathBuf,
@@ -156,6 +160,8 @@ impl LunarTerminalApp {
             cmd_input: String::new(),
             last_frame_time: 0.0,
             show_debrief_modal: false,
+            tutorial: Tutorial::start(),
+            focus_cmd: false,
             rfi_alert_active: false,
             cryo_alert_active: false,
             debrief_path: "daedalus_debrief.txt".into(),
@@ -280,6 +286,7 @@ impl LunarTerminalApp {
                 spoof_detected: self.inspector.spoof_detected_count,
                 quarantined: self.inspector.quarantined_count,
             },
+            tutorial: self.tutorial.clone(),
         };
 
         match serde_json::to_string_pretty(&snap) {
@@ -311,6 +318,7 @@ impl LunarTerminalApp {
                     self.fold.reset();
                     self.logs = snap.logs.into_iter().collect();
                     self.rover = snap.rover;
+                    self.tutorial = snap.tutorial;
                     self.inspector = FrameInspector::new();
                     self.inspector.next_id = snap.frames.next_id.max(self.inspector.next_id);
                     self.inspector.spoof_detected_count = snap.frames.spoof_detected;
@@ -414,6 +422,15 @@ impl LunarTerminalApp {
         if self.inst.high_voltage_enabled {
             self.facility.storage_mb =
                 (self.facility.storage_mb + 0.45 * dt).min(self.facility.storage_capacity_mb);
+        }
+
+        // Queued replies go out by themselves when the relay rises.
+        if self.comms.pending_uplink_reply.is_some()
+            && !self.facility.transmitting
+            && self.truth.l2_relay_elevation_deg > 0.0
+        {
+            self.facility.transmitting = true;
+            self.push_log("COMMS: RELAY IN VIEW — SENDING QUEUED REPLY");
         }
 
         if self.facility.transmitting {
@@ -642,6 +659,14 @@ impl LunarTerminalApp {
             self.rfi_alert_active = false;
         }
 
+        let mut tutorial = std::mem::take(&mut self.tutorial);
+        let finished = tutorial.update(self, dt);
+        self.tutorial = tutorial;
+        if finished {
+            self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+            self.push_log("GUIDE: FIRST MISSION COMPLETE — YOUR NEXT GOAL IS IN YELLOW AT THE TOP. OPEN F7 TO BEGIN");
+        }
+
         let t_base = self.truth.mission_time_sec;
 
         self.inst.rb_clock_drift_us += self.inst.rb_clock_rate_us_s * dt;
@@ -867,8 +892,24 @@ impl LunarTerminalApp {
         self.audio_bridge.trigger_cue(UiSoundCue::Keystroke);
         self.push_log(&format!("> {}", cmd));
         let parts: Vec<&str> = cmd.split_whitespace().collect();
+        if let Some(usage) = commands::bad_number_usage(&parts) {
+            self.push_log(&format!("ERR: NEEDS A NUMBER — USAGE IS '{}'", usage));
+            return;
+        }
         match parts[0].to_uppercase().as_str() {
+            "GUIDE" => {
+                if parts.get(1).is_some_and(|a| a.eq_ignore_ascii_case("OFF")) {
+                    self.tutorial.active = false;
+                    self.push_log("GUIDE: HIDDEN — TYPE 'GUIDE' TO START IT AGAIN");
+                } else if self.campaign.chapter_completed[0] {
+                    self.push_log("GUIDE: COVERS CHAPTER 1, WHICH YOU HAVE FINISHED");
+                } else {
+                    self.tutorial = Tutorial::start();
+                    self.push_log("GUIDE: STARTED — FOLLOW THE STEPS ABOVE THE MAIN SCREEN");
+                }
+            }
             "HELP" => {
+                self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION");
                 self.push_log("HOTKEYS: F1..F11 INSTRUMENTS | DEBRIEF (POST-MISSION REPORT)");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
@@ -1110,7 +1151,7 @@ impl LunarTerminalApp {
                     ));
                 } else {
                     self.push_log(&format!(
-                        "COMMS: REPLY [{}] QUEUED — WILL TRANSMIT ON NEXT L2/LRO PASS (USE 'TX')",
+                        "COMMS: REPLY [{}] QUEUED — SENDS AUTOMATICALLY WHEN THE RELAY RISES",
                         token
                     ));
                 }
@@ -1218,7 +1259,17 @@ impl LunarTerminalApp {
                     }
                 }
             }
-            _ => self.push_log("ERR: UNKNOWN DIRECTIVE. TYPE 'HELP'."),
+            _ => {
+                let open_codes: Vec<&str> = self
+                    .comms
+                    .directives
+                    .iter()
+                    .filter(|d| d.received && d.decrypted)
+                    .map(|d| d.auth_code.as_str())
+                    .collect();
+                let msg = commands::explain_failure(&parts, &open_codes);
+                self.push_log(&msg);
+            }
         }
     }
 
@@ -2411,6 +2462,68 @@ impl eframe::App for LunarTerminalApp {
 }
 
 impl LunarTerminalApp {
+    fn draw_tutorial(&mut self, ctx: &egui::Context) {
+        let Some(step) = self.tutorial.current() else {
+            return;
+        };
+        let done = self.tutorial.step_is_done();
+        let status = self.tutorial.status(self);
+        let green = Color32::from_rgb(0, 230, 145);
+        let amber = Color32::from_rgb(245, 200, 75);
+
+        egui::TopBottomPanel::top("tutorial_panel").show(ctx, |ui| {
+            ui.add_space(3.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "GUIDE {}/{}  {}",
+                        self.tutorial.step + 1,
+                        STEPS.len(),
+                        step.title
+                    ))
+                    .font(FontId::monospace(13.0))
+                    .strong()
+                    .color(if done { green } else { amber }),
+                );
+                if done {
+                    ui.label(RichText::new("DONE").font(FontId::monospace(13.0)).color(green));
+                } else if let Some(status) = status {
+                    ui.label(
+                        RichText::new(status)
+                            .font(FontId::monospace(12.0))
+                            .color(Color32::from_rgb(95, 205, 255)),
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("SKIP GUIDE").clicked() {
+                        self.execute_command("GUIDE OFF");
+                    }
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(step.text).font(FontId::monospace(12.0)));
+                let label = match step.action {
+                    StepAction::Type(cmd) => format!("TYPE: {cmd}"),
+                    StepAction::Open(_, key) => format!("PRESS {key}"),
+                };
+                let button = egui::Button::new(
+                    RichText::new(label).font(FontId::monospace(12.0)).strong(),
+                );
+                if ui.add_enabled(!done, button).clicked() {
+                    match step.action {
+                        // Fill in the command line so the player still presses Enter.
+                        StepAction::Type(cmd) => {
+                            self.cmd_input = cmd.into();
+                            self.focus_cmd = true;
+                        }
+                        StepAction::Open(mode, _) => self.switch_mode(mode),
+                    }
+                }
+            });
+            ui.add_space(3.0);
+        });
+    }
+
     fn draw_frame(&mut self, ctx: &egui::Context) {
         self.handle_hotkeys(ctx);
 
@@ -2535,6 +2648,8 @@ impl LunarTerminalApp {
             });
         });
 
+        self.draw_tutorial(ctx);
+
         egui::TopBottomPanel::bottom("console_panel")
             .resizable(true)
             .default_height(132.0)
@@ -2578,6 +2693,10 @@ impl LunarTerminalApp {
                                     .font(FontId::monospace(12.5))
                                     .desired_width(ui.available_width()),
                             );
+                            if self.focus_cmd {
+                                self.focus_cmd = false;
+                                resp.request_focus();
+                            }
                             if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                                 let cmd = self.cmd_input.clone();
                                 self.cmd_input.clear();
@@ -3087,6 +3206,36 @@ mod tests {
         let report = fs::read_to_string(&app.debrief_path).unwrap();
         fs::remove_file(&app.debrief_path).unwrap();
         assert!(report.contains("4/4 COMPLETED"));
+    }
+
+    #[test]
+    fn test_guide_leads_a_new_player_through_chapter_one() {
+        let mut app = offline_app();
+        for (idx, step) in STEPS.iter().enumerate() {
+            assert_eq!(app.tutorial.step, idx, "guide skipped ahead");
+            match step.action {
+                StepAction::Type(cmd) => app.execute_command(cmd),
+                StepAction::Open(mode, _) => app.switch_mode(mode),
+            }
+            // The relay can be down for up to half its 286 s cycle.
+            run_until(&mut app, step.title, 200.0, |a| a.tutorial.step > idx);
+        }
+        assert!(!app.tutorial.active);
+        assert_eq!(app.campaign.chapter, 2);
+        assert!(!app.logs.iter().any(|l| l.contains("ERR:")));
+    }
+
+    #[test]
+    fn test_queued_reply_sends_itself_when_relay_rises() {
+        let mut app = offline_app();
+        run_until(&mut app, "relay up", 300.0, relay_up);
+        run_until(&mut app, "relay set", 300.0, |a| a.truth.l2_relay_elevation_deg < 0.0);
+        app.execute_command("REPLY ALPHA-09");
+        let predicted = app.truth.relay_rise_in_sec();
+        let asked_at = app.truth.mission_time_sec;
+        run_until(&mut app, "reply sent", 300.0, |a| a.comms.directives[0].replied);
+        let waited = (app.truth.mission_time_sec - asked_at) as f32;
+        assert!((waited - predicted).abs() < 1.0, "waited {waited}, predicted {predicted}");
     }
 
     #[test]

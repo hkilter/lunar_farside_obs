@@ -8,6 +8,9 @@ pub fn phase_at(t_sec: f64, period_sec: f32) -> f32 {
     (t_sec / period_sec as f64).rem_euclid(1.0) as f32
 }
 
+/// L2 relay orbital phase rate (rad/s)
+const RELAY_RATE: f64 = 0.022;
+
 #[derive(Clone)]
 pub struct CelestialSource {
     pub name: &'static str,
@@ -137,6 +140,15 @@ impl UniverseTruth {
         }
     }
 
+    /// Seconds until the L2 relay rises, or 0 if it is up. A live LRO pass can come sooner.
+    pub fn relay_rise_in_sec(&self) -> f32 {
+        if self.l2_relay_elevation_deg > 0.0 {
+            return 0.0;
+        }
+        let tau = std::f64::consts::TAU;
+        ((tau - (self.mission_time_sec * RELAY_RATE).rem_euclid(tau)) / RELAY_RATE) as f32
+    }
+
     /// Seconds since the active quake's origin time.
     pub fn since_quake_sec(&self) -> f32 {
         (self.mission_time_sec - self.active_quake.origin_time_sec).max(0.0) as f32
@@ -147,7 +159,7 @@ impl UniverseTruth {
         // Keep absolute time in f64; only narrow bounded results.
         let t = self.mission_time_sec;
 
-        self.l2_relay_elevation_deg = 45.0 * (t * 0.022).sin() as f32;
+        self.l2_relay_elevation_deg = 45.0 * (t * RELAY_RATE).sin() as f32;
         self.solar_illumination = (0.5 + 0.5 * (t * 0.008).sin() as f32).clamp(0.0, 1.0);
 
         // Solar CME periodic shock cycle (~65s period)
