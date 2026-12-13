@@ -2,6 +2,12 @@ use crate::types::SeismicEvent;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
+/// Fractional phase [0, 1) of a periodic signal. Mission time is Unix time, where f32 only
+/// resolves 128 s, so the reduction must happen in f64 before narrowing.
+pub fn phase_at(t_sec: f64, period_sec: f32) -> f32 {
+    (t_sec / period_sec as f64).rem_euclid(1.0) as f32
+}
+
 #[derive(Clone)]
 pub struct CelestialSource {
     pub name: &'static str,
@@ -131,15 +137,21 @@ impl UniverseTruth {
         }
     }
 
+    /// Seconds since the active quake's origin time.
+    pub fn since_quake_sec(&self) -> f32 {
+        (self.mission_time_sec - self.active_quake.origin_time_sec).max(0.0) as f32
+    }
+
     pub fn step(&mut self, dt: f64, anomaly_stage: u8) {
         self.mission_time_sec += dt;
-        let t = self.mission_time_sec as f32;
+        // Keep absolute time in f64; only narrow bounded results.
+        let t = self.mission_time_sec;
 
-        self.l2_relay_elevation_deg = 45.0 * (t * 0.022).sin();
-        self.solar_illumination = (0.5 + 0.5 * (t * 0.008).sin()).clamp(0.0, 1.0);
+        self.l2_relay_elevation_deg = 45.0 * (t * 0.022).sin() as f32;
+        self.solar_illumination = (0.5 + 0.5 * (t * 0.008).sin() as f32).clamp(0.0, 1.0);
 
         // Solar CME periodic shock cycle (~65s period)
-        let cme_cycle = (t - 418_240.0) % 65.0;
+        let cme_cycle = ((t - 418_240.0) % 65.0) as f32;
         if cme_cycle < 42.0 {
             self.cme_eta_sec = (42.0 - cme_cycle).max(0.0);
             self.cme_storm_active = false;
@@ -154,16 +166,16 @@ impl UniverseTruth {
             self.cme_faraday_rm = 1.85 * envelope;
         }
 
-        let solar_wave = (t * 0.035).sin();
+        let solar_wave = (t * 0.035).sin() as f32;
         let base_solar = if solar_wave > 0.88 {
             1.0 + 3.5 * ((solar_wave - 0.88) / 0.12)
         } else {
-            1.0 + 0.15 * (t * 0.11).cos().abs()
+            1.0 + 0.15 * (t * 0.11).cos().abs() as f32
         };
         self.solar_flux_index =
             base_solar + if self.cme_storm_active { 2.6 } else { 0.0 };
 
-        let meteor_wave = (t * 0.019 + 1.2).sin();
+        let meteor_wave = (t * 0.019 + 1.2).sin() as f32;
         self.micrometeorite_flux = if meteor_wave > 0.95 {
             (meteor_wave - 0.95) / 0.05
         } else {
@@ -173,8 +185,8 @@ impl UniverseTruth {
         let cycle_id = ((t - 418_240.0) / 22.0).floor() as i32;
         if cycle_id > self.last_quake_cycle_id {
             self.last_quake_cycle_id = cycle_id;
-            let angle = (cycle_id as f32 * 2.39996) % (2.0 * PI);
-            let rad = 12.0 + ((cycle_id as f32 * 17.3).sin().abs()) * 32.0;
+            let angle = ((cycle_id as f64 * 2.39996) % std::f64::consts::TAU) as f32;
+            let rad = 12.0 + ((cycle_id as f64 * 17.3).sin().abs() as f32) * 32.0;
             self.active_quake = SeismicEvent {
                 origin_time_sec: t,
                 epicenter_x_km: rad * angle.cos(),
@@ -184,7 +196,7 @@ impl UniverseTruth {
             };
         }
 
-        let since_origin = (t - self.active_quake.origin_time_sec).max(0.0);
+        let since_origin = self.since_quake_sec();
         self.seismic_activity = if since_origin < 14.0 {
             self.active_quake.magnitude * (-since_origin * 0.25).exp()
         } else {

@@ -5,7 +5,7 @@ use crate::instruments::{
     RoverState,
 };
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
-use crate::truth::UniverseTruth;
+use crate::truth::{phase_at, UniverseTruth};
 use crate::types::{
     FacilityState, InstrumentMode, InstrumentState, SeismicEvent, COSMO_BINS, FFT_SIZE,
     SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
@@ -206,7 +206,7 @@ impl LunarTerminalApp {
             let scaled_mag = (snap.latest_quake_mag.max(0.5) / 5.5).clamp(0.35, 1.35);
 
             self.truth.active_quake = SeismicEvent {
-                origin_time_sec: self.truth.mission_time_sec as f32,
+                origin_time_sec: self.truth.mission_time_sec,
                 epicenter_x_km: ex,
                 epicenter_y_km: ey,
                 magnitude: scaled_mag,
@@ -484,7 +484,7 @@ impl LunarTerminalApp {
             sep_anom < 5.5 && self.inst.high_voltage_enabled && self.inst.cryo_temp_k < 10.0;
         let dm_locked = (self.inst.dedispersion_dm - 142.50).abs() < 6.0;
         let fold_locked =
-            (self.fold.fold_period_sec - 1.6180).abs() < 0.025 && self.fold.snr_sigma > 3.2;
+            (self.fold.fold_period_sec - 1.6180).abs() < 0.025 && self.fold.is_locked();
 
         if on_target {
             self.anomaly.lock_dwell_sec += dt;
@@ -584,7 +584,7 @@ impl LunarTerminalApp {
         self.cosmo
             .update(&self.inst, &self.truth, dt, &mut self.rng);
 
-        let t_base = self.truth.mission_time_sec as f32;
+        let t_base = self.truth.mission_time_sec;
 
         self.inst.rb_clock_drift_us += self.inst.rb_clock_rate_us_s * dt;
         self.inst.tracker_bias_ra_deg =
@@ -592,9 +592,9 @@ impl LunarTerminalApp {
         self.inst.tracker_bias_dec_deg =
             (self.inst.tracker_bias_dec_deg - 0.003 * dt).clamp(-2.5, 2.5);
 
-        self.inst.libration_ra_offset = 4.8 * (t_base * 0.07).sin() + 1.4 * (t_base * 0.19).cos();
+        self.inst.libration_ra_offset = (4.8 * (t_base * 0.07).sin() + 1.4 * (t_base * 0.19).cos()) as f32;
         self.inst.libration_dec_offset =
-            3.6 * (t_base * 0.055).cos() + 1.1 * (t_base * 0.14).sin();
+            (3.6 * (t_base * 0.055).cos() + 1.1 * (t_base * 0.14).sin()) as f32;
 
         let effective_target_ra = if self.inst.libration_comp_enabled {
             (self.inst.target_ra + self.inst.tracker_bias_ra_deg).rem_euclid(360.0)
@@ -645,7 +645,7 @@ impl LunarTerminalApp {
         let mut pol_y = normal.sample(&mut self.rng) * 0.45;
 
         for n in 0..FFT_SIZE {
-            let sample_t = t_base + (n as f32) / (SAMPLE_RATE_MHZ * 1_000_000.0);
+            let sample_t = t_base + (n as f64) / (SAMPLE_RATE_MHZ as f64 * 1_000_000.0);
             let mut v = normal.sample(&mut self.rng);
 
             if self.inst.high_voltage_enabled {
@@ -658,11 +658,11 @@ impl LunarTerminalApp {
                         let smear_factor = 1.0 / (1.0 + 0.04 * dm_residual);
                         let duty = (0.12 / smear_factor).min(0.95);
 
-                        let phase = (t_base / src.period_sec).fract();
+                        let phase = phase_at(t_base, src.period_sec);
                         let pulse_envelope = if phase < duty { smear_factor } else { 0.08 };
 
                         let carrier = (2.0 * PI * freq * (n as f32) / SAMPLE_RATE_MHZ).sin();
-                        let wobble = (2.0 * PI * 0.25 * sample_t).cos() * 0.15;
+                        let wobble = (2.0 * PI * phase_at(sample_t, 4.0)).cos() * 0.15;
                         v += beam_gain * src.flux_jy * 0.18 * pulse_envelope * (carrier + wobble);
 
                         if n == 0 {
@@ -675,10 +675,10 @@ impl LunarTerminalApp {
                             let wavelength_m = 299.792 / freq;
                             let total_rm = src.intrinsic_rm * 0.01 + self.truth.cme_faraday_rm;
                             let faraday_rot_rad = total_rm * wavelength_m * wavelength_m * 0.02;
-                            let pa = t_base * src.pol_angle_rate + faraday_rot_rad;
+                            let pa = t_base * src.pol_angle_rate as f64 + faraday_rot_rad as f64;
                             let mag = (audible_strength * (0.25 + pulse_envelope)).min(1.0);
-                            pol_x += mag * pa.cos();
-                            pol_y += mag * (pa * 1.618).sin();
+                            pol_x += mag * pa.cos() as f32;
+                            pol_y += mag * (pa * 1.618).sin() as f32;
 
                             if audible_strength > best_audio_amp {
                                 best_audio_amp = audible_strength.min(1.0);
@@ -694,7 +694,7 @@ impl LunarTerminalApp {
             buffer.push(Complex::new(v * gain_linear, 0.0));
         }
 
-        let rb_clock_t = t_base + (self.inst.rb_clock_drift_us * 1e-6);
+        let rb_clock_t = t_base + (self.inst.rb_clock_drift_us as f64 * 1e-6);
         self.fold.push_sample(rb_clock_t, demod_power_accum);
         self.blind_search
             .update(&self.inst, &self.truth, thermal_sigma, dt);
@@ -724,7 +724,7 @@ impl LunarTerminalApp {
 
         let vp_km_s = 4.2_f32;
         let vs_km_s = 2.4_f32;
-        let since_origin = (t_base - self.truth.active_quake.origin_time_sec).max(0.0);
+        let since_origin = self.truth.since_quake_sec();
         let mut vault0_latest = 0.0_f32;
 
         for (idx, coords) in Self::VAULT_COORDS_KM.iter().enumerate() {
@@ -769,7 +769,7 @@ impl LunarTerminalApp {
 
         let dust_noise = 0.0004 * (1.0 + self.facility.optical_dust_pct * 0.04);
         let photo_noise = Normal::new(0.0, dust_noise).unwrap().sample(&mut self.rng);
-        let transit_phase = (t_base * 0.05) % 1.0;
+        let transit_phase = phase_at(t_base, 20.0);
         let transit_dip = if transit_phase > 0.42 && transit_phase < 0.58 {
             -0.0085
         } else {
@@ -2308,7 +2308,7 @@ impl LunarTerminalApp {
                 );
 
                 let lro_r = ((90.0 - snap.lro_elevation_deg.clamp(-30.0, 90.0)) / 90.0) * rad;
-                let lro_az = (self.truth.mission_time_sec as f32 * 0.03) + 0.6;
+                let lro_az = (self.truth.mission_time_sec * 0.03).rem_euclid(std::f64::consts::TAU) as f32 + 0.6;
                 let lro_pos = Pos2::new(
                     center.x + lro_r * lro_az.cos(),
                     center.y - lro_r * lro_az.sin(),
@@ -2329,7 +2329,7 @@ impl LunarTerminalApp {
 
                 let l2_r =
                     ((90.0 - self.truth.l2_relay_elevation_deg.clamp(-30.0, 90.0)) / 90.0) * rad;
-                let l2_az = -(self.truth.mission_time_sec as f32 * 0.015) + 2.1;
+                let l2_az = -((self.truth.mission_time_sec * 0.015).rem_euclid(std::f64::consts::TAU) as f32) + 2.1;
                 let l2_pos = Pos2::new(
                     center.x + l2_r * l2_az.cos(),
                     center.y - l2_r * l2_az.sin(),
@@ -2772,10 +2772,17 @@ impl eframe::App for LunarTerminalApp {
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(format!(
-                                "EPOCH FOLD (P={:.4}s | N={} | SNR={:.2}σ)",
+                                "EPOCH FOLD (P={:.4}s | N={} | SNR={:.2}σ{})",
                                 self.fold.fold_period_sec,
                                 self.fold.total_samples,
-                                self.fold.snr_sigma
+                                self.fold.snr_sigma,
+                                if self.fold.is_locked() {
+                                    " LOCKED"
+                                } else if self.fold.is_ready() {
+                                    ""
+                                } else {
+                                    " ACQUIRING"
+                                }
                             ))
                             .font(FontId::monospace(11.5))
                             .strong(),
@@ -2837,6 +2844,103 @@ impl eframe::App for LunarTerminalApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A realistic start time: the app seeds mission time from the Unix clock.
+    const UNIX_START: f64 = 1_797_148_687.8;
+    const FRAME_DT: f64 = 1.0 / 60.0;
+
+    #[test]
+    fn test_sim_clock_advances_every_frame_at_unix_time() {
+        let mut truth = UniverseTruth::new();
+        truth.mission_time_sec = UNIX_START;
+        truth.step(FRAME_DT, 0);
+
+        let mut quakes = 0;
+        let mut epicenters = Vec::new();
+        for _ in 0..(60 * 60) {
+            let (cycle, since, elev) = (
+                truth.last_quake_cycle_id,
+                truth.since_quake_sec(),
+                truth.l2_relay_elevation_deg,
+            );
+            truth.step(FRAME_DT, 0);
+            assert_ne!(truth.l2_relay_elevation_deg, elev, "relay elevation froze");
+            if truth.last_quake_cycle_id != cycle {
+                quakes += 1;
+                epicenters.push((
+                    truth.active_quake.epicenter_x_km,
+                    truth.active_quake.epicenter_y_km,
+                ));
+                assert_eq!(truth.since_quake_sec(), 0.0);
+            } else {
+                let advanced = truth.since_quake_sec() - since;
+                assert!((advanced - FRAME_DT as f32).abs() < 1e-3, "quake clock: {advanced}");
+            }
+        }
+        // 22 s quake cycle over 60 s
+        assert!((2..=3).contains(&quakes), "quakes = {quakes}");
+        assert_ne!(epicenters[0], epicenters[1]);
+    }
+
+    #[test]
+    fn test_fold_fills_bins_and_recovers_pulse_at_unix_time() {
+        let period = 0.7145_f32;
+        let fold_with = |trial_period: f32| {
+            let mut fold = FoldAnalyzer::new();
+            fold.fold_period_sec = trial_period;
+            for n in 0..(60 * 30) {
+                let t = UNIX_START + n as f64 * FRAME_DT;
+                let power = if phase_at(t, period) < 0.12 { 1.0 } else { 0.0 };
+                fold.push_sample(t, power);
+            }
+            fold
+        };
+
+        let matched = fold_with(period);
+        assert!(matched.bins_count.iter().all(|&c| c > 0), "fold phase froze");
+        let wrong = fold_with(0.9);
+        assert!(
+            matched.snr_sigma > 1.5 * wrong.snr_sigma,
+            "matched {} vs wrong {}",
+            matched.snr_sigma,
+            wrong.snr_sigma
+        );
+    }
+
+    /// Folds a noisy pulsar (or pure noise) and returns whether it ever locked, and when.
+    fn first_lock_sec(src: Option<f32>, trial: f32, seed: u64) -> Option<f64> {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let noise = Normal::new(0.0_f32, 0.13).unwrap();
+        let mut fold = FoldAnalyzer::new();
+        fold.fold_period_sec = trial;
+        let start = UNIX_START + seed as f64 * 0.137;
+        for n in 0..(60 * 45) {
+            let t = start + n as f64 * FRAME_DT;
+            let pulse = src.map_or(0.0, |p| if phase_at(t, p) < 0.12 { 0.9 } else { 0.07 });
+            fold.push_sample(t, noise.sample(&mut rng).abs() + pulse);
+            if fold.is_locked() {
+                return Some(t - start);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn test_fold_lock_needs_real_pulse_and_enough_data() {
+        for seed in 0..10 {
+            for period in [0.7145, 1.6180] {
+                let locked_at = first_lock_sec(Some(period), period, seed);
+                assert!(
+                    locked_at.is_some_and(|t| (9.99..12.0).contains(&t)),
+                    "P={period} seed={seed}: {locked_at:?}"
+                );
+                assert_eq!(first_lock_sec(None, period, seed), None, "noise locked");
+            }
+            for wrong in [0.5, 0.9, 1.0, 3.3, 5.0] {
+                assert_eq!(first_lock_sec(Some(0.7145), wrong, seed), None, "P={wrong} locked");
+            }
+        }
+    }
 
     #[test]
     fn test_crc16_ccitt_deterministic() {

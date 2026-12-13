@@ -1,4 +1,4 @@
-use crate::truth::UniverseTruth;
+use crate::truth::{phase_at, UniverseTruth};
 use crate::types::{
     FacilityState, InstrumentState, COSMO_BINS, FOLD_BINS, SEARCH_DM_BINS, SEARCH_P_BINS,
     UV_GRID_SIZE,
@@ -10,11 +10,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::f32::consts::PI;
 
+/// Fold score (σ) that counts as a pulse lock. A perfect 12%-duty pulse scores about 2.7.
+pub const FOLD_LOCK_SIGMA: f32 = 2.3;
+/// Minimum fold time before the score is trusted (or 5 periods, if longer).
+pub const FOLD_MIN_SEC: f64 = 10.0;
+/// Bins averaged when scoring: roughly one pulse width, so lone noisy bins don't count.
+const FOLD_PULSE_BINS: usize = 7;
+
 pub struct FoldAnalyzer {
     pub fold_period_sec: f32,
     pub bins_sum: [f32; FOLD_BINS],
     pub bins_count: [u32; FOLD_BINS],
     pub total_samples: u64,
+    pub first_sample_sec: Option<f64>,
+    pub elapsed_sec: f64,
     pub snr_sigma: f32,
 }
 
@@ -25,6 +34,8 @@ impl FoldAnalyzer {
             bins_sum: [0.0; FOLD_BINS],
             bins_count: [0; FOLD_BINS],
             total_samples: 0,
+            first_sample_sec: None,
+            elapsed_sec: 0.0,
             snr_sigma: 0.0,
         }
     }
@@ -33,21 +44,33 @@ impl FoldAnalyzer {
         self.bins_sum = [0.0; FOLD_BINS];
         self.bins_count = [0; FOLD_BINS];
         self.total_samples = 0;
+        self.first_sample_sec = None;
+        self.elapsed_sec = 0.0;
         self.snr_sigma = 0.0;
     }
 
-    pub fn push_sample(&mut self, t_sec: f32, power: f32) {
+    /// Enough data has been folded for `snr_sigma` to mean anything.
+    pub fn is_ready(&self) -> bool {
+        self.elapsed_sec >= FOLD_MIN_SEC.max(5.0 * self.fold_period_sec as f64)
+            && self.bins_count.iter().all(|&c| c > 0)
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.is_ready() && self.snr_sigma > FOLD_LOCK_SIGMA
+    }
+
+    pub fn push_sample(&mut self, t_sec: f64, power: f32) {
         let p = self.fold_period_sec.max(0.05);
-        let phase = (t_sec / p).fract();
+        let phase = phase_at(t_sec, p);
         let idx = ((phase * FOLD_BINS as f32) as usize).min(FOLD_BINS - 1);
         self.bins_sum[idx] += power;
         self.bins_count[idx] = self.bins_count[idx].saturating_add(1);
         self.total_samples += 1;
+        self.elapsed_sec = t_sec - *self.first_sample_sec.get_or_insert(t_sec);
 
         if self.total_samples % 8 == 0 {
             let mut profile = [0.0_f32; FOLD_BINS];
             let mut mean = 0.0_f32;
-            let mut max_v = 0.0_f32;
             for i in 0..FOLD_BINS {
                 let v = if self.bins_count[i] > 0 {
                     self.bins_sum[i] / self.bins_count[i] as f32
@@ -56,15 +79,20 @@ impl FoldAnalyzer {
                 };
                 profile[i] = v;
                 mean += v;
-                if v > max_v {
-                    max_v = v;
-                }
             }
             mean /= FOLD_BINS as f32;
             let var: f32 =
                 profile.iter().map(|&v| (v - mean).powi(2)).sum::<f32>() / FOLD_BINS as f32;
             let std_dev = var.sqrt().max(1e-5);
-            self.snr_sigma = ((max_v - mean) / std_dev).max(0.0);
+            let peak = (0..FOLD_BINS)
+                .map(|start| {
+                    (0..FOLD_PULSE_BINS)
+                        .map(|k| profile[(start + k) % FOLD_BINS])
+                        .sum::<f32>()
+                        / FOLD_PULSE_BINS as f32
+                })
+                .fold(f32::MIN, f32::max);
+            self.snr_sigma = ((peak - mean) / std_dev).max(0.0);
         }
     }
 
@@ -313,8 +341,8 @@ impl InterferometerSystem {
         }
     }
 
-    pub fn update(&mut self, t_sec: f32, inst: &InstrumentState, truth: &UniverseTruth) {
-        let hour_angle = t_sec * 0.035;
+    pub fn update(&mut self, t_sec: f64, inst: &InstrumentState, truth: &UniverseTruth) {
+        let hour_angle = (t_sec * 0.035).rem_euclid(std::f64::consts::TAU) as f32;
         let dec_rad = inst.actual_dec.to_radians();
         let wavelength_m = 299.792 / inst.bfo_freq_mhz.max(1.0);
 

@@ -63,7 +63,7 @@ match self {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SeismicEvent {
-    pub origin_time_sec: f32,
+    pub origin_time_sec: f64,
     pub epicenter_x_km: f32,
     pub epicenter_y_km: f32,
     pub magnitude: f32,

@@ -89,7 +89,7 @@ impl CampaignManager {
 
     pub fn current_objective(&self) -> &'static str {
         match self.chapter {
-            1 => "CH.01 [CALIBRATION]: Lock PSR B0329+54 (SNR > 3.2σ) & Uplink REPLY ALPHA-09",
+            1 => "CH.01 [CALIBRATION]: Lock PSR B0329+54 (10s+ FOLD, SNR > 2.3σ) & Uplink REPLY ALPHA-09",
             2 => "CH.02 [COSMOLOGY]: Subtract 21-cm Foreground (β~2.55, Gain~1.0, SNR > 3.5σ)",
             3 => "CH.03 [ANOMALY-09]: Isolate RA 266.41 DEC -29.00 (DM 142.5, P 1.618s) & REPLY SIGMA-42",
             _ => "CH.04 [CONTAINMENT]: Quarantine Spoofed Frame, Repair Node-2, & REPLY OMEGA-00",
@@ -112,7 +112,7 @@ impl CampaignManager {
 
         if !self.chapter_completed[0] {
             let sep_ref = inst.angular_separation(53.24, 54.57);
-            if sep_ref < 6.0 && fold.snr_sigma > 3.2 && comms.directives[0].replied {
+            if sep_ref < 6.0 && fold.is_locked() && comms.directives[0].replied {
                 self.chapter_completed[0] = true;
                 self.chapter = 2;
                 logs_out.push(
