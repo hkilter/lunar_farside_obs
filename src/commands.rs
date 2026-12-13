@@ -23,6 +23,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("CLEAN", "CLEAN <ON|OFF|ITERATIONS>", 0),
     cmd("CALIBRATE", "CALIBRATE <CLOCK|TRACKER>", 0),
     cmd("DEBRIEF", "DEBRIEF", 0),
+    cmd("LISTEN", "LISTEN", 0),
     cmd("SAVE", "SAVE [FILE]", 0),
     cmd("LOAD", "LOAD [FILE|PREVIOUS]", 0),
     cmd("EXPORT", "EXPORT [FILE]", 0),

@@ -6,7 +6,7 @@ use crate::instruments::{RFI_LIMIT, TROUGH_SIGMA};
 use crate::observatory::{daedalus_sun_report, utc_parts};
 use crate::pulsars::ATLAS;
 use crate::finds::FINDS;
-use crate::story::chapter_name;
+use crate::story::{chapter_name, hush};
 use crate::theme::*;
 use crate::transit::STARS;
 use crate::types::InstrumentMode;
@@ -147,7 +147,7 @@ impl LunarTerminalApp {
                         92.0,
                     )
                     .on_hover_text(daedalus_sun_report(self.truth.sun_time()));
-                    let noise = self.truth.solar_flux_index;
+                    let noise = self.truth.solar_flux_index * hush(self.progress.played_sec);
                     gauge(ui, "RADIO NOISE", &format!("x{noise:.1}"), noise / 6.0, if noise > 2.4 { RED } else if noise > 1.5 { AMBER } else { GREEN }, 84.0)
                         .on_hover_text("Solar bursts and flares. Always quiet at night");
 

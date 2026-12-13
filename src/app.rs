@@ -1170,7 +1170,7 @@ impl LunarTerminalApp {
             self.inst.actual_dec += ddec.signum() * ddec.abs().min(slew_rate);
         }
 
-        let sky_noise_factor = self.truth.solar_flux_index.sqrt();
+        let sky_noise_factor = self.truth.solar_flux_index.sqrt() * story::hush(self.progress.played_sec);
         let thermal_sigma = 0.12 * (self.inst.cryo_temp_k / 4.2).sqrt() * sky_noise_factor;
         let normal = Normal::new(0.0, thermal_sigma).unwrap();
         let gain_linear = 10.0_f32.powf(self.inst.gain_db / 20.0);
@@ -1371,6 +1371,14 @@ impl LunarTerminalApp {
             }
             "MENU" => self.open_title(),
             "MEASURE" => self.record_planet(),
+            "LISTEN" => {
+                if story::hush(self.progress.played_sec) < 0.8 {
+                    self.progress.felt_the_hush = true;
+                    self.push_log("YOU LISTEN. IT IS SMOOTHER THAN IT SHOULD BE, AS IF SOMEBODY HAD PUT A HAND ON IT");
+                } else {
+                    self.push_log("YOU LISTEN. IT IS ONLY HISS");
+                }
+            }
             "SURVEY" if parts.len() >= 2 => {
                 let name = parts[1..].join(" ");
                 let Some(p) = pulsars::find(&name) else {
@@ -4109,6 +4117,21 @@ mod tests {
         assert_eq!(app.progress.message.ending, Some(Ending::Answer));
         click_on(&mut app, &ctx, "KEEP OBSERVING");
         assert!(app.card.is_none());
+    }
+
+    #[test]
+    fn test_listening_works_only_while_it_is_hushed() {
+        let mut app = offline_app();
+        app.progress.played_sec = 100.0;
+        app.execute_command("LISTEN");
+        assert!(!app.progress.felt_the_hush);
+        app.progress.played_sec = 540.0 - 12.5;
+        app.execute_command("LISTEN");
+        assert!(app.progress.felt_the_hush);
+        wait(&mut app, 0.1);
+        assert!(app.progress.entries.iter().any(|e| e == "hand"));
+        let least = (0..5400).map(|s| story::hush(s as f64 / 10.0)).fold(1.0, f32::min);
+        assert!((0.29..0.35).contains(&least));
     }
 
     #[test]

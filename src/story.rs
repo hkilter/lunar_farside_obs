@@ -24,6 +24,7 @@ pub struct Progress {
     pub cards_seen: u8,
     pub played_sec: f64,
     pub finds: Vec<String>,
+    pub felt_the_hush: bool,
     pub slept_through_night: bool,
     pub heard_earthquake: bool,
 }
@@ -44,6 +45,21 @@ impl Card {
             button,
         }
     }
+}
+
+/// What the window and the title screen call the game.
+pub const GAME_NAME: &str = "DAEDALUS-01";
+
+/// Every nine minutes of play the hiss is smoother for a while. Nothing announces it.
+/// Returns how much of the noise is left.
+pub fn hush(played_sec: f64) -> f32 {
+    const EVERY: f64 = 540.0;
+    const LASTS: f64 = 25.0;
+    let into = played_sec.rem_euclid(EVERY) - (EVERY - LASTS);
+    if into <= 0.0 {
+        return 1.0;
+    }
+    1.0 - 0.7 * (into / LASTS * std::f64::consts::PI).sin().max(0.0) as f32
 }
 
 pub fn chapter_name(chapter: u8) -> &'static str {
@@ -217,6 +233,9 @@ pub const ENTRIES: &[Entry] = &[
     entry("lighthouses", "The map on the plaque", "Station library", "Find every pulsar in the atlas",
         "In 1972 we bolted a small metal plate to a spacecraft and threw it out of the Solar System. On it is a map to our home, for anyone who finds it. The map has no stars on it, because stars all look alike.\n\nIt has fourteen pulsars, with the beat of each scratched beside it in binary. Anyone who knows those beats can find the one place where they all line up.\n\nYou have now listened to thirteen, and your calibration star makes fourteen. You could find your own way home.",
         |a| a.progress.pulsars.len() == ATLAS.len()),
+    entry("hand", "The hand on the hiss", "Your notes", "Type LISTEN when the radio noise falls for no reason",
+        "It was there for me, too.\n\nThe noise went down, all of it, evenly, on every channel. Nothing in the station had changed. It stayed like that for about as long as it takes to look in on someone who is asleep. Then it lifted.\n\nI've been trying to write this without the word 'gently', and I can't.\n\nNot logged as an instrument fault.",
+        |a| a.progress.felt_the_hush),
     entry("after", "Re: equipment fault", "Marit Oyelaran, Earth", "Finish the story",
         "They let me read your report. It's a good report. Mine were longer and said less.\n\nI go out to the garden most evenings. You can't see the far side from here, obviously. I look at the near side and think, right behind that.\n\nI hope you turned the music on eventually. I hope you turned it off again.\n\nTell me one thing, when the relay's up and nobody is listening. The hand on the hiss. Was it there for you, too?\n\nM.",
         |a| a.progress.message.ending.is_some()),

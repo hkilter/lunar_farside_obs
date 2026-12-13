@@ -28,14 +28,14 @@ use eframe::egui;
 fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("DAEDALUS-01 // LUNAR FAR-SIDE OBSERVATORY TERMINAL")
+            .with_title(story::GAME_NAME)
             .with_inner_size([1680.0, 960.0])
             .with_min_inner_size([1280.0, 760.0]),
         ..Default::default()
     };
 
     eframe::run_native(
-        "DAEDALUS-01 // LUNAR FAR-SIDE OBSERVATORY TERMINAL",
+        story::GAME_NAME,
         native_options,
         Box::new(|cc| Ok(Box::new(LunarTerminalApp::new(cc)))),
     )

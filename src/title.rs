@@ -1,7 +1,7 @@
 //! The title screen, which is also the pause menu.
 
 use crate::app::LunarTerminalApp;
-use crate::story::chapter_name;
+use crate::story::{chapter_name, GAME_NAME};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2};
 use std::f32::consts::TAU;
@@ -146,7 +146,7 @@ impl LunarTerminalApp {
             let top = r.top() + r.height() * 0.15;
             let p = ui.painter();
             p.text(Pos2::new(left + 3.0, top), Align2::LEFT_TOP, "LUNAR FAR SIDE  5.9 S  179.4 E", FontId::monospace(12.0), AMBER);
-            p.text(Pos2::new(left, top + 20.0), Align2::LEFT_TOP, "DAEDALUS-01", FontId::proportional(68.0), Color32::from_rgb(242, 240, 232));
+            p.text(Pos2::new(left, top + 20.0), Align2::LEFT_TOP, GAME_NAME, FontId::proportional(68.0), Color32::from_rgb(242, 240, 232));
             p.text(
                 Pos2::new(left + 3.0, top + 102.0),
                 Align2::LEFT_TOP,
