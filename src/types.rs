@@ -27,6 +27,7 @@ pub enum InstrumentMode {
     FrameInspector,
     AstrometryClock,
     CommsUplink,
+    LiveSky,
 }
 
 impl InstrumentMode {
@@ -43,6 +44,7 @@ impl InstrumentMode {
             8 => Some(Self::FrameInspector),
             9 => Some(Self::AstrometryClock),
             10 => Some(Self::CommsUplink),
+            11 => Some(Self::LiveSky),
             _ => None,
         }
     }

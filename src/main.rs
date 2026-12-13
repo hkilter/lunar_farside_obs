@@ -5,6 +5,8 @@ mod campaign;
 mod commands;
 mod instruments;
 mod live_feeds;
+mod live_view;
+mod observatory;
 mod truth;
 mod tutorial;
 mod types;

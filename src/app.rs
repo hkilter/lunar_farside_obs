@@ -8,7 +8,9 @@ use crate::instruments::{
     QuarantineResult, RoverState, RFI_LIMIT,
 };
 use crate::commands;
+use crate::live_view::LiveViewState;
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
+use crate::observatory::{flare_class, Observatory};
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
@@ -53,6 +55,9 @@ pub struct LunarTerminalApp {
     pub audio_volume: f32,
     pub live_feeds: Arc<Mutex<LiveFeedSnapshot>>,
     pub use_live_data: bool,
+    pub observatory: Observatory,
+    pub live_view: LiveViewState,
+    flare_alert_active: bool,
     pub last_usgs_id: String,
     pub live_status_banner: String,
     pub rng: StdRng,
@@ -82,7 +87,9 @@ impl LunarTerminalApp {
         let audio_stream = spawn_audio_stream(audio_bridge.clone());
         let anomaly =
             AnomalyProfile::random(&mut rand::thread_rng(), &UniverseTruth::catalogued_positions());
-        Self::build(audio_bridge, audio_stream, spawn_live_feed_poller(), anomaly)
+        let app = Self::build(audio_bridge, audio_stream, spawn_live_feed_poller(), anomaly);
+        app.observatory.start();
+        app
     }
 
     fn build(
@@ -101,7 +108,7 @@ impl LunarTerminalApp {
 
         let mut logs = VecDeque::with_capacity(180);
         logs.push_back("[00:00:01] LUNA-FARSIDE STATION // CRATER DAEDALUS TERMINAL v8.8".into());
-        logs.push_back("[00:00:02] HOTKEYS: F1..F11 SWITCH INSTRUMENTS | ENTER SUBMIT CMD".into());
+        logs.push_back("[00:00:02] HOTKEYS: F1..F12 SWITCH INSTRUMENTS | ENTER SUBMIT CMD".into());
         if audio_available {
             logs.push_back("[00:00:02] CPAL BFO & PROCEDURAL CRT AUDIO SYNTH ONLINE".into());
         } else {
@@ -156,6 +163,9 @@ impl LunarTerminalApp {
             audio_volume: 0.25,
             live_feeds,
             use_live_data: true,
+            observatory: Observatory::idle(),
+            live_view: LiveViewState::new(),
+            flare_alert_active: false,
             last_usgs_id: String::new(),
             live_status_banner: "POLLING NOAA SWPC, USGS & CELESTRAK LRO...".into(),
             rng: StdRng::seed_from_u64(19790720),
@@ -252,6 +262,30 @@ impl LunarTerminalApp {
                 snap.latest_quake_place.to_uppercase(),
                 ex,
                 ey
+            ));
+        }
+    }
+
+    /// Strong flares on the real Sun raise the receiver's noise.
+    fn apply_real_flares(&mut self) {
+        let flux = self
+            .use_live_data
+            .then(|| self.observatory.data.lock().unwrap().current_xray())
+            .flatten()
+            .unwrap_or(0.0);
+        if flux < 1e-5 {
+            self.flare_alert_active = false;
+            return;
+        }
+        // M1 gives 2.6 and X1 gives 4.6
+        let noise = (2.6 + 2.0 * (flux / 1e-5).log10() as f32).min(6.0);
+        self.truth.solar_flux_index = self.truth.solar_flux_index.max(noise);
+        if !self.flare_alert_active {
+            self.flare_alert_active = true;
+            self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
+            self.push_log(&format!(
+                "ALERT: REAL {} SOLAR FLARE IN PROGRESS — RECEIVER NOISE IS UP. SEE IT ON F12",
+                flare_class(flux)
             ));
         }
     }
@@ -679,6 +713,7 @@ impl LunarTerminalApp {
             self.truth.micrometeorite_flux = 0.0;
         }
         self.apply_live_feeds();
+        self.apply_real_flares();
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
 
@@ -972,7 +1007,7 @@ impl LunarTerminalApp {
             }
             "HELP" => {
                 self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION | STUCK? TYPE 'HINT'");
-                self.push_log("HOTKEYS: F1..F11 INSTRUMENTS | DEBRIEF (POST-MISSION REPORT)");
+                self.push_log("HOTKEYS: F1..F12 INSTRUMENTS (F12: LIVE SUN, MOON, EARTH & DEEP SPACE) | DEBRIEF (POST-MISSION REPORT)");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
@@ -1355,6 +1390,7 @@ impl LunarTerminalApp {
             Key::F9,
             Key::F10,
             Key::F11,
+            Key::F12,
         ];
         let mut target_idx = None;
         ctx.input(|i| {
@@ -2630,6 +2666,12 @@ impl LunarTerminalApp {
         };
         self.last_frame_time = now;
 
+        self.observatory.watch(
+            self.use_live_data,
+            self.inst.mode == InstrumentMode::LiveSky,
+            self.live_view.tab,
+            self.live_view.sun_band,
+        );
         self.update_simulation(dt as f32);
         ctx.request_repaint();
 
@@ -2721,8 +2763,9 @@ impl LunarTerminalApp {
                     "F9:CCSDS",
                     "F10:CAL/CLK",
                     "F11:L2/LRO",
+                    "F12:LIVE",
                 ];
-                for idx in 0..11 {
+                for idx in 0..short_labels.len() {
                     if let Some(mode) = InstrumentMode::from_hotkey_index(idx) {
                         let selected = self.inst.mode == mode;
                         let btn = egui::SelectableLabel::new(
@@ -3106,6 +3149,7 @@ impl LunarTerminalApp {
             InstrumentMode::FrameInspector => self.draw_frame_inspector(ui),
             InstrumentMode::AstrometryClock => self.draw_astrometry_clock_view(ui),
             InstrumentMode::CommsUplink => self.draw_comms_uplink_view(ui),
+            InstrumentMode::LiveSky => self.draw_live_view(ui),
         });
     }
 }
@@ -3545,10 +3589,58 @@ mod tests {
     }
 
     #[test]
+    fn test_real_flares_raise_noise_and_alert_once() {
+        use crate::observatory::unix_now;
+        let mut app = offline_app();
+        app.execute_command("LIVE ON");
+        let set = |app: &LunarTerminalApp, flux, age| {
+            app.observatory.data.lock().unwrap().xray = vec![(unix_now() - age, flux)];
+        };
+        let alerts = |app: &LunarTerminalApp| {
+            app.logs.iter().filter(|l| l.contains("REAL M2.0 SOLAR FLARE")).count()
+        };
+        set(&app, 5e-7, 60.0);
+        wait(&mut app, 1.0);
+        assert_eq!(alerts(&app), 0);
+        set(&app, 2e-5, 7200.0);
+        wait(&mut app, 1.0);
+        assert_eq!(alerts(&app), 0, "stale reading used");
+        set(&app, 2e-5, 60.0);
+        wait(&mut app, 2.0);
+        assert_eq!(alerts(&app), 1);
+        assert!(app.truth.solar_flux_index > 3.0);
+    }
+
+    #[test]
+    fn test_live_tabs_draw_with_and_without_data() {
+        use crate::observatory::{parse_contacts, tests::DSN_SAMPLE, MoonNow, SkyTab};
+        for with_data in [false, true] {
+            let mut app = offline_app();
+            app.switch_mode(InstrumentMode::LiveSky);
+            if with_data {
+                let mut d = app.observatory.data.lock().unwrap();
+                d.contacts = parse_contacts(DSN_SAMPLE).unwrap();
+                d.moon = Some(MoonNow::sample());
+            }
+            let ctx = egui::Context::default();
+            for (n, (tab, name)) in SkyTab::ALL.into_iter().enumerate() {
+                app.live_view.tab = tab;
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                    time: Some(n as f64 / 60.0 + 1.0),
+                    ..Default::default()
+                };
+                let out = ctx.run(input, |ctx| app.draw_frame(ctx));
+                assert!(ctx.tessellate(out.shapes, 1.0).len() > 5, "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn test_every_screen_draws() {
         let mut app = offline_app();
         let ctx = egui::Context::default();
-        for idx in 0..11 {
+        for idx in 0..12 {
             app.switch_mode(InstrumentMode::from_hotkey_index(idx).unwrap());
             for n in 0..3 {
                 let input = egui::RawInput {
