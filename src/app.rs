@@ -8,13 +8,14 @@ use crate::instruments::{
     QuarantineResult, RoverState, RFI_LIMIT,
 };
 use crate::commands;
-use crate::live_view::LiveViewState;
+use crate::earthquakes::{Earthquakes, MIN_MAGNITUDE};
+use crate::live_view::{ago, LiveViewState};
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
-use crate::observatory::{daedalus_sun_report, flare_class, unix_now, Observatory};
+use crate::observatory::{daedalus_sun_report, flare_class, unix_now, Feed, Observatory, Quake};
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
-    FacilityState, InstrumentMode, InstrumentState, SeismicEvent, BAND_MHZ, COSMO_BINS, FFT_SIZE,
+    FacilityState, InstrumentMode, InstrumentState, BAND_MHZ, COSMO_BINS, FFT_SIZE,
     SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
     WATERFALL_ROWS,
 };
@@ -58,7 +59,8 @@ pub struct LunarTerminalApp {
     pub observatory: Observatory,
     pub live_view: LiveViewState,
     flare_alert_active: bool,
-    pub last_usgs_id: String,
+    pub earthquakes: Earthquakes,
+    quakes_summarised: bool,
     pub live_status_banner: String,
     pub rng: StdRng,
     pub fft_planner: FftPlanner<f32>,
@@ -179,7 +181,8 @@ impl LunarTerminalApp {
             observatory: Observatory::idle(),
             live_view: LiveViewState::new(),
             flare_alert_active: false,
-            last_usgs_id: String::new(),
+            earthquakes: Earthquakes::default(),
+            quakes_summarised: false,
             live_status_banner: "POLLING NOAA SWPC, USGS & CELESTRAK LRO...".into(),
             rng: StdRng::seed_from_u64(19790720),
             fft_planner: FftPlanner::new(),
@@ -255,30 +258,6 @@ impl LunarTerminalApp {
         } else {
             self.truth.solar_flux_index = (1.0 + (snap.proton_density_cm3 / 35.0)).clamp(1.0, 2.2);
         }
-
-        if !snap.latest_quake_id.is_empty() && snap.latest_quake_id != self.last_usgs_id {
-            self.last_usgs_id = snap.latest_quake_id.clone();
-            let ex = ((snap.latest_quake_lon / 180.0) * 40.0).clamp(-42.0, 42.0);
-            let ey = ((snap.latest_quake_lat / 90.0) * 40.0).clamp(-42.0, 42.0);
-            let scaled_mag = (snap.latest_quake_mag.max(0.5) / 5.5).clamp(0.35, 1.35);
-
-            self.truth.active_quake = SeismicEvent {
-                origin_time_sec: self.truth.mission_time_sec,
-                epicenter_x_km: ex,
-                epicenter_y_km: ey,
-                magnitude: scaled_mag,
-                is_artificial: false,
-            };
-
-            self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
-            self.push_log(&format!(
-                "USGS LIVE SEISMIC [M{:.1}]: {} -> CRATER PROJECTION ({:.1}, {:.1}) km",
-                snap.latest_quake_mag,
-                snap.latest_quake_place.to_uppercase(),
-                ex,
-                ey
-            ));
-        }
     }
 
     /// Strong flares on the real Sun raise the receiver's noise.
@@ -306,6 +285,42 @@ impl LunarTerminalApp {
                 } else {
                     "BUT IT IS NIGHT HERE, SO THE MOON SHIELDS YOU"
                 }
+            ));
+        }
+    }
+
+    /// Real earthquakes of the last day that are strong enough to show, biggest first.
+    fn strong_quakes(&self) -> Vec<Quake> {
+        let now = unix_now();
+        let mut quakes = self.observatory.data.lock().unwrap().quakes.clone();
+        quakes.retain(|q| q.magnitude >= MIN_MAGNITUDE && now - q.unix_sec < 86_400.0);
+        quakes.sort_by(|a, b| b.magnitude.total_cmp(&a.magnitude));
+        quakes
+    }
+
+    fn announce_earthquakes(&mut self) {
+        if !self.use_live_data {
+            return;
+        }
+        let quakes = self.strong_quakes();
+        let news = self.earthquakes.notice(&quakes, unix_now());
+        if let (false, Some(q)) = (self.quakes_summarised, quakes.first()) {
+            self.quakes_summarised = true;
+            self.push_log(&format!(
+                "USGS: {} REAL EARTHQUAKES OF M{MIN_MAGNITUDE}+ IN THE LAST DAY, STRONGEST M{:.1}. REPLAY THEM ON F2",
+                quakes.len(),
+                q.magnitude
+            ));
+        }
+        for q in news {
+            if q.magnitude >= 6.0 {
+                self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
+            }
+            self.push_log(&format!(
+                "USGS: REAL M{:.1} EARTHQUAKE, {} ({}) — WATCH F2 FOR A SLOW SWELL",
+                q.magnitude,
+                q.place.to_uppercase(),
+                ago(unix_now() - q.unix_sec).to_uppercase()
             ));
         }
     }
@@ -394,6 +409,7 @@ impl LunarTerminalApp {
                     self.truth = snap.truth;
                     self.truth.set_sun(unix_now(), None);
                     self.was_day = None;
+                    self.earthquakes.playing = None;
                     self.facility = snap.facility;
                     self.inst = snap.inst;
                     self.cosmo = snap.cosmo;
@@ -778,6 +794,7 @@ impl LunarTerminalApp {
         self.apply_live_feeds();
         self.apply_real_flares();
         self.apply_day_and_night();
+        self.announce_earthquakes();
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
 
@@ -970,6 +987,7 @@ impl LunarTerminalApp {
         let vs_km_s = 2.4_f32;
         let since_origin = self.truth.since_quake_sec();
         let mut vault0_latest = 0.0_f32;
+        let earth_swell = self.earthquakes.step(dt);
 
         for (idx, coords) in Self::VAULT_COORDS_KM.iter().enumerate() {
             let dx = coords[0] - self.truth.active_quake.epicenter_x_km;
@@ -1003,7 +1021,7 @@ impl LunarTerminalApp {
             };
 
             let seis_noise = Normal::new(0.0, 0.014).unwrap().sample(&mut self.rng);
-            let val = p_wave + s_wave + seis_noise;
+            let val = p_wave + s_wave + earth_swell + seis_noise;
             if idx == 0 {
                 vault0_latest = val;
             }
@@ -2002,7 +2020,7 @@ impl LunarTerminalApp {
                         .font(FontId::monospace(10.5))
                         .strong(),
                 );
-                let map_h = (avail_h - 24.0).max(200.0);
+                let map_h = (avail_h - 24.0 - 176.0).max(200.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(right_w, map_h), egui::Sense::click());
                 let painter = ui.painter_at(rect);
@@ -2054,7 +2072,61 @@ impl LunarTerminalApp {
 
                 self.apply_crt_overlay(&painter, rect);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_rgb(45, 90, 70)));
+                self.draw_earthquake_list(ui);
             });
+        });
+    }
+
+    fn draw_earthquake_list(&mut self, ui: &mut egui::Ui) {
+        let dim = Color32::from_rgb(120, 150, 135);
+        let blue = Color32::from_rgb(95, 205, 255);
+        let text = |s: String, color: Color32| {
+            RichText::new(s).font(FontId::monospace(10.5)).color(color)
+        };
+        ui.add_space(4.0);
+        ui.label(text("REAL EARTHQUAKES, LAST 24 H (CLICK TO REPLAY)".into(), Color32::from_rgb(245, 200, 75)));
+        let (status, color) = match &self.earthquakes.playing {
+            Some(s) => (
+                format!(
+                    "ON THE TRACES NOW: M{:.1}{}",
+                    s.quake.magnitude,
+                    if s.replay { " (REPLAY)" } else { ", JUST IN" }
+                ),
+                blue,
+            ),
+            None => ("A slow swell on all three at once is Earth. A fast rattle is local.".into(), dim),
+        };
+        ui.add(egui::Label::new(text(status, color)).truncate());
+
+        let quakes = self.strong_quakes();
+        if quakes.is_empty() {
+            let data = self.observatory.data.lock().unwrap();
+            let why = if let Some(e) = data.errors.get(&Feed::Quakes) {
+                format!("Couldn't reach USGS: {e}. Will retry.")
+            } else if !self.use_live_data {
+                "Tick LIVE FEED at the top to load them.".into()
+            } else if data.updated.contains_key(&Feed::Quakes) {
+                format!("None of M{MIN_MAGNITUDE} or more.")
+            } else {
+                "Loading...".into()
+            };
+            ui.label(text(why, dim));
+            return;
+        }
+        let now = unix_now();
+        egui::ScrollArea::vertical().id_salt("quake_list").auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for q in quakes {
+                let chosen = self.earthquakes.playing.as_ref().is_some_and(|s| s.quake.id == q.id);
+                let row = format!("M{:.1} {}, {}", q.magnitude, q.place, ago(now - q.unix_sec));
+                let button = egui::Button::new(text(row, Color32::from_rgb(185, 235, 205)))
+                    .truncate()
+                    .frame(chosen)
+                    .min_size(Vec2::new(ui.available_width(), 0.0));
+                if ui.add(button).clicked() {
+                    self.earthquakes.replay(q);
+                }
+            }
         });
     }
 
@@ -2905,7 +2977,7 @@ impl LunarTerminalApp {
                                         || line.contains("COMMS [")
                                         || line.contains("CAMPAIGN [")
                                         || line.contains("SPACE-WX [")
-                                        || line.contains("USGS LIVE")
+                                        || line.contains("USGS:")
                                     {
                                         Color32::from_rgb(245, 200, 75)
                                     } else {
@@ -3737,6 +3809,37 @@ mod tests {
         wait(&mut app, 2.0);
         assert_eq!(alerts(&app), 1);
         assert!(app.truth.solar_flux_index > 3.0);
+    }
+
+    #[test]
+    fn test_real_earthquakes_reach_every_vault_without_hiding_local_ones() {
+        use crate::earthquakes::tests::quake;
+        let mut app = offline_app();
+        wait(&mut app, 1.0);
+        app.use_live_data = true;
+        let now = unix_now();
+        app.observatory.data.lock().unwrap().quakes = vec![
+            quake("new", 7.0, now - 300.0),
+            quake("tiny", 2.6, now - 60.0),
+        ];
+        let before = app.truth.active_quake.origin_time_sec;
+        app.update_simulation(1.0 / 30.0);
+        assert_eq!(app.truth.active_quake.origin_time_sec, before, "local event replaced");
+        app.truth.active_quake.magnitude = 0.0;
+        wait(&mut app, 3.0);
+        for vault in &app.seismic_vaults {
+            assert!(vault.iter().any(|v| v.abs() > 0.4), "swell missing");
+        }
+        wait(&mut app, 30.0);
+        assert!(app.earthquakes.playing.is_none());
+        let count = |t: &str| app.logs.iter().filter(|l| l.contains(t)).count();
+        assert_eq!((count("REAL M7.0 EARTHQUAKE"), count("REAL M2.6"), count("USGS: 1 REAL")), (1, 0, 1));
+
+        // The feed being off means no new ones.
+        app.use_live_data = false;
+        app.observatory.data.lock().unwrap().quakes.push(quake("later", 6.0, now - 5000.0 + 4000.0));
+        wait(&mut app, 1.0);
+        assert!(app.earthquakes.playing.is_none());
     }
 
     /// Mission times in the middle of a day and a night at Daedalus.

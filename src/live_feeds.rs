@@ -12,11 +12,6 @@ pub struct LiveFeedSnapshot {
     pub solar_wind_kms: f32,
     pub imf_bz_nt: f32,
     pub imf_bt_nt: f32,
-    pub latest_quake_id: String,
-    pub latest_quake_place: String,
-    pub latest_quake_mag: f32,
-    pub latest_quake_lat: f32,
-    pub latest_quake_lon: f32,
     // CelesTrak NORAD 35315 (Lunar Reconnaissance Orbiter)
     pub lro_connected: bool,
     pub lro_mean_motion_rev_day: f64,
@@ -40,11 +35,6 @@ impl Default for LiveFeedSnapshot {
             solar_wind_kms: 410.0,
             imf_bz_nt: -1.2,
             imf_bt_nt: 4.8,
-            latest_quake_id: String::new(),
-            latest_quake_place: String::new(),
-            latest_quake_mag: 0.0,
-            latest_quake_lat: 0.0,
-            latest_quake_lon: 0.0,
             lro_connected: false,
             lro_mean_motion_rev_day: 12.68, // ~113.5 min lunar polar orbit
             lro_inclination_deg: 89.8,
@@ -173,44 +163,7 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
                 }
             }
 
-            // 3. USGS Live Earthquakes Past Hour
-            if let Ok(resp) = agent
-                .get("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson")
-                .call()
-            {
-                if let Ok(json) = resp.into_json::<Value>() {
-                    if let Some(feat) = json
-                        .get("features")
-                        .and_then(|f| f.as_array())
-                        .and_then(|arr| arr.first())
-                    {
-                        if let Some(id) = feat.get("id").and_then(|v| v.as_str()) {
-                            next.latest_quake_id = id.to_string();
-                            any_ok = true;
-                        }
-                        if let Some(props) = feat.get("properties") {
-                            if let Some(mag) = props.get("mag").and_then(|v| v.as_f64()) {
-                                next.latest_quake_mag = mag as f32;
-                            }
-                            if let Some(place) = props.get("place").and_then(|v| v.as_str()) {
-                                next.latest_quake_place = place.to_string();
-                            }
-                        }
-                        if let Some(coords) = feat
-                            .get("geometry")
-                            .and_then(|g| g.get("coordinates"))
-                            .and_then(|c| c.as_array())
-                        {
-                            if coords.len() >= 2 {
-                                next.latest_quake_lon = coords[0].as_f64().unwrap_or(0.0) as f32;
-                                next.latest_quake_lat = coords[1].as_f64().unwrap_or(0.0) as f32;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. CelesTrak NORAD 35315 (Lunar Reconnaissance Orbiter GP JSON)
+            // 3. CelesTrak NORAD 35315 (Lunar Reconnaissance Orbiter GP JSON)
             if celestrak_due.is_some_and(|due| Instant::now() >= due) {
                 let result = agent
                     .get("https://celestrak.org/NORAD/elements/gp.php?CATNR=35315&FORMAT=json")

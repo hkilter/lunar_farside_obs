@@ -126,6 +126,7 @@ impl MoonNow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quake {
+    pub id: String,
     pub magnitude: f32,
     pub place: String,
     pub unix_sec: f64,
@@ -224,8 +225,8 @@ impl Observatory {
             let mut due: HashMap<Feed, Instant> = HashMap::new();
             loop {
                 if control.enabled.load(Ordering::Relaxed) {
-                    // X-rays are always watched: real flares affect the game.
-                    let mut feeds = vec![Feed::Xray];
+                    // Always watched, because real flares and earthquakes affect the game.
+                    let mut feeds = vec![Feed::Xray, Feed::Quakes];
                     if control.open.load(Ordering::Relaxed) {
                         let tab = SkyTab::ALL[control.tab.load(Ordering::Relaxed)].0;
                         let band = control.sun_band.load(Ordering::Relaxed);
@@ -439,6 +440,7 @@ pub fn parse_quakes(json: &Value) -> Vec<Quake> {
             let p = &f["properties"];
             let c = &f["geometry"]["coordinates"];
             Some(Quake {
+                id: f["id"].as_str().unwrap_or_default().to_string(),
                 magnitude: p["mag"].as_f64()? as f32,
                 place: p["place"].as_str().unwrap_or("unknown place").to_string(),
                 unix_sec: p["time"].as_f64()? / 1000.0,

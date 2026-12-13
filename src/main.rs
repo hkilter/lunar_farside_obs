@@ -3,6 +3,7 @@ mod app;
 mod audio;
 mod campaign;
 mod commands;
+mod earthquakes;
 mod instruments;
 mod live_feeds;
 mod live_view;
