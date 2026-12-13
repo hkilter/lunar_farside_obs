@@ -35,6 +35,9 @@ guide; after that, the goals are listed under the tabs and **HINT** tells you wh
 | Shift+F2 | Decoder | Where messages are folded into pictures |
 | Shift+F3 | Archive | Notes, letters and commendations |
 
+Every screen can also be opened by clicking its tab. Cmd and + or - (Ctrl on other systems) make
+everything larger or smaller.
+
 ## Commands
 
 Everything can also be typed. Tab completes, the arrow keys recall, `HELP` lists them all. Some to
@@ -61,7 +64,7 @@ game is sent. The game is complete without it.
 ## Files
 
 Saves and reports are written to the folder you start the game from: `daedalus_autosave.json`,
-`daedalus_autosave_previous.json` (the game before the last **New game**), `daedalus_state.json`
+`daedalus_autosave_previous.json` (the game before the last **New game**; `LOAD PREVIOUS` brings it back), `daedalus_state.json`
 (the SAVE button), `daedalus_debrief.txt` and `daedalus_mission_log.txt`.
 
 ## Tests

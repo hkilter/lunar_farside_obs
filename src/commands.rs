@@ -24,7 +24,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("CALIBRATE", "CALIBRATE <CLOCK|TRACKER>", 0),
     cmd("DEBRIEF", "DEBRIEF", 0),
     cmd("SAVE", "SAVE [FILE]", 0),
-    cmd("LOAD", "LOAD [FILE]", 0),
+    cmd("LOAD", "LOAD [FILE|PREVIOUS]", 0),
     cmd("EXPORT", "EXPORT [FILE]", 0),
     cmd("ROVER", "ROVER <GOTO X Y|REPAIR|CLEAN>", 0),
     cmd("AUDIT", "AUDIT", 0),

@@ -208,7 +208,7 @@ impl CampaignManager {
              IN THE CRATER     {}/{}  found by Perdix\n\
              {rule}\n\
              BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
-             ORDERS ANSWERED {}/3   FALSE FRAMES SET ASIDE {}   DATA SENT {:.0} MB\n",
+             ORDERS ANSWERED {}/3   FALSE FRAMES QUARANTINED {}   DATA SENT {:.0} MB\n",
             progress.played_sec / 60.0,
             progress.message.read.iter().filter(|r| **r).count(),
             cosmo.trough_snr,

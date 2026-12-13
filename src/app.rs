@@ -120,6 +120,8 @@ pub const ISOTOPE_POWER_W: f32 = 360.0;
 const SOLAR_POWER_W: f32 = 240.0;
 
 const AUTOSAVE: &str = "daedalus_autosave.json";
+/// The game that was replaced by the last "New game".
+const PREVIOUS: &str = "daedalus_autosave_previous.json";
 const AUTOSAVE_SEC: f32 = 60.0;
 
 /// Each game's message starts at a different point.
@@ -127,20 +129,23 @@ fn message_seed(a: &AnomalyProfile) -> usize {
     (a.freq_mhz * 100.0 + a.dm * 10.0) as usize
 }
 
-/// The most recently written save, with a line for the title screen.
-fn newest_save() -> Option<(String, String)> {
-    let path = [AUTOSAVE, "daedalus_state.json"]
-        .into_iter()
+/// The most recently written save that can be read, with a line for the title screen.
+fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
+    let mut saves: Vec<_> = paths
+        .iter()
         .filter_map(|p| Some((fs::metadata(p).ok()?.modified().ok()?, p)))
-        .max()?
-        .1;
-    let snap: SaveSnapshot = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
-    let chapter = if snap.campaign.chapter_completed[3] { 5 } else { snap.campaign.chapter };
-    Some((path.into(), if snap.progress.message.ending.is_some() {
-        "Free observing".into()
-    } else {
-        format!("Chapter {chapter}: {}", story::chapter_name(chapter))
-    }))
+        .collect();
+    saves.sort();
+    saves.into_iter().rev().find_map(|(_, path)| {
+        let snap: SaveSnapshot = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+        let chapter = if snap.campaign.chapter_completed[3] { 5 } else { snap.campaign.chapter };
+        let note = if snap.progress.message.ending.is_some() {
+            "Free observing".into()
+        } else {
+            format!("Chapter {chapter}: {}", story::chapter_name(chapter))
+        };
+        Some((path.to_str()?.to_string(), note))
+    })
 }
 
 impl LunarTerminalApp {
@@ -156,7 +161,7 @@ impl LunarTerminalApp {
         app.on_title = true;
         app.game_started = false;
         app.autosave_path = Some(AUTOSAVE.into());
-        app.saved_game = newest_save();
+        app.saved_game = newest_save(&[AUTOSAVE.into(), "daedalus_state.json".into()]);
         app
     }
 
@@ -433,7 +438,7 @@ impl LunarTerminalApp {
         new.autosave_path = self.autosave_path.take();
         // Keep the game being replaced, in case this was a mistake.
         if let Some(path) = new.autosave_path.as_ref().filter(|p| p.exists()) {
-            let _ = fs::rename(path, path.with_file_name("daedalus_autosave_previous.json"));
+            let _ = fs::rename(path, path.with_file_name(PREVIOUS));
         }
         *self = new;
     }
@@ -449,7 +454,9 @@ impl LunarTerminalApp {
             return;
         }
         if let (Some(path), Ok(json)) = (self.autosave_path.clone(), self.state_json()) {
-            if let Err(e) = fs::write(path, json) {
+            // Written beside the old one first, so a crash halfway can't lose both.
+            let draft = path.with_extension("part.json");
+            if let Err(e) = fs::write(&draft, json).and_then(|_| fs::rename(&draft, &path)) {
                 self.push_log(&format!("WARN: AUTOSAVE FAILED ({e})"));
             }
         }
@@ -691,7 +698,7 @@ impl LunarTerminalApp {
         out.push_str("DAEDALUS-01 // LUNAR FAR-SIDE OBSERVATORY TELEMETRY & MISSION LOG\n");
         out.push_str("====================================================================\n");
         out.push_str(&format!(
-            "MET: {:.1}s | CHAPTER: {}/4 | ANOMALY STAGE: {} | UPLINKS: {}/3\n",
+            "MET: {:.1}s | CHAPTER: {}/5 | ANOMALY STAGE: {} | UPLINKS: {}/3\n",
             self.truth.mission_time_sec,
             self.campaign.chapter,
             self.anomaly.stage,
@@ -1483,7 +1490,11 @@ impl LunarTerminalApp {
                 self.save_state_json(path);
             }
             "LOAD" => {
-                let path = parts.get(1).copied().unwrap_or("daedalus_state.json");
+                let path = match parts.get(1).copied() {
+                    Some(word) if word.eq_ignore_ascii_case("PREVIOUS") => PREVIOUS,
+                    Some(path) => path,
+                    None => "daedalus_state.json",
+                };
                 self.load_state_json(path);
             }
             "EXPORT" => {
@@ -2407,11 +2418,11 @@ impl LunarTerminalApp {
             .color(if snr > TROUGH_SIGMA { GREEN } else { AMBER }),
         );
         ui.horizontal(|ui| {
-            ui.add(egui::Slider::new(&mut self.cosmo.fg_spectral_index, 2.00..=3.10).text("SLOPE"))
+            ui.add(egui::Slider::new(&mut self.cosmo.fg_spectral_index, 2.00..=3.10).text("BETA"))
                 .on_hover_text("How steeply the Galaxy fades with frequency. Right value: about 2.55");
             ui.add(egui::Slider::new(&mut self.cosmo.fg_gain_scale, 0.70..=1.30).text("GAIN"))
                 .on_hover_text("How bright the Galaxy is. Right value: about 1.00");
-            if ui.button("START OVER").clicked() {
+            if ui.button("CLEAR BUFFER").clicked() {
                 self.cosmo.clear_buffer();
                 self.push_log("COSMO: 21-CM INTEGRATION BUFFER FLUSHED");
             }
@@ -2634,7 +2645,7 @@ impl LunarTerminalApp {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "STATION DATA FRAMES   FALSE {}   SET ASIDE {}",
+                    "STATION DATA FRAMES   FALSE {}   QUARANTINED {}",
                     self.inspector.spoof_detected_count, self.inspector.quarantined_count
                 ))
                 .font(FontId::monospace(11.5))
@@ -2693,7 +2704,7 @@ impl LunarTerminalApp {
                     );
                     if !f.quarantined && !crc_ok {
                         if ui
-                            .button(RichText::new("SET ASIDE").font(FontId::monospace(10.0)))
+                            .button(RichText::new("QUARANTINE").font(FontId::monospace(10.0)))
                             .clicked()
                         {
                             quarantine_target = Some(f.frame_id);
@@ -3229,7 +3240,7 @@ impl LunarTerminalApp {
 
                         Plot::new("fft_psd_plot")
                             .height(half_h)
-                            .include_y(-100.0)
+                            .include_y(-60.0)
                             .include_y(-10.0)
                             .show(ui, |plot_ui| {
                                 plot_ui.line(
@@ -3976,6 +3987,128 @@ mod tests {
         assert_eq!(back.message.reply, sent);
         let old: story::Progress = serde_json::from_str("{}").unwrap();
         assert_eq!(old.message.reply.len(), message::REPLY_W * message::REPLY_H);
+    }
+
+    #[test]
+    fn test_autosave_new_game_and_continue() {
+        let dir = temp_file("saves");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(AUTOSAVE);
+        let mut app = offline_app_with(random_anomaly(4));
+        app.autosave_path = Some(path.clone());
+        app.game_started = false;
+        wait(&mut app, 70.0);
+        assert!(!path.exists(), "saved before the game began");
+
+        app.game_started = true;
+        app.progress.pulsars.push("B1919+21".into());
+        app.campaign.chapter = 3;
+        run_until(&mut app, "autosave", 70.0, |_| path.exists());
+        let (found, note) = newest_save(&[path.clone()]).unwrap();
+        assert!(note.contains(story::chapter_name(3)));
+
+        let mut next = offline_app();
+        next.load_state_json(&found);
+        assert_eq!(next.progress.pulsars, ["B1919+21"]);
+        assert_eq!(next.truth.anomaly, random_anomaly(4));
+
+        // A new game starts clean and keeps the old one.
+        app.new_game();
+        assert!(app.progress.pulsars.is_empty());
+        assert_eq!(app.campaign.chapter, 1);
+        assert!(!path.exists());
+        app.game_started = true;
+        app.autosave();
+        let (_, note) = newest_save(&[path.clone()]).unwrap();
+        assert!(note.contains(story::chapter_name(1)));
+        next.load_state_json(dir.join(PREVIOUS).to_str().unwrap());
+        assert_eq!(next.progress.pulsars, ["B1919+21"]);
+
+        // A damaged autosave doesn't hide the other save.
+        fs::write(&path, "{").unwrap();
+        let (found, _) = newest_save(&[path, dir.join(PREVIOUS)]).unwrap();
+        assert!(found.ends_with(PREVIOUS));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Draws the app and clicks the first text that matches, as a player would.
+    fn click_on(app: &mut LunarTerminalApp, ctx: &egui::Context, label: &str) {
+        fn texts(shape: &egui::Shape, out: &mut Vec<(String, Pos2)>) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    out.push((t.galley.text().to_string(), t.visual_bounding_rect().center()))
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+                _ => {}
+            }
+        }
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                events,
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| app.draw_frame(ctx));
+            let mut found = Vec::new();
+            out.shapes.iter().for_each(|s| texts(&s.shape, &mut found));
+            found
+        };
+        frame(vec![]);
+        let found = frame(vec![]);
+        let pos = found
+            .iter()
+            .find(|(t, _)| t == label)
+            .unwrap_or_else(|| panic!("no '{label}' on screen"))
+            .1;
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        frame(vec![press(true)]);
+        frame(vec![press(false)]);
+        frame(vec![]);
+    }
+
+    #[test]
+    fn test_a_player_can_click_through_the_start_and_the_ending() {
+        let mut app = offline_app();
+        let ctx = egui::Context::default();
+        app.on_title = true;
+        app.game_started = false;
+        click_on(&mut app, &ctx, "New game");
+        assert!(app.game_started && !app.on_title);
+        app.use_live_data = false;
+        app.debrief_path = temp_file("click-debrief.txt");
+        click_on(&mut app, &ctx, "TAKE THE CHAIR");
+        assert!(app.card.is_none());
+        click_on(&mut app, &ctx, "ROVER");
+        assert!(app.inst.mode == InstrumentMode::RoverTelemetry);
+        click_on(&mut app, &ctx, "MENU");
+        assert!(app.on_title);
+        click_on(&mut app, &ctx, "New game");
+        assert!(app.on_title, "a running game was dropped without asking");
+        click_on(&mut app, &ctx, "Resume");
+        assert!(!app.on_title);
+
+        app.campaign.chapter = 5;
+        app.campaign.chapter_completed = [true; 4];
+        app.progress.cards_seen = 5;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.progress.message.received = [9999.0; message::PAGE_COUNT];
+        app.tutorial.active = false;
+        click_on(&mut app, &ctx, "DECODER");
+        click_on(&mut app, &ctx, "ANSWER THEM");
+        assert!(app.progress.message.composing && app.progress.message.ending.is_none());
+        click_on(&mut app, &ctx, "SEND IT");
+        assert!(app.progress.message.ending.is_none(), "sent an empty page");
+        app.progress.message.reply[100] = true;
+        click_on(&mut app, &ctx, "SEND IT");
+        assert_eq!(app.progress.message.ending, Some(Ending::Answer));
+        click_on(&mut app, &ctx, "KEEP OBSERVING");
+        assert!(app.card.is_none());
     }
 
     #[test]

@@ -184,11 +184,11 @@ impl LunarTerminalApp {
             }
             let fresh = !self.game_started && self.saved_game.is_none();
             if self.confirm_new {
-                if item(&mut ui, "Yes, start a new game", "Your unsaved progress here will be dropped", true) {
+                if item(&mut ui, "Yes, start a new game", "To go back to the old one: LOAD PREVIOUS", true) {
                     action = Some(2);
                 }
             } else if item(&mut ui, "New game", "A new signal, somewhere else in the sky", fresh) {
-                if self.game_started {
+                if self.game_started || self.saved_game.is_some() {
                     self.confirm_new = true;
                 } else {
                     action = Some(2);
