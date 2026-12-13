@@ -48,7 +48,7 @@ impl Card {
 }
 
 /// What the window and the title screen call the game.
-pub const GAME_NAME: &str = "DAEDALUS-01";
+pub const GAME_NAME: &str = "A Hole in the Noise";
 
 /// Every nine minutes of play the hiss is smoother for a while. Nothing announces it.
 /// Returns how much of the noise is left.

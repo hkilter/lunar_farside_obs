@@ -3,7 +3,7 @@ use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverS
 use crate::finds::FINDS;
 use crate::message::PAGE_COUNT;
 use crate::pulsars::ATLAS;
-use crate::story::{Progress, GAME_NAME};
+use crate::story::Progress;
 use crate::transit::STARS;
 use crate::truth::UniverseTruth;
 use crate::tutorial::Tutorial;
@@ -194,7 +194,7 @@ impl CampaignManager {
             .map_or("still open".to_string(), |e| crate::story::ending_card(e).title);
         let rule = "-".repeat(64);
         let report = format!(
-            "{GAME_NAME} OPERATOR'S REPORT\n{rule}\n\
+            "DAEDALUS-01 OPERATOR'S REPORT\n{rule}\n\
              RANK              {rank}\n\
              CHAPTERS          {done}/5 COMPLETED\n\
              TIME AT THE DESK  {:.0} min\n\

@@ -1,6 +1,6 @@
-# DAEDALUS-01
+# A Hole in the Noise
 
-You are the new operator of a radio observatory on the far side of the Moon, the quietest place
+You are the new operator of Daedalus-01, a radio observatory on the far side of the Moon, the quietest place
 people can reach. Something out there is keeping very good time.
 
 A desktop game in Rust (egui), about an hour long, with real astronomy in it.
