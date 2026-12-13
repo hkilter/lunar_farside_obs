@@ -1,3 +1,4 @@
+use crate::anomaly::{AnomalyProfile, SEARCH_RADIUS_DEG};
 use crate::audio::{spawn_audio_stream, AudioBridge, UiSoundCue};
 use crate::campaign::{
     AnomalyEngine, CampaignManager, CommsSystem, FrameProgress, SaveSnapshot,
@@ -11,7 +12,7 @@ use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
-    FacilityState, InstrumentMode, InstrumentState, SeismicEvent, COSMO_BINS, FFT_SIZE,
+    FacilityState, InstrumentMode, InstrumentState, SeismicEvent, BAND_MHZ, COSMO_BINS, FFT_SIZE,
     SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
     WATERFALL_ROWS,
 };
@@ -29,6 +30,9 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The search matrix reads about 1 on empty sky and 10+ with a source centred.
+const AUTOLOCK_MIN_SNR: f32 = 2.0;
 
 pub struct LunarTerminalApp {
     pub truth: UniverseTruth,
@@ -76,17 +80,21 @@ impl LunarTerminalApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         let audio_bridge = AudioBridge::new();
         let audio_stream = spawn_audio_stream(audio_bridge.clone());
-        Self::build(audio_bridge, audio_stream, spawn_live_feed_poller())
+        let anomaly =
+            AnomalyProfile::random(&mut rand::thread_rng(), &UniverseTruth::catalogued_positions());
+        Self::build(audio_bridge, audio_stream, spawn_live_feed_poller(), anomaly)
     }
 
     fn build(
         audio_bridge: Arc<AudioBridge>,
         audio_stream: Option<cpal::Stream>,
         live_feeds: Arc<Mutex<LiveFeedSnapshot>>,
+        anomaly: AnomalyProfile,
     ) -> Self {
         let audio_available = audio_stream.is_some();
 
-        let mut truth = UniverseTruth::new();
+        let comms = CommsSystem::new(&anomaly);
+        let mut truth = UniverseTruth::new(anomaly);
         if let Ok(dur) = SystemTime::now().duration_since(UNIX_EPOCH) {
             truth.mission_time_sec = dur.as_secs_f64();
         }
@@ -139,7 +147,7 @@ impl LunarTerminalApp {
             cosmo: CosmologyPipeline::new(),
             rover: RoverState::new(),
             inspector: FrameInspector::new(),
-            comms: CommsSystem::new(),
+            comms,
             campaign: CampaignManager::new(),
             anomaly: AnomalyEngine::new(),
             audio_bridge,
@@ -265,6 +273,7 @@ impl LunarTerminalApp {
                 cme_faraday_rm: self.truth.cme_faraday_rm,
                 active_quake: self.truth.active_quake.clone(),
                 last_quake_cycle_id: self.truth.last_quake_cycle_id,
+                anomaly: self.truth.anomaly.clone(),
             },
             facility: self.facility.clone(),
             inst: self.inst.clone(),
@@ -307,7 +316,7 @@ impl LunarTerminalApp {
         match fs::read_to_string(path) {
             Ok(content) => match serde_json::from_str::<SaveSnapshot>(&content) {
                 Ok(mut snap) => {
-                    snap.truth.sources = UniverseTruth::default_sources();
+                    snap.truth.sources = UniverseTruth::sources_with(&snap.truth.anomaly);
                     snap.truth.quasars = UniverseTruth::default_quasars();
                     self.truth = snap.truth;
                     self.facility = snap.facility;
@@ -526,23 +535,25 @@ impl LunarTerminalApp {
             self.anomaly.meteor_alert_active = false;
         }
 
-        let sep_anom = self.inst.angular_separation(266.41, -29.00);
+        let target = self.truth.anomaly.clone();
+        let sep_anom = self.inst.angular_separation(target.ra_deg, target.dec_deg);
         let on_target =
             sep_anom < 5.5 && self.inst.high_voltage_enabled && self.inst.cryo_temp_k < 10.0;
-        let dm_locked = (self.inst.dedispersion_dm - 142.50).abs() < 6.0;
+        let dm_locked = (self.inst.dedispersion_dm - target.dm).abs() < 6.0;
         let fold_locked =
-            (self.fold.fold_period_sec - 1.6180).abs() < 0.025 && self.fold.is_locked();
+            (self.fold.fold_period_sec - target.period_sec).abs() < 0.025 && self.fold.is_locked();
 
         if on_target {
             self.anomaly.lock_dwell_sec += dt;
             if self.anomaly.stage == 0 && self.anomaly.lock_dwell_sec > 2.5 {
                 self.anomaly.stage = 1;
                 self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
+                self.push_log(&format!(
+                    "EVENT [STAGE 1]: UNKNOWN CARRIER DETECTED AT RA {:.2} DEC {:.2} — MARKED ON SKY MAP",
+                    target.ra_deg, target.dec_deg
+                ));
                 self.push_log(
-                    "EVENT [STAGE 1]: COHERENT NARROWBAND CARRIER DETECTED AT 8.65 MHz (RA 266.41°)",
-                );
-                self.push_log(
-                    "ANALYSIS: SET 'BFO 8.65', THEN 'AUTOLOCK' [F5] TO FIND DM & PERIOD — HOLD FOR FOLD LOCK",
+                    "ANALYSIS: READ ITS FREQUENCY OFF THE [F1] SPECTRUM & TUNE 'BFO', THEN 'AUTOLOCK' AND HOLD FOR FOLD LOCK",
                 );
             }
 
@@ -554,9 +565,10 @@ impl LunarTerminalApp {
                 if self.anomaly.stage == 1 && self.anomaly.fold_locked_dwell_sec > 2.0 {
                     self.anomaly.stage = 2;
                     self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
-                    self.push_log(
-                        "EVENT [STAGE 2]: ANOMALY-09 PHASE LOCKED (DM 142.5 | P 1.6180s) — GOLDEN-RATIO HARMONIC RESOLVED",
-                    );
+                    self.push_log(&format!(
+                        "EVENT [STAGE 2]: ANOMALY-09 PHASE LOCKED (DM {:.1} | P {:.4}s) — TIMING TOO STEADY TO BE NATURAL",
+                        target.dm, target.period_sec
+                    ));
                     self.push_log(
                         "WARNING: SEISMIC RESONANCE COUPLING & FRAME SPOOFING DETECTED — AUDIT FRAMES [F9]",
                     );
@@ -592,6 +604,47 @@ impl LunarTerminalApp {
             if self.campaign.campaign_complete {
                 self.finish_debrief();
             }
+        }
+    }
+
+    fn hint(&self) -> String {
+        let a = &self.truth.anomaly;
+        match self.campaign.chapter {
+            1 => "TYPE 'GUIDE' FOR STEP-BY-STEP HELP WITH THIS CHAPTER".into(),
+            2 => "ON F7 SET BETA 2.55 AND GAIN 1.00, THEN PRESS CLEAR BUFFER JUST AFTER THE RELAY SETS".into(),
+            3 if !self.comms.directives[1].decrypted => {
+                "TYPE 'DECRYPT' TO READ DIR-104. IT ARRIVES WHEN THE RELAY IS UP".into()
+            }
+            3 if self.anomaly.stage == 0 => {
+                if self.inst.angular_separation(a.search_ra_deg, a.search_dec_deg)
+                    > SEARCH_RADIUS_DEG + 10.0
+                {
+                    return format!(
+                        "AIM AT THE SEARCH AREA FIRST: 'SLEW {:.0} {:.0}'",
+                        a.search_ra_deg, a.search_dec_deg
+                    );
+                }
+                let mut way = Vec::new();
+                let (dra, ddec) = (a.ra_deg - self.inst.actual_ra, a.dec_deg - self.inst.actual_dec);
+                if ddec.abs() > 2.0 {
+                    way.push(if ddec > 0.0 { "HIGHER DEC (UP)" } else { "LOWER DEC (DOWN)" });
+                }
+                if dra.abs() > 2.0 {
+                    way.push(if dra > 0.0 { "HIGHER RA (RIGHT)" } else { "LOWER RA (LEFT)" });
+                }
+                if way.is_empty() {
+                    "YOU ARE ON TARGET: HOLD STILL WITH 'LIBCOMP ON'".into()
+                } else {
+                    format!("IT LIES TOWARD {}. F5 SNR RISES AS YOU GET CLOSER", way.join(" AND "))
+                }
+            }
+            3 if self.anomaly.stage == 1 => format!(
+                "AIM AT THE MARKER, TYPE 'BFO {:.0}', THEN 'AUTOLOCK', AND HOLD FOR ABOUT 15 SECONDS",
+                a.freq_mhz
+            ),
+            3 => "TYPE 'REPLY SIGMA-42' TO REPORT WHAT YOU FOUND".into(),
+            _ if self.campaign.campaign_complete => "MISSION COMPLETE. RESTART FOR A NEW ANOMALY".into(),
+            _ => "QUARANTINE A CRC-ERR FRAME ON F9, REPAIR NODE 2 ('ROVER GOTO -310 390', THEN 'ROVER REPAIR'), THEN 'DECRYPT' AND 'REPLY OMEGA-00'".into(),
         }
     }
 
@@ -918,7 +971,7 @@ impl LunarTerminalApp {
                 }
             }
             "HELP" => {
-                self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION");
+                self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION | STUCK? TYPE 'HINT'");
                 self.push_log("HOTKEYS: F1..F11 INSTRUMENTS | DEBRIEF (POST-MISSION REPORT)");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
@@ -1064,6 +1117,13 @@ impl LunarTerminalApp {
                     self.push_log(&msg);
                 }
             }
+            "HINT" => {
+                let hint = self.hint();
+                self.push_log(&format!("HINT: {hint}"));
+            }
+            "AUTOLOCK" if self.blind_search.best_snr < AUTOLOCK_MIN_SNR => {
+                self.push_log("ERR: NOTHING TO LOCK — NO SIGNAL IN THE BEAM. AIM AT A SOURCE FIRST");
+            }
             "AUTOLOCK" => {
                 self.inst.dedispersion_dm = self.blind_search.best_dm;
                 self.fold.fold_period_sec = self.blind_search.best_period;
@@ -1196,7 +1256,7 @@ impl LunarTerminalApp {
             }
             "BFO" if parts.len() == 2 => {
                 if let Ok(mhz) = parts[1].parse::<f32>() {
-                    self.inst.bfo_freq_mhz = mhz.clamp(0.5, SAMPLE_RATE_MHZ);
+                    self.inst.bfo_freq_mhz = mhz.clamp(0.5, BAND_MHZ);
                     self.fold.reset();
                     self.push_log(&format!(
                         "AUDIO DEMODULATOR BFO TUNED TO {:.2} MHz",
@@ -1378,7 +1438,10 @@ impl LunarTerminalApp {
 
         for src in &self.truth.sources {
             let p = to_screen(src.ra_deg, src.dec_deg);
-            let is_anomaly = src.name.contains("ANOMALY");
+            let is_anomaly = src.is_anomaly();
+            if is_anomaly && self.anomaly.stage == 0 {
+                continue;
+            }
             let col = if is_anomaly {
                 Color32::from_rgb(240, 175, 45)
             } else {
@@ -1392,6 +1455,28 @@ impl LunarTerminalApp {
                 short_tag,
                 FontId::monospace(9.5),
                 col,
+            );
+        }
+
+        if self.anomaly.stage == 0 && self.comms.directives[1].decrypted {
+            let a = &self.truth.anomaly;
+            let amber = Color32::from_rgb(240, 175, 45);
+            let center = to_screen(a.search_ra_deg, a.search_dec_deg);
+            let radius = Vec2::new(
+                SEARCH_RADIUS_DEG / 360.0 * rect.width(),
+                SEARCH_RADIUS_DEG / 180.0 * rect.height(),
+            );
+            painter.add(egui::epaint::EllipseShape::stroke(
+                center,
+                radius,
+                Stroke::new(1.2, amber),
+            ));
+            painter.text(
+                center + Vec2::new(radius.x + 3.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                "SEARCH",
+                FontId::monospace(9.5),
+                amber,
             );
         }
 
@@ -1453,7 +1538,7 @@ impl LunarTerminalApp {
             }
         }
 
-        let bfo_x = rect.left() + (self.inst.bfo_freq_mhz / SAMPLE_RATE_MHZ) * rect.width();
+        let bfo_x = rect.left() + (self.inst.bfo_freq_mhz / BAND_MHZ) * rect.width();
         painter.line_segment(
             [egui::pos2(bfo_x, rect.top()), egui::pos2(bfo_x, rect.bottom())],
             Stroke::new(1.2, Color32::from_rgba_unmultiplied(245, 95, 75, 210)),
@@ -1617,7 +1702,8 @@ impl LunarTerminalApp {
         let cw = rect.width() / UV_GRID_SIZE as f32;
         let ch = rect.height() / UV_GRID_SIZE as f32;
         for gy in 0..UV_GRID_SIZE {
-            let y = rect.top() + gy as f32 * ch;
+            // Row 0 is the lowest declination, and north is up.
+            let y = rect.bottom() - (gy + 1) as f32 * ch;
             for gx in 0..UV_GRID_SIZE {
                 let b = grid[gy][gx];
                 let col = if amber_palette {
@@ -2233,7 +2319,7 @@ impl LunarTerminalApp {
     fn draw_comms_uplink_view(&mut self, ui: &mut egui::Ui) {
         let snap = self.live_feeds.lock().unwrap().clone();
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!(
                     "ORBITAL RELAY & L2 DIRECTIVE CONSOLE // LRO (NORAD 35315): EL {:+.1}° | RNG {:.0} km | INC {:.2}° | OMEGA-KEY: {}",
@@ -2827,7 +2913,7 @@ impl LunarTerminalApp {
                     );
                     if ui
                         .add(
-                            egui::Slider::new(&mut self.inst.bfo_freq_mhz, 0.5..=SAMPLE_RATE_MHZ)
+                            egui::Slider::new(&mut self.inst.bfo_freq_mhz, 0.5..=BAND_MHZ)
                                 .text("BFO MHz"),
                         )
                         .changed()
@@ -2935,7 +3021,7 @@ impl LunarTerminalApp {
                             .enumerate()
                             .map(|(k, &db)| {
                                 let freq_mhz =
-                                    (k as f64 / (FFT_SIZE / 2) as f64) * SAMPLE_RATE_MHZ as f64;
+                                    (k as f64 / (FFT_SIZE / 2) as f64) * BAND_MHZ as f64;
                                 [freq_mhz, db as f64]
                             })
                             .collect();
@@ -3034,7 +3120,7 @@ mod tests {
 
     #[test]
     fn test_sim_clock_advances_every_frame_at_unix_time() {
-        let mut truth = UniverseTruth::new();
+        let mut truth = UniverseTruth::new(AnomalyProfile::classic());
         truth.mission_time_sec = UNIX_START;
         truth.step(FRAME_DT, 0);
 
@@ -3131,10 +3217,22 @@ mod tests {
 
     /// The app with no window, sound or network.
     fn offline_app() -> LunarTerminalApp {
+        offline_app_with(AnomalyProfile::classic())
+    }
+
+    fn random_anomaly(seed: u64) -> AnomalyProfile {
+        AnomalyProfile::random(
+            &mut StdRng::seed_from_u64(seed),
+            &UniverseTruth::catalogued_positions(),
+        )
+    }
+
+    fn offline_app_with(anomaly: AnomalyProfile) -> LunarTerminalApp {
         let mut app = LunarTerminalApp::build(
             AudioBridge::new(),
             None,
             Arc::new(Mutex::new(LiveFeedSnapshot::default())),
+            anomaly,
         );
         app.truth.mission_time_sec = UNIX_START;
         app.use_live_data = false;
@@ -3165,9 +3263,123 @@ mod tests {
         app.truth.l2_relay_elevation_deg > 5.0
     }
 
+    fn wait(app: &mut LunarTerminalApp, sec: f32) {
+        for _ in 0..(sec * 30.0) as usize {
+            app.update_simulation(1.0 / 30.0);
+        }
+    }
+
+    /// Solves chapter 3 using only what a player can see: the search area from DIR-104,
+    /// the F5 signal strength, and the F1 spectrum.
+    fn find_anomaly_from_instruments(app: &mut LunarTerminalApp) {
+        app.execute_command("LIBCOMP ON");
+        app.inst.tracker_bias_ra_deg = 0.0;
+        app.inst.tracker_bias_dec_deg = 0.0;
+        let a = &app.truth.anomaly;
+        let (mut ra, mut dec) = (a.search_ra_deg, a.search_dec_deg);
+        let mut settle = 14.0;
+        for step in [7.0, 3.5] {
+            let (ra0, dec0) = (ra, dec);
+            let mut best = 0.0;
+            for dy in [-1.0, 0.0, 1.0] {
+                for dx in [-1.0, 0.0, 1.0] {
+                    let (r, d) = (ra0 + dx * step, dec0 + dy * step);
+                    app.execute_command(&format!("SLEW {r} {d}"));
+                    wait(app, settle);
+                    settle = 4.0;
+                    if app.blind_search.best_snr > best {
+                        (best, ra, dec) = (app.blind_search.best_snr, r, d);
+                    }
+                }
+            }
+        }
+        app.execute_command(&format!("SLEW {ra} {dec}"));
+        wait(app, 5.0);
+        assert_eq!(app.anomaly.stage, 1, "not found: {:?}", app.truth.anomaly);
+
+        app.execute_command("AUTOLOCK");
+        wait(app, 25.0);
+        assert_eq!(app.anomaly.stage, 1, "stage 2 without tuning the BFO");
+
+        // Skip the first bins: that is where the receiver's slow wobble shows up.
+        let mut peak = (0, f32::MIN);
+        for _ in 0..90 {
+            app.update_simulation(1.0 / 30.0);
+            for (k, &db) in app.latest_spectrum_db.iter().enumerate().skip(8) {
+                if db > peak.1 {
+                    peak = (k, db);
+                }
+            }
+        }
+        let mhz = peak.0 as f32 / (FFT_SIZE / 2) as f32 * BAND_MHZ;
+        assert!(
+            (mhz - app.truth.anomaly.freq_mhz).abs() < 0.5,
+            "spectrum peak {mhz}: {:?}",
+            app.truth.anomaly
+        );
+        app.execute_command(&format!("BFO {mhz:.1}"));
+        run_until(app, "anomaly stage 2", 40.0, |a| a.anomaly.stage >= 2);
+    }
+
+    #[test]
+    fn test_random_anomalies_can_be_solved_from_the_instruments() {
+        for seed in 100..112 {
+            let mut app = offline_app_with(random_anomaly(seed));
+            find_anomaly_from_instruments(&mut app);
+        }
+    }
+
+    /// The near-regular array gives several spots of similar brightness, so this checks that
+    /// the true position is one of them, not that it is the single brightest.
+    #[test]
+    fn test_interferometer_map_is_bright_at_the_source() {
+        for (dra, ddec) in [(8.0, 0.0), (0.0, 8.0), (-6.0, -6.0)] {
+            let mut app = offline_app_with(random_anomaly(3));
+            app.inst.bfo_freq_mhz = 5.0;
+            app.inst.actual_ra = app.truth.anomaly.ra_deg - dra;
+            app.inst.actual_dec = app.truth.anomaly.dec_deg - ddec;
+            for n in 0..14 {
+                let t = UNIX_START + n as f64 * FRAME_DT;
+                app.interferometer.update(t, &app.inst, &app.truth);
+            }
+            // The map spans 30 degrees
+            let cell = |deg: f32| ((deg / 30.0 + 0.5) * (UV_GRID_SIZE - 1) as f32).round() as usize;
+            let here = app.interferometer.dirty_map[cell(ddec)][cell(dra)];
+            assert!(here > 0.9, "{here} at ({dra}, {ddec})");
+        }
+    }
+
+    #[test]
+    fn test_hints_lead_to_the_anomaly() {
+        let mut app = offline_app_with(random_anomaly(5));
+        app.execute_command("LIBCOMP ON");
+        app.inst.tracker_bias_ra_deg = 0.0;
+        app.inst.tracker_bias_dec_deg = 0.0;
+        app.campaign.chapter = 3;
+        app.comms.directives[1].received = true;
+        app.execute_command("DECRYPT");
+        for _ in 0..12 {
+            let hint = app.hint();
+            if let Some(cmd) = hint.split('\'').find(|p| p.starts_with("SLEW")) {
+                app.execute_command(cmd);
+                wait(&mut app, 16.0);
+                continue;
+            }
+            let (mut ra, mut dec) = (app.inst.target_ra, app.inst.target_dec);
+            ra += 3.0 * (hint.contains("RIGHT") as i32 - hint.contains("LEFT") as i32) as f32;
+            dec += 3.0 * (hint.contains("UP") as i32 - hint.contains("DOWN") as i32) as f32;
+            app.execute_command(&format!("SLEW {ra} {dec}"));
+            wait(&mut app, 4.0);
+            if app.anomaly.stage == 1 {
+                return;
+            }
+        }
+        panic!("hints never reached it: {}", app.hint());
+    }
+
     #[test]
     fn test_campaign_can_be_completed() {
-        let mut app = offline_app();
+        let mut app = offline_app_with(random_anomaly(7));
         for cmd in ["LIBCOMP ON", "CALIBRATE TRACKER", "CALIBRATE CLOCK"] {
             app.execute_command(cmd);
         }
@@ -3184,15 +3396,7 @@ mod tests {
         assert_eq!(app.campaign.chapter, 2, "trough found with no data");
         run_until(&mut app, "chapter 3", 120.0, |a| a.campaign.chapter == 3);
 
-        app.execute_command("SLEW 266.41 -29.00");
-        run_until(&mut app, "anomaly stage 1", 60.0, |a| a.anomaly.stage == 1);
-        app.execute_command("AUTOLOCK");
-        for _ in 0..(30 * 30) {
-            app.update_simulation(1.0 / 30.0);
-        }
-        assert_eq!(app.anomaly.stage, 1, "stage 2 without tuning the BFO");
-        app.execute_command("BFO 8.65");
-        run_until(&mut app, "anomaly stage 2", 60.0, |a| a.anomaly.stage == 2);
+        find_anomaly_from_instruments(&mut app);
         run_until(&mut app, "relay rise", 300.0, relay_up);
         app.execute_command("DECRYPT");
         app.execute_command("REPLY SIGMA-42");
@@ -3215,6 +3419,7 @@ mod tests {
         let report = fs::read_to_string(&app.debrief_path).unwrap();
         fs::remove_file(&app.debrief_path).unwrap();
         assert!(report.contains("4/4 COMPLETED"));
+        assert!(report.contains(&format!("P = {:.4}s", app.truth.anomaly.period_sec)));
     }
 
     #[test]
@@ -3277,8 +3482,8 @@ mod tests {
 
     #[test]
     fn test_autolock_lands_inside_fold_lock_window() {
-        for src in UniverseTruth::default_sources() {
-            let mut app = offline_app();
+        for src in UniverseTruth::sources_with(&random_anomaly(1)) {
+            let mut app = offline_app_with(random_anomaly(1));
             app.inst.actual_ra = src.ra_deg + 2.0;
             app.inst.actual_dec = src.dec_deg - 2.0;
             for _ in 0..60 {
@@ -3310,7 +3515,7 @@ mod tests {
     fn test_save_keeps_rover_and_frames_and_old_saves_load() {
         let file = temp_file("save.json");
         let path = file.to_str().unwrap();
-        let mut app = offline_app();
+        let mut app = offline_app_with(random_anomaly(9));
         app.rover.pos_m = [-300.0, 120.0];
         app.inspector.next_id = 2000;
         app.inspector.quarantined_count = 5;
@@ -3318,6 +3523,8 @@ mod tests {
 
         let mut loaded = offline_app();
         loaded.load_state_json(path);
+        assert_eq!(loaded.truth.anomaly, random_anomaly(9));
+        assert_eq!(loaded.truth.sources[2].ra_deg, random_anomaly(9).ra_deg);
         assert_eq!(loaded.rover.pos_m, [-300.0, 120.0]);
         assert_eq!(loaded.inspector.quarantined_count, 5);
         assert_eq!(loaded.inspector.next_id, 2000);
@@ -3327,11 +3534,13 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
         old.as_object_mut().unwrap().remove("rover");
         old.as_object_mut().unwrap().remove("frames");
+        old["truth"].as_object_mut().unwrap().remove("anomaly");
         old["facility"]["battery_wh"] = 1234.0.into();
         fs::write(path, old.to_string()).unwrap();
         loaded.load_state_json(path);
         fs::remove_file(path).unwrap();
         assert_eq!(loaded.facility.battery_wh, 1234.0);
+        assert_eq!(loaded.truth.anomaly, AnomalyProfile::classic());
         assert_eq!(loaded.inspector.quarantined_count, 0);
     }
 
@@ -3384,7 +3593,7 @@ mod tests {
     fn test_hogbom_clean_recovers_point_source() {
         let mut interf = InterferometerSystem::new();
         let inst = InstrumentState::new();
-        let truth = UniverseTruth::new();
+        let truth = UniverseTruth::new(AnomalyProfile::classic());
         interf.update(418_240.0, &inst, &truth);
         assert!(interf.clean_peak_flux > 0.0);
         let max_clean = interf

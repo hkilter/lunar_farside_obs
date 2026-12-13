@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 
 pub const FFT_SIZE: usize = 256;
 pub const WATERFALL_ROWS: usize = 88;
-pub const SAMPLE_RATE_MHZ: f32 = 30.0;
+/// Width of the receiver band. The spectrum shows 0 to this.
+pub const BAND_MHZ: f32 = 30.0;
+/// Showing a band needs twice its width in samples (Nyquist).
+pub const SAMPLE_RATE_MHZ: f32 = 2.0 * BAND_MHZ;
 pub const FOLD_BINS: usize = 64;
 pub const SCOPE_TRAIL_LEN: usize = 160;
 pub const SEARCH_DM_BINS: usize = 32;

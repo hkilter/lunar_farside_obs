@@ -14,6 +14,7 @@ const fn cmd(name: &'static str, usage: &'static str, numeric_args: usize) -> Co
 pub const COMMANDS: &[CommandInfo] = &[
     cmd("HELP", "HELP", 0),
     cmd("GUIDE", "GUIDE [OFF]", 0),
+    cmd("HINT", "HINT", 0),
     cmd("LIVE", "LIVE <ON|OFF>", 0),
     cmd("CLEAN", "CLEAN <ON|OFF|ITERATIONS>", 0),
     cmd("CALIBRATE", "CALIBRATE <CLOCK|TRACKER>", 0),

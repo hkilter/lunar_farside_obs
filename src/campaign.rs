@@ -1,3 +1,4 @@
+use crate::anomaly::{AnomalyProfile, SEARCH_RADIUS_DEG};
 use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverState};
 use crate::truth::UniverseTruth;
 use crate::tutorial::Tutorial;
@@ -25,7 +26,7 @@ pub struct CommsSystem {
 }
 
 impl CommsSystem {
-    pub fn new() -> Self {
+    pub fn new(anomaly: &AnomalyProfile) -> Self {
         Self {
             directives: vec![
                 EarthDirective {
@@ -41,10 +42,12 @@ impl CommsSystem {
                 },
                 EarthDirective {
                     id: "DIR-104".into(),
-                    title: "SOUTHERN GALACTIC SECTOR SWEEP".into(),
+                    title: "UNCATALOGED SIGNAL SWEEP".into(),
                     encrypted_payload: "0x4B88::19D0::F21E::[AES-256-GCM]".into(),
-                    decrypted_text:
-                        "INVESTIGATE UNCATALOGED 8.65 MHz EMISSION NEAR RA 266.41 DEC -29.00. ISOLATE DM & PERIOD. THEN SEND: REPLY SIGMA-42".into(),
+                    decrypted_text: format!(
+                        "UNCATALOGED EMISSION WITHIN {:.0} DEG OF RA {:.0} DEC {:.0}. FIND IT, THEN ISOLATE ITS FREQUENCY, DM & PERIOD. THEN SEND: REPLY SIGMA-42",
+                        SEARCH_RADIUS_DEG, anomaly.search_ra_deg, anomaly.search_dec_deg
+                    ),
                     auth_code: "SIGMA-42".into(),
                     received: false,
                     decrypted: false,
@@ -54,8 +57,10 @@ impl CommsSystem {
                     id: "DIR-109".into(),
                     title: "PRIORITY QUARANTINE & HARMONIC AUDIT".into(),
                     encrypted_payload: "0xCC01::88A4::339F::[OMEGA-CIPHER]".into(),
-                    decrypted_text:
-                        "ANOMALY-09 CONFIRMED NON-NATURAL (P=1.6180s, DM=142.5). QUARANTINE SPOOFED FRAMES. THEN SEND: REPLY OMEGA-00".into(),
+                    decrypted_text: format!(
+                        "ANOMALY-09 CONFIRMED NON-NATURAL (P={:.4}s, DM={:.1}). QUARANTINE SPOOFED FRAMES. THEN SEND: REPLY OMEGA-00",
+                        anomaly.period_sec, anomaly.dm
+                    ),
                     auth_code: "OMEGA-00".into(),
                     received: false,
                     decrypted: false,
@@ -91,7 +96,7 @@ impl CampaignManager {
         match self.chapter {
             1 => "CH.01 [CALIBRATION]: Lock PSR B0329+54 (10s, SNR > 2.3σ) & Uplink REPLY ALPHA-09",
             2 => "CH.02 [COSMOLOGY]: Fit β~2.55, Gain~1.0; CLEAR BUFFER at Relay Set; SNR > 3.5σ",
-            3 => "CH.03 [ANOMALY-09]: Isolate RA 266.41 DEC -29.00 (BFO 8.65, AUTOLOCK, Fold Lock) & REPLY SIGMA-42",
+            3 => "CH.03 [ANOMALY-09]: Find it in the DIR-104 Area, Tune BFO, AUTOLOCK, Hold Lock & REPLY SIGMA-42",
             _ => "CH.04 [CONTAINMENT]: Quarantine Spoofed Frame, Repair Node-2, & REPLY OMEGA-00",
         }
     }
@@ -177,6 +182,15 @@ impl CampaignManager {
             _ => "C-TIER // PROVISIONAL STATION OPERATOR",
         };
 
+        let anomaly_result = if anomaly_stage >= 2 {
+            format!(
+                "P = {:.4}s, DM = {:.2} pc/cm^3",
+                truth.anomaly.period_sec, truth.anomaly.dm
+            )
+        } else {
+            "UNRESOLVED".into()
+        };
+
         let report = format!(
             "====================================================================\n\
              DAEDALUS-01 // POST-MISSION SCIENTIFIC & FORENSIC DEBRIEFING\n\
@@ -186,7 +200,7 @@ impl CampaignManager {
              OPERATOR EVALUATION  : {}\n\
              --------------------------------------------------------------------\n\
              [1] ASTROPHYSICAL & COSMOLOGICAL YIELD\n\
-                 - Anomaly-09 Classification : Stage-{} (P = 1.6180s, DM = 142.50 pc/cm^3)\n\
+                 - Anomaly-09 Classification : Stage-{} ({})\n\
                  - 21-cm Dark Ages Trough    : {:.2} sigma ({:.1} hrs integrated)\n\
                  - Active Interferometer Net : {}/5 dipole nodes online\n\
              [2] FACILITY & FIELD ENGINEERING\n\
@@ -203,6 +217,7 @@ impl CampaignManager {
             self.chapter,
             rank,
             anomaly_stage,
+            anomaly_result,
             cosmo.trough_snr,
             cosmo.integrated_hours,
             inst.array_nodes_online.iter().filter(|&&b| b).count(),

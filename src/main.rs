@@ -1,3 +1,4 @@
+mod anomaly;
 mod app;
 mod audio;
 mod campaign;

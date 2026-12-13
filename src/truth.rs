@@ -1,3 +1,4 @@
+use crate::anomaly::AnomalyProfile;
 use crate::types::SeismicEvent;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
@@ -22,6 +23,12 @@ pub struct CelestialSource {
     pub dispersion_measure: f32,
     pub pol_angle_rate: f32,
     pub intrinsic_rm: f32, // rad / m^2
+}
+
+impl CelestialSource {
+    pub fn is_anomaly(&self) -> bool {
+        self.name.starts_with("ANOMALY")
+    }
 }
 
 #[derive(Clone)]
@@ -51,10 +58,21 @@ pub struct UniverseTruth {
     pub cme_faraday_rm: f32, // Additional Rotation Measure (rad/m^2) induced by CME plasma
     pub active_quake: SeismicEvent,
     pub last_quake_cycle_id: i32,
+    #[serde(default = "AnomalyProfile::classic")]
+    pub anomaly: AnomalyProfile,
 }
 
 impl UniverseTruth {
-    pub fn default_sources() -> Vec<CelestialSource> {
+    /// Positions of the known sources, for placing the anomaly away from them.
+    pub fn catalogued_positions() -> Vec<(f32, f32)> {
+        Self::sources_with(&AnomalyProfile::classic())
+            .iter()
+            .filter(|s| !s.is_anomaly())
+            .map(|s| (s.ra_deg, s.dec_deg))
+            .collect()
+    }
+
+    pub fn sources_with(anomaly: &AnomalyProfile) -> Vec<CelestialSource> {
         vec![
             CelestialSource {
                 name: "PSR B0329+54 (REF PULSAR)",
@@ -80,12 +98,12 @@ impl UniverseTruth {
             },
             CelestialSource {
                 name: "ANOMALY-09 [UNCATALOGED]",
-                ra_deg: 266.41,
-                dec_deg: -29.00,
-                base_freq_mhz: 8.65,
+                ra_deg: anomaly.ra_deg,
+                dec_deg: anomaly.dec_deg,
+                base_freq_mhz: anomaly.freq_mhz,
                 flux_jy: 4.4,
-                period_sec: 1.6180,
-                dispersion_measure: 142.50,
+                period_sec: anomaly.period_sec,
+                dispersion_measure: anomaly.dm,
                 pol_angle_rate: 3.873,
                 intrinsic_rm: 314.15,
             },
@@ -115,10 +133,10 @@ impl UniverseTruth {
         ]
     }
 
-    pub fn new() -> Self {
+    pub fn new(anomaly: AnomalyProfile) -> Self {
         Self {
             mission_time_sec: 418_240.0,
-            sources: Self::default_sources(),
+            sources: Self::sources_with(&anomaly),
             quasars: Self::default_quasars(),
             solar_flux_index: 1.0,
             solar_illumination: 0.45,
@@ -137,6 +155,7 @@ impl UniverseTruth {
                 is_artificial: false,
             },
             last_quake_cycle_id: 0,
+            anomaly,
         }
     }
 
