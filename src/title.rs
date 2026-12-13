@@ -20,13 +20,28 @@ pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64) {
     let at = |x: f32, y: f32| Pos2::new(r.left() + x * r.width(), r.top() + y * r.height());
     let drift = (time * 0.0006).fract() as f32;
 
-    // A soft glow under the Milky Way
-    for n in 0..60 {
-        let along = n as f32 / 59.0;
-        for (size, a) in [(0.17, 2), (0.10, 3), (0.05, 3)] {
-            p.circle_filled(at(along, 0.62 - along * 0.55), r.height() * size, Color32::from_rgba_unmultiplied(130, 140, 200, a));
+    // A faint glow under the Milky Way: additive, brightest along the middle
+    let (from, to) = (at(-0.1, 0.675), at(1.1, 0.015));
+    let across = (to - from).normalized().rot90() * r.height();
+    let mut glow = egui::Mesh::default();
+    let profile = [(-0.24, 0.0), (-0.12, 0.35), (-0.04, 0.9), (0.0, 0.7), (0.05, 1.0), (0.13, 0.35), (0.24, 0.0)];
+    for k in 0..=24 {
+        let along = k as f32 / 24.0;
+        let bulge = 0.45 + 0.55 * (-((along - 0.72) / 0.22).powi(2)).exp();
+        for (off, level) in profile {
+            let v = level * bulge;
+            let color = Color32::from_rgba_premultiplied((30.0 * v) as u8, (28.0 * v) as u8, (44.0 * v) as u8, 0);
+            glow.colored_vertex(from.lerp(to, along) + across * off, color);
         }
     }
+    let w = profile.len() as u32;
+    for k in 0..24 * w {
+        if k % w < w - 1 {
+            glow.add_triangle(k, k + 1, k + w);
+            glow.add_triangle(k + 1, k + w, k + w + 1);
+        }
+    }
+    p.add(glow);
     for n in 0..2600u32 {
         // Bell-shaped spread around a tilted line
         let along = (scatter(n * 5) + drift).fract();
@@ -90,9 +105,10 @@ pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64) {
         let size = Vec2::new(w, w * 0.20);
         // Sunlight from the left: the far wall is lit and the near one is in shadow
         let shift = Vec2::new(size.x * 0.10, size.y * 0.16);
-        p.add(egui::epaint::EllipseShape::filled(c + shift, size, Color32::from_white_alpha(15)));
-        p.add(egui::epaint::EllipseShape::filled(c, size, Color32::from_black_alpha(120)));
-        p.add(egui::epaint::EllipseShape::filled(c + shift * 1.4, size * 0.72, Color32::from_white_alpha(7)));
+        let dark = Color32::from_rgb(9, 9, 11);
+        p.add(egui::epaint::EllipseShape::filled(c + shift, size, Color32::from_rgb(58, 57, 60)));
+        p.add(egui::epaint::EllipseShape::filled(c, size, dark));
+        p.add(egui::epaint::EllipseShape::filled(c + shift * 1.3, size * 0.7, Color32::from_rgb(22, 22, 25)));
     }
 
     // Five dishes, all turned toward the beating star, with slow red lamps
@@ -153,7 +169,11 @@ impl LunarTerminalApp {
                 resp.clicked()
             };
             if self.game_started {
-                let note = format!("Chapter {}: {}", self.campaign.chapter, chapter_name(self.campaign.chapter));
+                let note = if self.progress.message.ending.is_some() {
+                    "Free observing".to_string()
+                } else {
+                    format!("Chapter {}: {}", self.campaign.chapter, chapter_name(self.campaign.chapter))
+                };
                 if item(&mut ui, "Resume", &note, true) {
                     action = Some(0);
                 }

@@ -2,6 +2,7 @@
 
 use crate::app::LunarTerminalApp;
 use crate::message::{Ending, MessageState};
+use crate::finds::FINDS;
 use crate::pulsars::ATLAS;
 use crate::transit::{PlanetHunt, STARS};
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,7 @@ pub struct Progress {
     /// The last chapter whose opening card was shown.
     pub cards_seen: u8,
     pub played_sec: f64,
+    pub finds: Vec<String>,
     pub slept_through_night: bool,
     pub heard_earthquake: bool,
 }
@@ -34,7 +36,7 @@ pub struct Card {
 }
 
 impl Card {
-    fn new(kicker: &str, title: &str, body: &[&str], button: &'static str) -> Self {
+    pub fn new(kicker: &str, title: &str, body: &[&str], button: &'static str) -> Self {
         Self {
             kicker: kicker.into(),
             title: title.into(),
@@ -90,15 +92,28 @@ pub fn chapter_card(chapter: u8) -> Card {
     )
 }
 
+pub fn echo_card() -> Card {
+    Card::new(
+        "SEVENTY-FIVE SECONDS LATER",
+        "It starts again",
+        &[
+            "At 0.7145 seconds. That is the beat of your calibration star, from your first day here. They have been listening that long.",
+            "Between the beats there are three hundred and ninety-one bits. One solid line, then your own picture, come home.",
+            "They have added something.",
+        ],
+        "LOOK",
+    )
+}
+
 pub fn ending_card(ending: Ending) -> Card {
     match ending {
         Ending::Answer => Card::new(
             "ENDING: THE ANSWER",
-            "You drew them a sixth mast",
+            "You drew them a picture",
             &[
-                "You send their own picture back, with one change. Beside the crossed-out mast you draw it whole again, and next to it a small figure, waving.",
+                "Three hundred and ninety-one bits: one solid line, and under it the picture you drew by hand.",
                 "The transmitter runs for forty seconds. It is the first deliberate sound ever made from the quietest place we know.",
-                "The ticking stops. For eleven minutes there is nothing. Then it starts again, at 0.7145 seconds: the beat of your calibration star. They have been listening to your first day.",
+                "The ticking stops. For the first time since Marit noticed it, that patch of sky is only hiss. You leave the receiver on.",
             ],
             "KEEP OBSERVING",
         ),
@@ -225,6 +240,9 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "worlds", name: "Surveyor of Worlds", how: "Measure every planet", earned: |a| a.progress.planets.len() == STARS.len() },
     Medal { id: "night", name: "Night Owl", how: "Lock on to any pulse at night", earned: |a| !a.truth.is_day() && a.fold.is_locked() },
     Medal { id: "rover", name: "Friend of Perdix", how: "Repair Node 2 with the rover", earned: |a| a.inst.array_node_health[2] >= 95.0 },
+    Medal { id: "finds", name: "No Stone Unturned", how: "Find all six things out there", earned: |a| a.progress.finds.len() == FINDS.len() },
+    Medal { id: "echo", name: "Pen Pal", how: "Get an answer", earned: |a| a.progress.message.echo_heard },
+    Medal { id: "shift", name: "Long Shift", how: "Spend an hour at the desk", earned: |a| a.progress.played_sec >= 3600.0 },
     Medal { id: "quake", name: "Homesick", how: "Play a real earthquake", earned: |a| a.progress.heard_earthquake },
     Medal { id: "end", name: "Operator of Record", how: "Finish the story", earned: |a| a.progress.message.ending.is_some() },
 ];

@@ -38,12 +38,19 @@ pub struct Dials {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MessageState {
     pub received: [f32; PAGE_COUNT],
     pub dials: [Dials; PAGE_COUNT],
     pub read: [bool; PAGE_COUNT],
     pub open_page: usize,
     pub ending: Option<Ending>,
+    /// The picture the player draws, `REPLY_W` by `REPLY_H`.
+    pub reply: Vec<bool>,
+    pub composing: bool,
+    /// Play time when the reply was sent.
+    pub sent_at: Option<f64>,
+    pub echo_heard: bool,
 }
 
 impl Default for MessageState {
@@ -54,8 +61,49 @@ impl Default for MessageState {
             read: [false; PAGE_COUNT],
             open_page: 0,
             ending: None,
+            reply: blank_reply(),
+            composing: false,
+            sent_at: None,
+            echo_heard: false,
         }
     }
+}
+
+/// Two primes, like theirs.
+pub const REPLY_W: usize = 23;
+pub const REPLY_H: usize = 17;
+/// How long they take to answer, in seconds of play.
+pub const ECHO_AFTER_SEC: f64 = 75.0;
+
+/// An empty page under the solid first line.
+pub fn blank_reply() -> Vec<bool> {
+    (0..REPLY_W * REPLY_H).map(|i| i < REPLY_W).collect()
+}
+
+const FIGURE: [&str; 5] = [".#.", "###", ".#.", "#.#", "#.#"];
+
+fn figure() -> impl Iterator<Item = (usize, usize)> {
+    FIGURE.iter().enumerate().flat_map(|(y, row)| {
+        row.bytes().enumerate().filter(|(_, b)| *b == b'#').map(move |(x, _)| (x, y))
+    })
+}
+
+/// What comes back: the player's picture with one more person in it, where there is most room.
+/// Returns the picture and the cells they added.
+pub fn echo(reply: &[bool]) -> (Vec<bool>, Vec<usize>) {
+    let crowd = |cx: usize, cy: usize| {
+        (0..7).flat_map(|y| (0..5).map(move |x| (x, y)))
+            .filter(|(x, y)| reply[(cy + y - 1) * REPLY_W + cx + x - 1])
+            .count()
+    };
+    let spots = (3..=REPLY_H - 6).rev().flat_map(|y| (1..=REPLY_W - 4).rev().map(move |x| (x, y)));
+    let (sx, sy) = spots.min_by_key(|&(x, y)| crowd(x, y)).unwrap_or((19, 11));
+    let added: Vec<usize> = figure().map(|(x, y)| (sy + y) * REPLY_W + sx + x).collect();
+    let mut out = reply.to_vec();
+    for &i in &added {
+        out[i] = true;
+    }
+    (out, added)
 }
 
 struct Canvas {
@@ -235,6 +283,12 @@ impl MessageState {
         self.read.iter().all(|r| *r)
     }
 
+    /// The bit coming in now, if any.
+    pub fn incoming(&self, pages: &[Page]) -> Option<bool> {
+        let i = (0..PAGE_COUNT).find(|&i| !self.is_received(pages, i))?;
+        pages[i].bits.get(self.received[i] as usize).copied()
+    }
+
     /// Records the signal for `dt` seconds. Returns a page that has just been completed.
     pub fn receive(&mut self, pages: &[Page], dt: f32) -> Option<usize> {
         let i = (0..PAGE_COUNT).find(|&i| !self.is_received(pages, i))?;
@@ -272,6 +326,21 @@ mod tests {
                 assert!((0..p.width).all(|x| p.bits[p.cell(&d, x, 0).unwrap()] != d.invert), "{}", p.title);
             }
         }
+    }
+
+    #[test]
+    fn the_echo_adds_one_person_and_keeps_the_picture() {
+        for picture in [blank_reply(), vec![true; REPLY_W * REPLY_H]] {
+            let (out, added) = echo(&picture);
+            assert_eq!(added.len(), figure().count());
+            assert!((0..out.len()).all(|i| out[i] == (picture[i] || added.contains(&i))));
+        }
+        // Somewhere empty, if there is anywhere
+        let mut half = blank_reply();
+        for i in REPLY_W..half.len() {
+            half[i] = i % REPLY_W < 14;
+        }
+        assert!(echo(&half).1.iter().all(|&i| !half[i]));
     }
 
     #[test]

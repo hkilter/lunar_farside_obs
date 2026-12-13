@@ -1,7 +1,7 @@
 //! The atlas, planet hunt, decoder and archive screens.
 
 use crate::app::LunarTerminalApp;
-use crate::message::{Ending, PAGE_COUNT};
+use crate::message::{blank_reply, echo, Ending, PAGE_COUNT, REPLY_H, REPLY_W};
 use crate::pulsars::ATLAS;
 use crate::story::{ENTRIES, MEDALS};
 use crate::theme::*;
@@ -10,7 +10,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Rounding, Str
 use egui_plot::{HLine, Line, Plot, PlotPoints, Points};
 
 /// Splits the screen into a main area and a panel of the given width on the right.
-fn split(ui: &mut egui::Ui, panel_w: f32) -> (Rect, egui::Ui) {
+pub(crate) fn split(ui: &mut egui::Ui, panel_w: f32) -> (Rect, egui::Ui) {
     let area = ui.available_rect_before_wrap();
     ui.allocate_rect(area, egui::Sense::hover());
     let x = area.right() - panel_w;
@@ -64,14 +64,21 @@ impl LunarTerminalApp {
             if (a.x - b.x).abs() > map.width() / 2.0 {
                 continue;
             }
-            let toward_center = 1.0 - ((deg + 180.0).rem_euclid(360.0) - 180.0).abs() / 180.0;
-            let half = 16.0 + 26.0 * toward_center;
-            let core = Color32::from_rgba_unmultiplied(150, 140, 205, (22.0 + 60.0 * toward_center) as u8);
-            let side = (b - a).normalized().rot90() * half;
+            // Both ends of a piece share their edge points with the next piece.
+            let edge = |deg: f32| {
+                let toward_center = 1.0 - ((deg + 180.0).rem_euclid(360.0) - 180.0).abs() / 180.0;
+                let mut along = on_plane(deg + 2.0) - on_plane(deg - 2.0);
+                if along.x.abs() > map.width() / 2.0 {
+                    along.x -= map.width() * along.x.signum();
+                }
+                let side = along.normalized().rot90() * (16.0 + 26.0 * toward_center);
+                (side, Color32::from_rgba_unmultiplied(150, 140, 205, (22.0 + 60.0 * toward_center) as u8))
+            };
+            let ((side_a, color_a), (side_b, color_b)) = (edge(deg), edge(deg + 2.0));
             let mut mesh = egui::Mesh::default();
             for (pos, color) in [
-                (a - side, Color32::TRANSPARENT), (a, core), (a + side, Color32::TRANSPARENT),
-                (b - side, Color32::TRANSPARENT), (b, core), (b + side, Color32::TRANSPARENT),
+                (a - side_a, Color32::TRANSPARENT), (a, color_a), (a + side_a, Color32::TRANSPARENT),
+                (b - side_b, Color32::TRANSPARENT), (b, color_b), (b + side_b, Color32::TRANSPARENT),
             ] {
                 mesh.colored_vertex(pos, color);
             }
@@ -302,7 +309,11 @@ impl LunarTerminalApp {
             return;
         }
 
-        let i = self.progress.message.open_page.min(PAGE_COUNT - 1);
+        if self.progress.message.composing || self.progress.message.open_page >= PAGE_COUNT {
+            return self.draw_letter(ui, main, &mut side);
+        }
+
+        let i = self.progress.message.open_page;
         let received = self.progress.message.received[i] as usize;
         let whole = self.progress.message.is_received(&self.message_pages, i);
         let read = self.progress.message.read[i];
@@ -344,14 +355,7 @@ impl LunarTerminalApp {
 
         let ui = &mut side;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for n in 0..PAGE_COUNT {
-                    let color = if self.progress.message.read[n] { GREEN } else if self.progress.message.is_received(&self.message_pages, n) { TEXT } else { DIM };
-                    if ui.selectable_label(n == i, mono(format!("PAGE {}", n + 1), 12.0, color)).clicked() {
-                        self.progress.message.open_page = n;
-                    }
-                }
-            });
+            self.draw_page_tabs(ui);
             ui.add_space(4.0);
             let page = &self.message_pages[i];
             ui.label(mono(format!("{}  {received}/{total} BITS", page.title), 11.0, AMBER));
@@ -413,6 +417,100 @@ impl LunarTerminalApp {
         }
     }
 
+    fn draw_page_tabs(&mut self, ui: &mut egui::Ui) {
+        let msg = &self.progress.message;
+        let mut tabs: Vec<(usize, String, Color32)> = (0..PAGE_COUNT)
+            .map(|n| {
+                let color = if msg.read[n] { GREEN } else if msg.is_received(&self.message_pages, n) { TEXT } else { DIM };
+                (n, format!("PAGE {}", n + 1), color)
+            })
+            .collect();
+        if msg.sent_at.is_some() {
+            tabs.push((PAGE_COUNT, "SENT".into(), AMBER));
+        }
+        if msg.echo_heard {
+            tabs.push((PAGE_COUNT + 1, "REPLY".into(), BLUE));
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (n, label, color) in tabs {
+                if ui.selectable_label(n == self.progress.message.open_page, mono(label, 12.0, color)).clicked() {
+                    self.progress.message.open_page = n;
+                }
+            }
+        });
+    }
+
+    /// The player's own page: drawing it, then looking at it, then at what came back.
+    fn draw_letter(&mut self, ui: &mut egui::Ui, main: Rect, side: &mut egui::Ui) {
+        let composing = self.progress.message.composing;
+        let echoed = !composing && self.progress.message.open_page > PAGE_COUNT;
+        let (bits, added) = if echoed {
+            echo(&self.progress.message.reply)
+        } else {
+            (self.progress.message.reply.clone(), Vec::new())
+        };
+        let cell = ((main.width() - 40.0) / REPLY_W as f32).min((main.height() - 40.0) / REPLY_H as f32);
+        let grid = Rect::from_center_size(main.center(), Vec2::new(REPLY_W as f32, REPLY_H as f32) * cell);
+        let resp = ui.interact(grid, ui.id().with("letter"), egui::Sense::click_and_drag());
+        let under = resp.interact_pointer_pos().or(resp.hover_pos()).filter(|p| grid.contains(*p)).map(|pos| {
+            let at = (pos - grid.min) / cell;
+            (at.y as usize).min(REPLY_H - 1) * REPLY_W + (at.x as usize).min(REPLY_W - 1)
+        });
+        let p = ui.painter();
+        for (i, lit) in bits.iter().enumerate() {
+            let at = grid.min + Vec2::new((i % REPLY_W) as f32, (i / REPLY_W) as f32) * cell;
+            let r = Rect::from_min_size(at, Vec2::splat(cell - 1.0));
+            let color = if added.contains(&i) { BLUE } else if *lit { AMBER } else { RAISED };
+            p.rect_filled(r, 0.0, color);
+            if composing && under == Some(i) {
+                p.rect_stroke(r, 0.0, Stroke::new(1.5, TEXT));
+            }
+        }
+        if composing {
+            // The first cell touched decides whether this stroke draws or rubs out.
+            let pressed = ui.input(|i| i.pointer.primary_pressed());
+            let down = ui.input(|i| i.pointer.primary_down());
+            if let Some(i) = under.filter(|i| *i >= REPLY_W && down) {
+                if pressed {
+                    self.letter_ink = !self.progress.message.reply[i];
+                }
+                self.progress.message.reply[i] = self.letter_ink;
+            }
+        }
+
+        if !composing {
+            self.draw_page_tabs(side);
+            side.add_space(4.0);
+            let text = if echoed {
+                "Your picture, come home. The blue one is theirs. They have put somebody in it."
+            } else if self.progress.message.echo_heard {
+                "What you sent."
+            } else {
+                "Sent. Nothing but hiss, so far."
+            };
+            side.label(prose(text, 17.0, TEXT));
+            return;
+        }
+        let drawn = self.progress.message.reply.iter().skip(REPLY_W).filter(|b| **b).count();
+        side.label(prose("What do you want to say?", 22.0, TEXT));
+        side.label(prose("Click and drag to draw. Click a lit square to rub it out. The solid line stays, so they know where the page starts.", 15.0, TEXT));
+        side.label(mono(format!("{REPLY_W} x {REPLY_H}, {drawn} LIT"), 11.0, DIM));
+        side.add_space(6.0);
+        if big_button(side, "SEND IT", drawn > 0) {
+            self.choose_ending(Ending::Answer);
+        }
+        side.label(prose("It takes forty seconds, and can't be undone.", 13.0, DIM));
+        side.add_space(6.0);
+        side.horizontal(|ui| {
+            if ui.button("CLEAR").clicked() {
+                self.progress.message.reply = blank_reply();
+            }
+            if ui.button("NOT YET").clicked() {
+                self.progress.message.composing = false;
+            }
+        });
+    }
+
     fn draw_decision(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.separator();
@@ -430,7 +528,11 @@ impl LunarTerminalApp {
         ] {
             ui.add_space(3.0);
             if big_button(ui, title, true) {
-                self.choose_ending(ending);
+                if ending == Ending::Answer {
+                    self.progress.message.composing = true;
+                } else {
+                    self.choose_ending(ending);
+                }
             }
             ui.label(prose(note, 13.0, DIM));
         }
@@ -452,7 +554,7 @@ impl LunarTerminalApp {
             for e in ENTRIES {
                 let have = self.progress.entries.iter().any(|id| id == e.id);
                 if !have {
-                    ui.add(egui::Label::new(mono(format!("  ?  {}", e.how), 11.0, EDGE)).truncate());
+                    ui.add(egui::Label::new(mono(format!("  ?  {}", e.how), 11.0, DIM)).truncate());
                     continue;
                 }
                 let unread = self.progress.unread.iter().any(|id| id == e.id);
@@ -480,11 +582,11 @@ impl LunarTerminalApp {
 
         let mut m = ui.new_child(egui::UiBuilder::new().max_rect(medals));
         m.label(mono(format!("COMMENDATIONS  {}/{}", self.progress.medals.len(), MEDALS.len()), 11.0, AMBER));
-        let w = medals.width() / 4.0;
+        let w = medals.width() / 5.0;
         let top = medals.top() + 22.0;
         for (i, medal) in MEDALS.iter().enumerate() {
             let have = self.progress.medals.iter().any(|id| id == medal.id);
-            let c = Pos2::new(medals.left() + (i % 4) as f32 * w, top + (i / 4) as f32 * 41.0);
+            let c = Pos2::new(medals.left() + (i % 5) as f32 * w, top + (i / 5) as f32 * 41.0);
             let p = ui.painter();
             let o = c + Vec2::new(13.0, 16.0);
             if have {
@@ -493,8 +595,8 @@ impl LunarTerminalApp {
             } else {
                 p.circle_stroke(o, 9.5, Stroke::new(1.0, EDGE));
             }
-            p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, FontId::proportional(14.0), if have { TEXT } else { DIM });
-            p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, FontId::monospace(9.5), DIM);
+            p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, FontId::proportional(13.5), if have { TEXT } else { DIM });
+            p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, FontId::proportional(10.5), DIM);
         }
     }
 }

@@ -16,6 +16,7 @@ use crate::observatory::{daedalus_sun_report, flare_class, unix_now, Feed, Obser
 use crate::message::{self, Ending, Page};
 use crate::pulsars;
 use crate::story::{self, Card, Progress, ENTRIES, MEDALS};
+use crate::finds;
 use crate::instruments::TROUGH_SIGMA;
 use crate::theme::{self, *};
 use crate::truth::{phase_at, UniverseTruth};
@@ -84,6 +85,10 @@ pub struct LunarTerminalApp {
     pub message_pages: Vec<Page>,
     pub(crate) notices: Vec<Notice>,
     pub(crate) card: Option<Card>,
+    /// The bit of the message being recorded right now.
+    incoming_bit: Option<bool>,
+    /// Whether the pen is drawing or rubbing out.
+    pub(crate) letter_ink: bool,
     /// Where the top of the console is, so notices can sit above it.
     pub(crate) console_top: f32,
     pub(crate) atlas_pick: usize,
@@ -131,7 +136,11 @@ fn newest_save() -> Option<(String, String)> {
         .1;
     let snap: SaveSnapshot = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
     let chapter = if snap.campaign.chapter_completed[3] { 5 } else { snap.campaign.chapter };
-    Some((path.into(), format!("Chapter {chapter}: {}", story::chapter_name(chapter))))
+    Some((path.into(), if snap.progress.message.ending.is_some() {
+        "Free observing".into()
+    } else {
+        format!("Chapter {chapter}: {}", story::chapter_name(chapter))
+    }))
 }
 
 impl LunarTerminalApp {
@@ -249,6 +258,8 @@ impl LunarTerminalApp {
             message_pages,
             notices: Vec::new(),
             card: None,
+            incoming_bit: None,
+            letter_ink: true,
             console_top: 0.0,
             atlas_pick: 0,
             archive_open: "",
@@ -292,7 +303,7 @@ impl LunarTerminalApp {
 
     fn apply_live_feeds(&mut self) {
         if !self.use_live_data {
-            self.live_status_banner = "SYNTHETIC EPHEMERIS (LIVE FEED DISABLED)".into();
+            self.live_status_banner = "SYNTHETIC EPHEMERIS (LIVE DATA IS OFF)".into();
             return;
         }
 
@@ -468,6 +479,11 @@ impl LunarTerminalApp {
             return;
         }
         self.progress.message.ending = Some(ending);
+        self.progress.message.composing = false;
+        if ending == Ending::Answer {
+            self.progress.message.sent_at = Some(self.progress.played_sec);
+            self.progress.message.open_page = message::PAGE_COUNT;
+        }
         self.campaign.campaign_complete = true;
         self.push_log("CAMPAIGN [STORY COMPLETE]: THE STATION IS YOURS. TYPE 'DEBRIEF' FOR YOUR REPORT");
         self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
@@ -485,7 +501,19 @@ impl LunarTerminalApp {
             && (self.inst.dedispersion_dm - a.dm).abs() < 6.0
             && (self.fold.fold_period_sec - a.period_sec).abs() < 0.025
             && self.fold.is_locked();
+        self.incoming_bit = None;
+        let msg = &mut self.progress.message;
+        if !msg.echo_heard && msg.sent_at.is_some_and(|t| self.progress.played_sec > t + message::ECHO_AFTER_SEC) {
+            msg.echo_heard = true;
+            msg.open_page = message::PAGE_COUNT + 1;
+            self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
+            self.card = Some(story::echo_card());
+            self.switch_mode(InstrumentMode::Decoder);
+            self.push_log("EVENT [MESSAGE]: THE ANOMALY IS BACK, AT 0.7145 s. SOMETHING IS IN THE DECODER");
+            self.autosave();
+        }
         if self.campaign.chapter >= 5 && on_anomaly {
+            self.incoming_bit = self.progress.message.incoming(&self.message_pages);
             if let Some(page) = self.progress.message.receive(&self.message_pages, dt) {
                 self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
                 self.notify("MESSAGE", &format!("Page {} is complete", page + 1), AMBER);
@@ -510,6 +538,18 @@ impl LunarTerminalApp {
                 self.notify("PULSAR FOUND", &format!("PSR {}", p.name), AMBER);
                 self.push_log(&format!("ATLAS: PSR {} BEATS EVERY {:.4}s. ADDED TO THE ATLAS", p.name, p.period_sec));
             }
+        }
+        let seen = &self.progress.finds;
+        let here = self.rover.pos_m;
+        if let Some(f) = finds::FINDS
+            .iter()
+            .find(|f| finds::distance(f.at_m, here) < finds::REACH_M && !seen.iter().any(|id| id == f.id))
+        {
+            self.progress.finds.push(f.id.into());
+            self.rover.target_m = here;
+            self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
+            self.push_log(&format!("ROVER: PERDIX HAS FOUND SOMETHING: {}", f.name.to_uppercase()));
+            self.card = Some(story::Card::new("PERDIX HAS FOUND SOMETHING", f.name, f.text, "CARRY ON"));
         }
         self.progress.heard_earthquake |= self.earthquakes.playing.is_some();
         self.progress.slept_through_night |= !self.truth.is_day();
@@ -1278,8 +1318,12 @@ impl LunarTerminalApp {
         let mode_code = match self.inst.mode {
             InstrumentMode::Seismometer => 1,
             InstrumentMode::TransitPhotometer => 2,
+            InstrumentMode::Decoder if self.incoming_bit.is_some() => 4,
             _ => 0,
         };
+        if let Some(bit) = self.incoming_bit.filter(|_| mode_code == 4) {
+            best_audio_pitch = if bit { 660.0 } else { 440.0 };
+        }
         self.audio_bridge.mode.store(mode_code, Ordering::Relaxed);
         AudioBridge::store_f32(&self.audio_bridge.volume, self.audio_volume);
         AudioBridge::store_f32(
@@ -2467,8 +2511,9 @@ impl LunarTerminalApp {
             ui.label(RichText::new("or click the map").font(FontId::monospace(10.0)).color(DIM));
         });
 
-        let desired_size = Vec2::new(ui.available_width(), ui.available_height());
-        let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+        let (rect, mut side) = crate::screens::split(ui, 250.0);
+        let response = ui.interact(rect, ui.id().with("rover_map"), egui::Sense::click());
+        self.draw_ground_radar(&mut side);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(20, 21, 25));
 
@@ -2521,6 +2566,23 @@ impl LunarTerminalApp {
             );
         }
 
+        for f in finds::FINDS.iter().filter(|f| self.progress.finds.iter().any(|id| id == f.id)) {
+            let at = center + Vec2::new(f.at_m[0], -f.at_m[1]) * scale;
+            painter.add(egui::Shape::convex_polygon(
+                [(0.0, -5.0), (5.0, 0.0), (0.0, 5.0), (-5.0, 0.0)].map(|(x, y)| at + Vec2::new(x, y)).to_vec(),
+                AMBER,
+                Stroke::NONE,
+            ));
+            painter.text(at + Vec2::new(0.0, 8.0), egui::Align2::CENTER_TOP, f.name, FontId::proportional(11.0), DIM);
+        }
+        // The radar sweeping the ground around the rover
+        let sweep = (self.truth.mission_time_sec * 0.6).fract() as f32;
+        painter.circle_stroke(
+            center + Vec2::new(self.rover.pos_m[0], -self.rover.pos_m[1]) * scale,
+            sweep * finds::RADAR_M * scale,
+            Stroke::new(1.0, BLUE.gamma_multiply(0.45 * (1.0 - sweep))),
+        );
+
         let rp = Pos2::new(
             center.x + self.rover.pos_m[0] * scale,
             center.y - self.rover.pos_m[1] * scale,
@@ -2538,6 +2600,34 @@ impl LunarTerminalApp {
 
         self.apply_crt_overlay(&painter, rect);
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
+    }
+
+    fn draw_ground_radar(&mut self, ui: &mut egui::Ui) {
+        ui.label(theme::mono("GROUND RADAR", 11.0, AMBER));
+        let level = finds::radar(self.rover.pos_m, &self.progress.finds);
+        ui.add(egui::ProgressBar::new(level).desired_height(10.0).fill(if level > 0.75 { AMBER } else { BLUE }));
+        let all = self.progress.finds.len() == finds::FINDS.len();
+        let text = match level {
+            _ if all => "Nothing left to find. Perdix keeps looking.",
+            l if l > 0.75 => "Very close.",
+            l if l > 0.35 => "Something is out here.",
+            l if l > 0.0 => "A faint echo.",
+            _ => "Only dust. Drive somewhere new.",
+        };
+        ui.label(theme::prose(text, 15.0, TEXT));
+        ui.add_space(8.0);
+        ui.label(theme::mono(
+            format!("FOUND  {}/{}", self.progress.finds.len(), finds::FINDS.len()),
+            11.0,
+            AMBER,
+        ));
+        for f in finds::FINDS.iter() {
+            if !self.progress.finds.iter().any(|id| id == f.id) {
+                ui.label(theme::mono("?", 12.0, DIM));
+            } else if ui.button(theme::prose(f.name, 14.0, TEXT)).on_hover_text("Look at it again").clicked() {
+                self.card = Some(story::Card::new("FOUND IN THE CRATER", f.name, f.text, "CARRY ON"));
+            }
+        }
     }
 
     fn draw_frame_inspector(&mut self, ui: &mut egui::Ui) {
@@ -3034,6 +3124,7 @@ impl LunarTerminalApp {
         if self.on_title {
             theme::apply(ctx);
             self.last_frame_time = ctx.input(|i| i.time);
+            self.live_feeds.lock().unwrap().enabled = self.use_live_data;
             self.observatory.watch(self.use_live_data, false, self.live_view.tab, 0);
             self.audio_bridge.enabled.store(self.audio_enabled, Ordering::Relaxed);
             self.audio_bridge.mode.store(3, Ordering::Relaxed);
@@ -3052,6 +3143,7 @@ impl LunarTerminalApp {
         };
         self.last_frame_time = now;
 
+        self.live_feeds.lock().unwrap().enabled = self.use_live_data;
         self.observatory.watch(
             self.use_live_data,
             self.inst.mode == InstrumentMode::LiveSky,
@@ -3076,7 +3168,9 @@ impl LunarTerminalApp {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .min_width(620.0)
                 .show(ctx, |ui| {
+                    ui.set_min_width(600.0);
                     if let Some(ref text) = self.campaign.debrief_text {
                         ui.label(RichText::new(text).font(FontId::monospace(11.5)));
                     }
@@ -3826,6 +3920,75 @@ mod tests {
                 assert!(ctx.tessellate(out.shapes, 1.0).len() > 5, "{name}");
             }
         }
+    }
+
+    #[test]
+    fn test_an_answer_is_drawn_sent_and_comes_back() {
+        let mut app = offline_app();
+        app.campaign.chapter = 5;
+        app.campaign.chapter_completed = [true; 4];
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.switch_mode(InstrumentMode::Decoder);
+        app.progress.message.composing = true;
+        app.card = None;
+
+        // Draw with the mouse, through the real screen.
+        let ctx = egui::Context::default();
+        let frame = |app: &mut LunarTerminalApp, events: Vec<egui::Event>| {
+            app.card = None;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.draw_frame(ctx));
+        };
+        let lit = |app: &LunarTerminalApp| app.progress.message.reply.iter().filter(|b| **b).count();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![]);
+        let from = Pos2::new(600.0, 360.0);
+        let to = Pos2::new(640.0, 360.0);
+        frame(&mut app, vec![egui::Event::PointerMoved(from)]);
+        frame(&mut app, vec![button(from, true)]);
+        for n in 0..=10 {
+            frame(&mut app, vec![egui::Event::PointerMoved(from.lerp(to, n as f32 / 10.0))]);
+        }
+        frame(&mut app, vec![button(to, false)]);
+        assert!(lit(&app) > message::REPLY_W, "the pen drew nothing");
+        let sent = app.progress.message.reply.clone();
+
+        app.choose_ending(Ending::Answer);
+        app.card = None;
+        wait(&mut app, message::ECHO_AFTER_SEC as f32 - 5.0);
+        assert!(!app.progress.message.echo_heard);
+        wait(&mut app, 10.0);
+        assert!(app.progress.message.echo_heard);
+        assert_eq!(app.progress.message.reply, sent);
+
+        // The picture survives saving, and an older save without one still loads.
+        let json = serde_json::to_string(&app.progress).unwrap();
+        let back: story::Progress = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.message.reply, sent);
+        let old: story::Progress = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.message.reply.len(), message::REPLY_W * message::REPLY_H);
+    }
+
+    #[test]
+    fn test_the_rover_finds_what_it_drives_over() {
+        let mut app = offline_app();
+        for (n, f) in finds::FINDS.iter().enumerate() {
+            app.execute_command(&format!("ROVER GOTO {} {}", f.at_m[0], f.at_m[1]));
+            run_until(&mut app, f.name, 90.0, |a| a.progress.finds.len() == n + 1);
+            assert!(app.card.take().is_some_and(|c| c.title == f.name));
+        }
+        wait(&mut app, 1.0);
+        assert!(app.card.is_none(), "found the same thing twice");
+        assert!(app.progress.medals.iter().any(|m| m == "finds"));
     }
 
     #[test]

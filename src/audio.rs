@@ -67,7 +67,8 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
     let mut phase_carrier = 0.0_f32;
     let mut phase_sub = 0.0_f32;
     let mut phase_ui = 0.0_f32;
-    let mut clock_sec = 0.0_f32;
+    // Counted in f64: adding one sample to an f32 stops changing it after a few minutes.
+    let mut clock_sec = 0.0_f64;
     let mut lfsr: u32 = 0xACE1_u32;
 
     let mut active_cue: u32 = 0;
@@ -110,7 +111,7 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                     let white = ((lfsr as f32) / 32768.0) - 1.0;
 
                     let dt_s = 1.0 / sample_rate;
-                    clock_sec += dt_s;
+                    clock_sec += 1.0 / sample_rate as f64;
                     // Wrapped, because a large f32 clock turns tones rough
                     if mode == 3 && clock_sec > 7.145 * 8.0 {
                         clock_sec = 0.0;
@@ -132,7 +133,7 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                         }
                         3 => {
                             // Title screen: a low, slowly breathing chord over the beat of B0329+54
-                            let t = clock_sec;
+                            let t = clock_sec as f32;
                             let voice = |hz: f32, rate: f32| {
                                 (t * hz).fract().mul_add(2.0 * PI, 0.0).sin() * (0.6 + 0.4 * (t * rate).sin())
                             };
@@ -140,12 +141,17 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                                 + voice(82.5, 0.17) * 0.20
                                 + voice(110.0, 0.13) * 0.12
                                 + voice(130.8, 0.11) * 0.08;
-                            let beat = (clock_sec / 0.7145).fract();
+                            let beat = (clock_sec / 0.7145).fract() as f32;
                             let tick = (beat * 2.0 * PI * 340.0).sin() * (-beat * 26.0).exp() * 0.16;
                             white * 0.012 + chord * 0.55 + tick
                         }
+                        4 => {
+                            // The message coming in, one tone for each kind of bit
+                            phase_carrier = (phase_carrier + carrier_hz * dt_s).fract();
+                            white * 0.03 + (phase_carrier * 2.0 * PI).sin() * 0.16
+                        }
                         _ => {
-                            let p_phase = (clock_sec / period).fract();
+                            let p_phase = (clock_sec / period as f64).fract() as f32;
                             let env = if p_phase < duty {
                                 let x = p_phase / duty;
                                 (x * PI).sin()

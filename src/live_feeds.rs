@@ -6,6 +6,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug)]
 pub struct LiveFeedSnapshot {
+    /// The LIVE DATA switch. Nothing is downloaded while it is off.
+    pub enabled: bool,
     pub connected: bool,
     pub spacecraft: String,
     pub proton_density_cm3: f32,
@@ -29,6 +31,7 @@ pub struct LiveFeedSnapshot {
 impl Default for LiveFeedSnapshot {
     fn default() -> Self {
         Self {
+            enabled: false,
             connected: false,
             spacecraft: "SIMULATED".into(),
             proton_density_cm3: 6.5,
@@ -122,6 +125,10 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
 
         loop {
             let mut next = worker_state.lock().unwrap().clone();
+            if !next.enabled {
+                thread::sleep(Duration::from_secs(1));
+                continue;
+            }
             let mut any_ok = false;
 
             // 1. NOAA SWPC Real-Time Solar Wind Plasma (1m)
@@ -217,7 +224,11 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
                 "OFFLINE // SYNTHETIC EPHEMERIS".into()
             };
 
-            *worker_state.lock().unwrap() = next;
+            {
+                let mut shared = worker_state.lock().unwrap();
+                next.enabled = shared.enabled;
+                *shared = next;
+            }
             thread::sleep(Duration::from_secs(60));
         }
     });

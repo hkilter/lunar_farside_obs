@@ -5,6 +5,7 @@ use crate::commands::COMMANDS;
 use crate::instruments::{RFI_LIMIT, TROUGH_SIGMA};
 use crate::observatory::{daedalus_sun_report, utc_parts};
 use crate::pulsars::ATLAS;
+use crate::finds::FINDS;
 use crate::story::chapter_name;
 use crate::theme::*;
 use crate::transit::STARS;
@@ -52,6 +53,7 @@ impl LunarTerminalApp {
             return vec![
                 (format!("Pulsars heard {}/{}", p.pulsars.len(), ATLAS.len()), p.pulsars.len() == ATLAS.len()),
                 (format!("Planets measured {}/{}", p.planets.len(), STARS.len()), p.planets.len() == STARS.len()),
+                (format!("Perdix's finds {}/{}", p.finds.len(), FINDS.len()), p.finds.len() == FINDS.len()),
             ];
         }
         match self.campaign.chapter {

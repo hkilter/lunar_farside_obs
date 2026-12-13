@@ -1,5 +1,6 @@
 use crate::anomaly::{AnomalyProfile, SEARCH_RADIUS_DEG};
 use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverState, TROUGH_SIGMA};
+use crate::finds::FINDS;
 use crate::message::PAGE_COUNT;
 use crate::pulsars::ATLAS;
 use crate::story::Progress;
@@ -172,9 +173,9 @@ impl CampaignManager {
     ) -> String {
         let done = self.chapter_completed.iter().filter(|b| **b).count()
             + usize::from(progress.message.ending.is_some());
-        let found = progress.pulsars.len() + progress.planets.len();
+        let found = progress.pulsars.len() + progress.planets.len() + progress.finds.len();
         let rank = match (done, found) {
-            (5, f) if f == ATLAS.len() + STARS.len() => "KEEPER OF THE QUIET",
+            (5, f) if f == ATLAS.len() + STARS.len() + FINDS.len() => "KEEPER OF THE QUIET",
             (5, f) if f >= 5 => "PRINCIPAL INVESTIGATOR",
             (5, _) => "OPERATOR OF RECORD",
             (3..=4, _) => "SENIOR OPERATOR",
@@ -202,8 +203,9 @@ impl CampaignManager {
              THE MESSAGE       {}/{PAGE_COUNT} pages read\n\
              THE DECISION      {choice}\n\
              FIRST HYDROGEN    {:.1} sigma after {:.1} h\n\
-             PULSARS  {:>2}/{}    {}\n\
-             PLANETS  {:>2}/{}    {}\n\
+             PULSARS           {}/{}  {}\n\
+             PLANETS           {}/{}  {}\n\
+             IN THE CRATER     {}/{}  found by Perdix\n\
              {rule}\n\
              BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
              ORDERS ANSWERED {}/3   FALSE FRAMES SET ASIDE {}   DATA SENT {:.0} MB\n",
@@ -217,6 +219,8 @@ impl CampaignManager {
             progress.planets.len(),
             STARS.len(),
             list(&progress.planets),
+            progress.finds.len(),
+            FINDS.len(),
             facility.battery_wh / facility.battery_capacity_wh * 100.0,
             facility.bay_temp_k,
             facility.radiator_health_pct,

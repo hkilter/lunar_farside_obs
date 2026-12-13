@@ -5,6 +5,7 @@ mod campaign;
 mod commands;
 mod deck;
 mod earthquakes;
+mod finds;
 mod instruments;
 mod live_feeds;
 mod live_view;
