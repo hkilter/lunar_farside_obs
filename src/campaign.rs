@@ -1,8 +1,7 @@
-use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector};
+use crate::instruments::{CosmologyPipeline, FoldAnalyzer, FrameInspector, RoverState};
 use crate::truth::UniverseTruth;
 use crate::types::{FacilityState, InstrumentState};
 use serde::{Deserialize, Serialize};
-use std::fs;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct EarthDirective {
@@ -89,9 +88,9 @@ impl CampaignManager {
 
     pub fn current_objective(&self) -> &'static str {
         match self.chapter {
-            1 => "CH.01 [CALIBRATION]: Lock PSR B0329+54 (10s+ FOLD, SNR > 2.3σ) & Uplink REPLY ALPHA-09",
-            2 => "CH.02 [COSMOLOGY]: Subtract 21-cm Foreground (β~2.55, Gain~1.0, SNR > 3.5σ)",
-            3 => "CH.03 [ANOMALY-09]: Isolate RA 266.41 DEC -29.00 (DM 142.5, P 1.618s) & REPLY SIGMA-42",
+            1 => "CH.01 [CALIBRATION]: Lock PSR B0329+54 (10s, SNR > 2.3σ) & Uplink REPLY ALPHA-09",
+            2 => "CH.02 [COSMOLOGY]: Fit β~2.55, Gain~1.0; CLEAR BUFFER at Relay Set; SNR > 3.5σ",
+            3 => "CH.03 [ANOMALY-09]: Isolate RA 266.41 DEC -29.00 (BFO 8.65, AUTOLOCK, Fold Lock) & REPLY SIGMA-42",
             _ => "CH.04 [CONTAINMENT]: Quarantine Spoofed Frame, Repair Node-2, & REPLY OMEGA-00",
         }
     }
@@ -218,7 +217,6 @@ impl CampaignManager {
         );
 
         self.debrief_text = Some(report.clone());
-        let _ = fs::write("daedalus_debrief.txt", &report);
         report
     }
 }
@@ -261,4 +259,16 @@ pub struct SaveSnapshot {
     pub anomaly: AnomalyEngine,
     pub fold_period_sec: f32,
     pub logs: Vec<String>,
+    // Missing from saves made before these were stored.
+    #[serde(default = "RoverState::new")]
+    pub rover: RoverState,
+    #[serde(default)]
+    pub frames: FrameProgress,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct FrameProgress {
+    pub next_id: u32,
+    pub spoof_detected: u32,
+    pub quarantined: u32,
 }

@@ -43,22 +43,6 @@ impl InstrumentMode {
             _ => None,
         }
     }
-
-    pub fn label(&self) -> &'static str {
-match self {
-            Self::VlfRadioArray => "01 // VLF RADIO & EPOCH FOLDER",
-            Self::Seismometer => "02 // 3-NET SEISMIC P/S LOCATOR",
-            Self::TransitPhotometer => "03 // UV/OPTICAL TRANSIT PHOTOMETER",
-            Self::PolarizationScope => "04 // STOKES Q/U POLARIZATION SCOPE",
-            Self::BlindSearchMatrix => "05 // BLIND DM × PERIOD SEARCH",
-            Self::InterferometerUv => "06 // (u,v) INTERFEROMETER & CLEAN",
-            Self::Cosmology21Cm => "07 // 21-CM DARK AGES COSMOLOGY",
-            Self::RoverTelemetry => "08 // HERMES-01 ROVER TELEOPERATION",
-            Self::FrameInspector => "09 // CCSDS HEX FRAME INSPECTOR",
-            Self::AstrometryClock => "10 // STAR-TRACKER & RB-CLOCK CAL",
-            Self::CommsUplink => "11 // L2 RELAY & LRO ORBITAL COMMS",
-        }
-    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::f64::consts::PI;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug)]
 pub struct LiveFeedSnapshot {
@@ -105,6 +105,19 @@ impl LiveFeedSnapshot {
     }
 }
 
+/// Newest active row that has a value for `field`. Rows are chosen by `time_tag` because NOAA
+/// lists them newest first and the last row is a day old.
+fn newest_active_row<'a>(rows: &'a [Value], field: &str) -> Option<&'a Value> {
+    rows.iter()
+        .filter(|r| r.get("active").and_then(|v| v.as_bool()).unwrap_or(true))
+        .filter(|r| r.get(field).is_some_and(|v| v.is_number()))
+        .max_by_key(|r| r.get("time_tag").and_then(|v| v.as_str()).unwrap_or(""))
+}
+
+/// CelesTrak refreshes orbit data every couple of hours and blocks clients that poll faster.
+const CELESTRAK_INTERVAL: Duration = Duration::from_secs(2 * 3600);
+const CELESTRAK_OFFLINE_RETRY: Duration = Duration::from_secs(15 * 60);
+
 pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
     let state = Arc::new(Mutex::new(LiveFeedSnapshot::default()));
     let worker_state = state.clone();
@@ -114,6 +127,8 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
             .timeout_connect(Duration::from_secs(6))
             .timeout_read(Duration::from_secs(8))
             .build();
+        // When to query CelesTrak next; None once it has refused us.
+        let mut celestrak_due = Some(Instant::now());
 
         loop {
             let mut next = worker_state.lock().unwrap().clone();
@@ -125,11 +140,7 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
                 .call()
             {
                 if let Ok(Value::Array(rows)) = resp.into_json::<Value>() {
-                    if let Some(latest) = rows
-                        .iter()
-                        .rev()
-                        .find(|r| r.get("active").and_then(|v| v.as_bool()).unwrap_or(true))
-                    {
+                    if let Some(latest) = newest_active_row(&rows, "proton_density") {
                         if let Some(d) = latest.get("proton_density").and_then(|v| v.as_f64()) {
                             next.proton_density_cm3 = d as f32;
                             any_ok = true;
@@ -150,11 +161,7 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
                 .call()
             {
                 if let Ok(Value::Array(rows)) = resp.into_json::<Value>() {
-                    if let Some(latest) = rows
-                        .iter()
-                        .rev()
-                        .find(|r| r.get("active").and_then(|v| v.as_bool()).unwrap_or(true))
-                    {
+                    if let Some(latest) = newest_active_row(&rows, "bz_gsm") {
                         if let Some(bz) = latest.get("bz_gsm").and_then(|v| v.as_f64()) {
                             next.imf_bz_nt = bz as f32;
                             any_ok = true;
@@ -204,10 +211,17 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
             }
 
             // 4. CelesTrak NORAD 35315 (Lunar Reconnaissance Orbiter GP JSON)
-            if let Ok(resp) = agent
-                .get("https://celestrak.org/NORAD/elements/gp.php?CATNR=35315&FORMAT=json")
-                .call()
-            {
+            if celestrak_due.is_some_and(|due| Instant::now() >= due) {
+                let result = agent
+                    .get("https://celestrak.org/NORAD/elements/gp.php?CATNR=35315&FORMAT=json")
+                    .call();
+                celestrak_due = match &result {
+                    Ok(_) => Some(Instant::now() + CELESTRAK_INTERVAL),
+                    // An HTTP refusal (e.g. 403): stop asking for the rest of this session.
+                    Err(ureq::Error::Status(..)) => None,
+                    Err(_) => Some(Instant::now() + CELESTRAK_OFFLINE_RETRY),
+                };
+                if let Ok(resp) = result {
                 if let Ok(Value::Array(rows)) = resp.into_json::<Value>() {
                     if let Some(gp) = rows.first() {
                         if let Some(mm) = gp.get("MEAN_MOTION").and_then(|v| v.as_f64()) {
@@ -233,6 +247,7 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
                     }
                 }
             }
+            }
 
             next.propagate_lro_pass();
             next.connected = any_ok;
@@ -255,4 +270,22 @@ pub fn spawn_live_feed_poller() -> Arc<Mutex<LiveFeedSnapshot>> {
     });
 
     state
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn newest_row_wins_whatever_the_order() {
+        let rows = [
+            json!({"time_tag": "2026-12-13T08:23:00", "active": true, "bt": null}),
+            json!({"time_tag": "2026-12-13T08:22:30", "active": false, "bt": 9.0}),
+            json!({"time_tag": "2026-12-13T08:22:00", "active": true, "bt": 3.5}),
+            json!({"time_tag": "2026-12-12T08:26:00", "active": true, "bt": 1.0}),
+        ];
+        assert_eq!(newest_active_row(&rows, "bt").unwrap()["bt"], 3.5);
+        assert!(newest_active_row(&rows, "missing").is_none());
+    }
 }

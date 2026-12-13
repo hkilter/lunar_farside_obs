@@ -1,8 +1,10 @@
 use crate::audio::{spawn_audio_stream, AudioBridge, UiSoundCue};
-use crate::campaign::{AnomalyEngine, CampaignManager, CommsSystem, SaveSnapshot};
+use crate::campaign::{
+    AnomalyEngine, CampaignManager, CommsSystem, FrameProgress, SaveSnapshot,
+};
 use crate::instruments::{
     BlindSearchMatrix, CosmologyPipeline, FoldAnalyzer, FrameInspector, InterferometerSystem,
-    RoverState,
+    QuarantineResult, RoverState, RFI_LIMIT,
 };
 use crate::live_feeds::{spawn_live_feed_poller, LiveFeedSnapshot};
 use crate::truth::{phase_at, UniverseTruth};
@@ -21,6 +23,7 @@ use rustfft::{num_complex::Complex, FftPlanner};
 use std::collections::VecDeque;
 use std::f32::consts::PI;
 use std::fs;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -57,6 +60,9 @@ pub struct LunarTerminalApp {
     pub cmd_input: String,
     pub last_frame_time: f64,
     pub show_debrief_modal: bool,
+    rfi_alert_active: bool,
+    cryo_alert_active: bool,
+    debrief_path: PathBuf,
 }
 
 impl LunarTerminalApp {
@@ -65,8 +71,15 @@ impl LunarTerminalApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         let audio_bridge = AudioBridge::new();
         let audio_stream = spawn_audio_stream(audio_bridge.clone());
+        Self::build(audio_bridge, audio_stream, spawn_live_feed_poller())
+    }
+
+    fn build(
+        audio_bridge: Arc<AudioBridge>,
+        audio_stream: Option<cpal::Stream>,
+        live_feeds: Arc<Mutex<LiveFeedSnapshot>>,
+    ) -> Self {
         let audio_available = audio_stream.is_some();
-        let live_feeds = spawn_live_feed_poller();
 
         let mut truth = UniverseTruth::new();
         if let Ok(dur) = SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -143,6 +156,9 @@ impl LunarTerminalApp {
             cmd_input: String::new(),
             last_frame_time: 0.0,
             show_debrief_modal: false,
+            rfi_alert_active: false,
+            cryo_alert_active: false,
+            debrief_path: "daedalus_debrief.txt".into(),
         }
     }
 
@@ -258,6 +274,12 @@ impl LunarTerminalApp {
             anomaly: self.anomaly.clone(),
             fold_period_sec: self.fold.fold_period_sec,
             logs: self.logs.iter().cloned().collect(),
+            rover: self.rover.clone(),
+            frames: FrameProgress {
+                next_id: self.inspector.next_id,
+                spoof_detected: self.inspector.spoof_detected_count,
+                quarantined: self.inspector.quarantined_count,
+            },
         };
 
         match serde_json::to_string_pretty(&snap) {
@@ -288,6 +310,12 @@ impl LunarTerminalApp {
                     self.fold.fold_period_sec = snap.fold_period_sec;
                     self.fold.reset();
                     self.logs = snap.logs.into_iter().collect();
+                    self.rover = snap.rover;
+                    self.inspector = FrameInspector::new();
+                    self.inspector.next_id = snap.frames.next_id.max(self.inspector.next_id);
+                    self.inspector.spoof_detected_count = snap.frames.spoof_detected;
+                    self.inspector.quarantined_count = snap.frames.quarantined;
+                    self.rfi_alert_active = false;
                     self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
                     self.push_log(&format!("SYS: RESTORED SESSION SNAPSHOT FROM '{}'", path));
                 }
@@ -495,7 +523,7 @@ impl LunarTerminalApp {
                     "EVENT [STAGE 1]: COHERENT NARROWBAND CARRIER DETECTED AT 8.65 MHz (RA 266.41°)",
                 );
                 self.push_log(
-                    "ANALYSIS: USE MODE 05 [F5] BLIND SEARCH MATRIX OR TUNE DM ~142.5 & P ~1.618s",
+                    "ANALYSIS: SET 'BFO 8.65', THEN 'AUTOLOCK' [F5] TO FIND DM & PERIOD — HOLD FOR FOLD LOCK",
                 );
             }
 
@@ -504,10 +532,7 @@ impl LunarTerminalApp {
                 if fold_locked {
                     self.anomaly.fold_locked_dwell_sec += dt;
                 }
-                if self.anomaly.stage == 1
-                    && (self.anomaly.dedispersed_dwell_sec > 3.0
-                        || self.anomaly.fold_locked_dwell_sec > 2.0)
-                {
+                if self.anomaly.stage == 1 && self.anomaly.fold_locked_dwell_sec > 2.0 {
                     self.anomaly.stage = 2;
                     self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
                     self.push_log(
@@ -546,17 +571,29 @@ impl LunarTerminalApp {
                 self.push_log(&l);
             }
             if self.campaign.campaign_complete {
-                self.campaign.generate_debrief(
-                    &self.truth,
-                    &self.facility,
-                    &self.inst,
-                    &self.cosmo,
-                    &self.comms,
-                    &self.inspector,
-                    self.anomaly.stage,
-                );
-                self.show_debrief_modal = true;
+                self.finish_debrief();
             }
+        }
+    }
+
+    fn finish_debrief(&mut self) {
+        let report = self.campaign.generate_debrief(
+            &self.truth,
+            &self.facility,
+            &self.inst,
+            &self.cosmo,
+            &self.comms,
+            &self.inspector,
+            self.anomaly.stage,
+        );
+        self.show_debrief_modal = true;
+        let path = self.debrief_path.display().to_string();
+        match fs::write(&self.debrief_path, report) {
+            Ok(_) => self.push_log(&format!(
+                "SYS: POST-MISSION DEBRIEFING GENERATED & SAVED TO '{}'",
+                path
+            )),
+            Err(e) => self.push_log(&format!("ERR: DEBRIEF SAVE FAILED ({})", e)),
         }
     }
 
@@ -583,6 +620,27 @@ impl LunarTerminalApp {
             .update(dt, &self.truth, self.anomaly.stage, &mut self.rng);
         self.cosmo
             .update(&self.inst, &self.truth, dt, &mut self.rng);
+
+        if self.inst.cryo_temp_k >= 10.0 && !self.cryo_alert_active {
+            self.cryo_alert_active = true;
+            self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
+            self.push_log(&format!(
+                "CRIT: DETECTOR TOO WARM TO OBSERVE ({:.0} K) — BAY {:.0} K, RADIATORS {:.0}%: DEPLOY OR 'ROVER CLEAN' THEM",
+                self.inst.cryo_temp_k, self.facility.bay_temp_k, self.facility.radiator_health_pct
+            ));
+        } else if self.inst.cryo_temp_k < 8.0 {
+            self.cryo_alert_active = false;
+        }
+
+        let rfi_blocked = self.cosmo.rfi_contamination >= RFI_LIMIT;
+        if rfi_blocked && !self.rfi_alert_active && self.campaign.chapter == 2 {
+            self.rfi_alert_active = true;
+            self.push_log(
+                "COSMO: RELAY RFI HAS SWAMPED THE 21-CM BUFFER — PRESS 'CLEAR BUFFER' [F7] ONCE THE RELAY SETS",
+            );
+        } else if !rfi_blocked {
+            self.rfi_alert_active = false;
+        }
 
         let t_base = self.truth.mission_time_sec;
 
@@ -883,18 +941,8 @@ impl LunarTerminalApp {
                 _ => self.push_log("ERR: USE CALIBRATE <CLOCK|TRACKER>"),
             },
             "DEBRIEF" => {
-                self.campaign.generate_debrief(
-                    &self.truth,
-                    &self.facility,
-                    &self.inst,
-                    &self.cosmo,
-                    &self.comms,
-                    &self.inspector,
-                    self.anomaly.stage,
-                );
-                self.show_debrief_modal = true;
+                self.finish_debrief();
                 self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
-                self.push_log("SYS: POST-MISSION DEBRIEFING GENERATED & SAVED TO 'daedalus_debrief.txt'");
             }
             "SAVE" => {
                 let path = parts.get(1).copied().unwrap_or("daedalus_state.json");
@@ -945,24 +993,25 @@ impl LunarTerminalApp {
             }
             "QUARANTINE" if parts.len() == 2 => {
                 if let Ok(target_id) = parts[1].parse::<u32>() {
-                    let mut found = false;
-                    for f in &mut self.inspector.frames {
-                        if f.frame_id == target_id {
-                            f.quarantined = true;
-                            self.inspector.quarantined_count += 1;
-                            found = true;
-                            break;
+                    let msg = match self.inspector.quarantine(target_id) {
+                        QuarantineResult::Done => {
+                            self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+                            format!(
+                                "AUDIT: FRAME #{} ISOLATED & PURGED FROM L2 DOWNLINK QUEUE",
+                                target_id
+                            )
                         }
-                    }
-                    if found {
-                        self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
-                        self.push_log(&format!(
-                            "AUDIT: FRAME #{} ISOLATED & PURGED FROM L2 DOWNLINK QUEUE",
-                            target_id
-                        ));
-                    } else {
-                        self.push_log(&format!("ERR: FRAME #{} NOT IN ACTIVE BUFFER", target_id));
-                    }
+                        QuarantineResult::AlreadyDone => {
+                            format!("AUDIT: FRAME #{} IS ALREADY QUARANTINED", target_id)
+                        }
+                        QuarantineResult::FrameIsValid => {
+                            format!("ERR: FRAME #{} PASSES CRC — NOT A SPOOF", target_id)
+                        }
+                        QuarantineResult::NotFound => {
+                            format!("ERR: FRAME #{} NOT IN ACTIVE BUFFER", target_id)
+                        }
+                    };
+                    self.push_log(&msg);
                 }
             }
             "AUTOLOCK" => {
@@ -2357,6 +2406,12 @@ impl LunarTerminalApp {
 
 impl eframe::App for LunarTerminalApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.draw_frame(ctx);
+    }
+}
+
+impl LunarTerminalApp {
+    fn draw_frame(&mut self, ctx: &egui::Context) {
         self.handle_hotkeys(ctx);
 
         let now = ctx.input(|i| i.time);
@@ -2938,6 +2993,177 @@ mod tests {
             }
             for wrong in [0.5, 0.9, 1.0, 3.3, 5.0] {
                 assert_eq!(first_lock_sec(Some(0.7145), wrong, seed), None, "P={wrong} locked");
+            }
+        }
+    }
+
+    fn temp_file(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("lfo-test-{}-{name}", std::process::id()))
+    }
+
+    /// The app with no window, sound or network.
+    fn offline_app() -> LunarTerminalApp {
+        let mut app = LunarTerminalApp::build(
+            AudioBridge::new(),
+            None,
+            Arc::new(Mutex::new(LiveFeedSnapshot::default())),
+        );
+        app.truth.mission_time_sec = UNIX_START;
+        app.use_live_data = false;
+        app.debrief_path = temp_file("debrief.txt");
+        app
+    }
+
+    fn run_until(
+        app: &mut LunarTerminalApp,
+        what: &str,
+        limit_sec: f32,
+        done: impl Fn(&LunarTerminalApp) -> bool,
+    ) {
+        let dt = 1.0 / 30.0;
+        for _ in 0..(limit_sec / dt) as usize {
+            if done(app) {
+                return;
+            }
+            app.update_simulation(dt);
+            // Play sensibly: shelter the radiators while meteors are falling.
+            app.facility.radiators_deployed = app.truth.micrometeorite_flux <= 0.2;
+        }
+        let log: Vec<_> = app.logs.iter().rev().take(12).collect();
+        panic!("never reached: {what}\nRA {:.1} DEC {:.1} HV {} cryo {:.1}K bay {:.0}K battery {:.0}Wh net {:.0}W\n{log:#?}", app.inst.actual_ra, app.inst.actual_dec, app.inst.high_voltage_enabled, app.inst.cryo_temp_k, app.facility.bay_temp_k, app.facility.battery_wh, app.facility.net_power_w);
+    }
+
+    fn relay_up(app: &LunarTerminalApp) -> bool {
+        app.truth.l2_relay_elevation_deg > 5.0
+    }
+
+    #[test]
+    fn test_campaign_can_be_completed() {
+        let mut app = offline_app();
+        for cmd in ["LIBCOMP ON", "CALIBRATE TRACKER", "CALIBRATE CLOCK"] {
+            app.execute_command(cmd);
+        }
+        run_until(&mut app, "relay rise", 300.0, relay_up);
+        app.execute_command("REPLY ALPHA-09");
+        run_until(&mut app, "chapter 2", 60.0, |a| a.campaign.chapter == 2);
+
+        // Small slider errors on either side must not decide the result.
+        app.cosmo.fg_spectral_index = 2.553;
+        app.cosmo.fg_gain_scale = 0.996;
+        run_until(&mut app, "relay set", 300.0, |a| a.truth.l2_relay_elevation_deg < 0.0);
+        app.cosmo.clear_buffer();
+        app.update_simulation(0.03);
+        assert_eq!(app.campaign.chapter, 2, "trough found with no data");
+        run_until(&mut app, "chapter 3", 120.0, |a| a.campaign.chapter == 3);
+
+        app.execute_command("SLEW 266.41 -29.00");
+        run_until(&mut app, "anomaly stage 1", 60.0, |a| a.anomaly.stage == 1);
+        app.execute_command("AUTOLOCK");
+        for _ in 0..(30 * 30) {
+            app.update_simulation(1.0 / 30.0);
+        }
+        assert_eq!(app.anomaly.stage, 1, "stage 2 without tuning the BFO");
+        app.execute_command("BFO 8.65");
+        run_until(&mut app, "anomaly stage 2", 60.0, |a| a.anomaly.stage == 2);
+        run_until(&mut app, "relay rise", 300.0, relay_up);
+        app.execute_command("DECRYPT");
+        app.execute_command("REPLY SIGMA-42");
+        run_until(&mut app, "chapter 4", 60.0, |a| a.campaign.chapter == 4);
+
+        let spoof = |a: &LunarTerminalApp| {
+            a.inspector.frames.iter().find(|f| f.spoof_flag).map(|f| f.frame_id)
+        };
+        run_until(&mut app, "spoofed frame", 30.0, |a| spoof(a).is_some());
+        let id = spoof(&app).unwrap();
+        app.execute_command(&format!("QUARANTINE {id}"));
+        app.execute_command("ROVER GOTO -310 390");
+        run_until(&mut app, "rover arrival", 60.0, |a| a.rover.pos_m[0] < -300.0);
+        app.execute_command("ROVER REPAIR");
+        run_until(&mut app, "relay rise", 300.0, relay_up);
+        app.execute_command("DECRYPT");
+        app.execute_command("REPLY OMEGA-00");
+        run_until(&mut app, "campaign complete", 60.0, |a| a.campaign.campaign_complete);
+
+        let report = fs::read_to_string(&app.debrief_path).unwrap();
+        fs::remove_file(&app.debrief_path).unwrap();
+        assert!(report.contains("4/4 COMPLETED"));
+    }
+
+    #[test]
+    fn test_autolock_lands_inside_fold_lock_window() {
+        for src in UniverseTruth::default_sources() {
+            let mut app = offline_app();
+            app.inst.actual_ra = src.ra_deg + 2.0;
+            app.inst.actual_dec = src.dec_deg - 2.0;
+            for _ in 0..60 {
+                app.blind_search.update(&app.inst, &app.truth, 0.12, 0.1);
+            }
+            let (dm, p) = (app.blind_search.best_dm, app.blind_search.best_period);
+            assert!((p - src.period_sec).abs() < 0.005, "{}: P {p}", src.name);
+            assert!((dm - src.dispersion_measure).abs() < 1.0, "{}: DM {dm}", src.name);
+        }
+    }
+
+    #[test]
+    fn test_quarantine_counts_each_spoof_once() {
+        let mut app = offline_app();
+        app.anomaly.stage = 1;
+        run_until(&mut app, "full buffer", 60.0, |a| a.inspector.frames.len() == 18);
+        let id_of = |a: &LunarTerminalApp, spoof: bool| {
+            a.inspector.frames.iter().find(|f| f.spoof_flag == spoof).unwrap().frame_id
+        };
+        let (bad, good) = (id_of(&app, true), id_of(&app, false));
+        assert_eq!(app.inspector.quarantine(good), QuarantineResult::FrameIsValid);
+        assert_eq!(app.inspector.quarantine(bad), QuarantineResult::Done);
+        assert_eq!(app.inspector.quarantine(bad), QuarantineResult::AlreadyDone);
+        assert_eq!(app.inspector.quarantine(1), QuarantineResult::NotFound);
+        assert_eq!(app.inspector.quarantined_count, 1);
+    }
+
+    #[test]
+    fn test_save_keeps_rover_and_frames_and_old_saves_load() {
+        let file = temp_file("save.json");
+        let path = file.to_str().unwrap();
+        let mut app = offline_app();
+        app.rover.pos_m = [-300.0, 120.0];
+        app.inspector.next_id = 2000;
+        app.inspector.quarantined_count = 5;
+        app.save_state_json(path);
+
+        let mut loaded = offline_app();
+        loaded.load_state_json(path);
+        assert_eq!(loaded.rover.pos_m, [-300.0, 120.0]);
+        assert_eq!(loaded.inspector.quarantined_count, 5);
+        assert_eq!(loaded.inspector.next_id, 2000);
+
+        // Saves from before this change have neither field.
+        let mut old: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("rover");
+        old.as_object_mut().unwrap().remove("frames");
+        old["facility"]["battery_wh"] = 1234.0.into();
+        fs::write(path, old.to_string()).unwrap();
+        loaded.load_state_json(path);
+        fs::remove_file(path).unwrap();
+        assert_eq!(loaded.facility.battery_wh, 1234.0);
+        assert_eq!(loaded.inspector.quarantined_count, 0);
+    }
+
+    #[test]
+    fn test_every_screen_draws() {
+        let mut app = offline_app();
+        let ctx = egui::Context::default();
+        for idx in 0..11 {
+            app.switch_mode(InstrumentMode::from_hotkey_index(idx).unwrap());
+            for n in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                    time: Some((idx * 3 + n) as f64 / 60.0 + 1.0),
+                    ..Default::default()
+                };
+                let out = ctx.run(input, |ctx| app.draw_frame(ctx));
+                let meshes = ctx.tessellate(out.shapes, out.pixels_per_point);
+                assert!(meshes.len() > 5, "screen {idx} drew almost nothing");
             }
         }
     }

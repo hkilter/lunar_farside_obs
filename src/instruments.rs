@@ -188,6 +188,41 @@ impl BlindSearchMatrix {
         self.best_snr = max_val;
         self.best_dm = max_dm;
         self.best_period = max_p;
+        self.refine_peak();
+    }
+}
+
+impl BlindSearchMatrix {
+    /// The grid is too coarse to land inside a fold lock, so fit a Gaussian through the peak
+    /// cell and its neighbours to place the peak between cells.
+    fn refine_peak(&mut self) {
+        let mut floor = f32::MAX;
+        let (mut pr, mut pc) = (0, 0);
+        for r in 0..SEARCH_DM_BINS {
+            for c in 0..SEARCH_P_BINS {
+                floor = floor.min(self.grid_snr[r][c]);
+                if self.grid_snr[r][c] > self.grid_snr[pr][pc] {
+                    (pr, pc) = (r, c);
+                }
+            }
+        }
+        let peak = self.grid_snr[pr][pc] - floor;
+        // No source in the beam: leave the grid value alone.
+        if peak < 0.5 {
+            return;
+        }
+        let offset = |lo: f32, hi: f32| {
+            let [l, m, h] = [lo - floor, peak, hi - floor].map(|v| v.max(1e-6).ln());
+            (0.5 * (l - h) / (l - 2.0 * m + h)).clamp(-0.5, 0.5)
+        };
+        if pr > 0 && pr < SEARCH_DM_BINS - 1 {
+            let d = offset(self.grid_snr[pr - 1][pc], self.grid_snr[pr + 1][pc]);
+            self.best_dm += d * (Self::dm_for_row(1) - Self::dm_for_row(0));
+        }
+        if pc > 0 && pc < SEARCH_P_BINS - 1 {
+            let d = offset(self.grid_snr[pr][pc - 1], self.grid_snr[pr][pc + 1]);
+            self.best_period += d * (Self::period_for_col(1) - Self::period_for_col(0));
+        }
     }
 }
 
@@ -447,6 +482,9 @@ impl InterferometerSystem {
     }
 }
 
+/// Above this contamination the 21-cm trough can't be measured until the buffer is cleared.
+pub const RFI_LIMIT: f32 = 0.25;
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CosmologyPipeline {
     pub fg_spectral_index: f32,
@@ -502,6 +540,12 @@ impl CosmologyPipeline {
         let fg_ref_k = 18_500.0_f32;
         let mut min_trough = 0.0_f32;
 
+        // Once the operator's model is close, the pipeline fits out what foreground is left.
+        // Otherwise a 0.1% gain error (~18 K) would swamp the 165 mK trough.
+        let fg_err = (self.fg_spectral_index - true_beta).abs() * 10.0
+            + (self.fg_gain_scale - 1.0).abs() * 25.0;
+        let fg_fitted = fg_err < 0.35;
+
         for i in 0..COSMO_BINS {
             let freq_mhz = 10.0 + (i as f32 / (COSMO_BINS - 1) as f32) * 18.0;
             let ratio = freq_mhz / 15.0;
@@ -516,7 +560,8 @@ impl CosmologyPipeline {
             };
 
             self.raw_sky_k[i] = true_fg_k + (cosmo_21cm_mk / 1000.0);
-            let res_mk = (true_fg_k - model_fg_k) * 1000.0
+            let fg_left_k = if fg_fitted { 0.0 } else { true_fg_k - model_fg_k };
+            let res_mk = fg_left_k * 1000.0
                 + cosmo_21cm_mk
                 + rfi_spike_mk
                 + noise_dist.sample(rng);
@@ -527,9 +572,7 @@ impl CosmologyPipeline {
             }
         }
 
-        let fg_err = (self.fg_spectral_index - true_beta).abs() * 10.0
-            + (self.fg_gain_scale - 1.0).abs() * 25.0;
-        if fg_err < 0.35 && self.rfi_contamination < 0.25 {
+        if fg_fitted && self.rfi_contamination < RFI_LIMIT {
             self.trough_snr = ((-min_trough) / radiometer_noise_mk.max(8.0)).clamp(0.0, 18.0);
         } else {
             self.trough_snr = 0.0;
@@ -654,7 +697,28 @@ pub struct FrameInspector {
     pub quarantined_count: u32,
 }
 
+#[derive(Debug, PartialEq)]
+pub enum QuarantineResult {
+    Done,
+    AlreadyDone,
+    FrameIsValid,
+    NotFound,
+}
+
 impl FrameInspector {
+    pub fn quarantine(&mut self, frame_id: u32) -> QuarantineResult {
+        match self.frames.iter_mut().find(|f| f.frame_id == frame_id) {
+            None => QuarantineResult::NotFound,
+            Some(f) if f.quarantined => QuarantineResult::AlreadyDone,
+            Some(f) if f.computed_crc == f.packet_crc => QuarantineResult::FrameIsValid,
+            Some(f) => {
+                f.quarantined = true;
+                self.quarantined_count += 1;
+                QuarantineResult::Done
+            }
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             frames: VecDeque::with_capacity(18),
