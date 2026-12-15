@@ -118,7 +118,10 @@ impl LunarTerminalApp {
         }
         p.text(at(266.4, -29.0) + Vec2::new(0.0, 20.0), Align2::CENTER_TOP, "centre of the Galaxy", FontId::proportional(11.0), DIM);
 
-        let beam = at(self.inst.actual_ra, self.inst.actual_dec);
+        // The star tracker drifts by a degree or two, which is well inside the beam. Draw
+        // the beam on the pulsar it is hearing, so the drift doesn't read as a miss.
+        let heard = ATLAS.iter().find(|s| self.inst.angular_separation(s.ra_deg, s.dec_deg) < 4.0);
+        let beam = heard.map_or(at(self.inst.actual_ra, self.inst.actual_dec), |s| at(s.ra_deg, s.dec_deg));
         p.circle_stroke(beam, 15.0, Stroke::new(1.2, GREEN));
         p.circle_filled(beam, 1.8, GREEN);
 
