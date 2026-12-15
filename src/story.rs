@@ -27,6 +27,12 @@ pub struct Progress {
     pub felt_the_hush: bool,
     pub slept_through_night: bool,
     pub heard_earthquake: bool,
+    pub bursts: crate::bursts::BurstLog,
+    pub timing: crate::timing::TimingLog,
+    pub storm: crate::weather::Storm,
+    pub nightly: crate::nightly::Nightly,
+    /// The Earth has shown over the rim at least once.
+    pub rim_seen: bool,
 }
 
 pub struct Card {
@@ -121,6 +127,19 @@ pub fn echo_card() -> Card {
     )
 }
 
+pub fn second_letter_card() -> Card {
+    Card::new(
+        "FOUR MINUTES LATER",
+        "It has more to say",
+        &[
+            "The ticking is back in its old place, at its old beat, as if nothing had been said.",
+            "But the strings under it are new, and they are twice as long as any page so far.",
+            "Lock on again. The decoder will write it down.",
+        ],
+        "LISTEN",
+    )
+}
+
 pub fn ending_card(ending: Ending) -> Card {
     match ending {
         Ending::Answer => Card::new(
@@ -178,6 +197,10 @@ const fn entry(
 
 fn read_page(a: &LunarTerminalApp, page: usize) -> bool {
     a.progress.message.read[page]
+}
+
+fn has_find(a: &LunarTerminalApp, id: &str) -> bool {
+    a.progress.finds.iter().any(|f| f == id)
 }
 
 fn found(a: &LunarTerminalApp, name: &str) -> bool {
@@ -239,6 +262,33 @@ pub const ENTRIES: &[Entry] = &[
     entry("after", "Re: equipment fault", "Marit Oyelaran, Earth", "Finish the story",
         "They let me read your report. It's a good report. Mine were longer and said less.\n\nI go out to the garden most evenings. You can't see the far side from here, obviously. I look at the near side and think, right behind that.\n\nI hope you turned the music on eventually. I hope you turned it off again.\n\nTell me one thing, when the relay's up and nobody is listening. The hand on the hiss. Was it there for you, too?\n\nM.",
         |a| a.progress.message.ending.is_some()),
+    entry("scruff", "A second of scruff", "Station library", "Record a fast radio burst",
+        "In 2007 Duncan Lorimer gave a student, David Narkevic, six-year-old survey tapes to look through. On one of them was a single flash, a few thousandths of a second long, so bright that it had swamped the receiver.\n\nIts low notes came in late, by exactly the amount that cold gas causes, and by far too much for anything in our Galaxy. Whatever made it had put out in a blink what the Sun does in days, from a place no one could name.\n\nFor years it was the only one, and people wondered about the telescope's microwave oven. Now thousands are known. Most are seen once and never again.",
+        |a| !a.progress.bursts.caught.is_empty()),
+    entry("rim", "The rim", "Station manual, section 9", "Reach chapter 4 and wait for the Earth",
+        "The Moon keeps one face to the Earth, but not perfectly. It nods and shakes its head a little each month. From here the Earth stays hidden, except that at the worst of the rocking its upper edge clears the crater rim by a hair.\n\nThat hair is enough. Shortwave stations bend round the horizon and show up in the band as thin bright lines, always at the same frequencies, and everything else gets noisier for about a minute.\n\nYou can't do anything about it. The readings bar tells you when it is due. Plan the delicate work for between times: timing a pulsar, or waiting for a burst.",
+        |a| a.progress.rim_seen),
+    entry("protons", "Protons", "Station manual, section 7", "Be warned of a proton storm",
+        "A big flare throws out protons that reach the Moon in minutes. By night the whole Moon is in the way. By day there is nothing in the way at all.\n\nThe masts are thin wire and bare electronics. In a storm each one that is up wears out as you watch, and one that wears too far switches itself off until the rover has been to see it.\n\nYou may fold them flat: MASTS STOW. Then they are safe, and you are deaf. The storm does not care which you choose. Whatever you were listening to might.",
+        |a| a.progress.storm.seen),
+    entry("roster", "Commissioning roster", "Station records", "Find the reel of tape",
+        "DAEDALUS-01, COMMISSIONING CREW\n\nKessler, D. Engineering.\nTamm, R. Science.\nWren, T. Operations.\n\nThe third line has been struck through, in a different pen. Beside it: 'Reassigned before first light. No handover required.'\n\nThe first operator of record is Oyelaran, M., two years later.",
+        |a| has_find(a, "tape")),
+    entry("desk", "The other side of the label", "T. Wren", "Fold the old tape the right way",
+        "If you can read the picture, you got further than I did. I had it on the desk for nine nights, and I was taken off the roster on the tenth.\n\nThey will tell you nobody asked for the decoder. I asked for it. I drew it on the plans myself the night after the first tick, before I'd told anyone why, and by the time they'd stopped listening to me it was already poured into the floor.\n\nThey could cross out a name. Nobody thought to cross out a desk.\n\nI was going to try twenty-three in the morning.\n\nT.W.",
+        |a| a.progress.message.tape_solved),
+    entry("wren", "Re: a chair", "Dov Kessler, engineering", "Find everything Wren left behind",
+        "So you found Tomas's chair.\n\nHe sat out there six hours a night with the suit radio off. He said the hiss was different in person. It isn't. It can't be, radio doesn't work like that, and I told him so, and then I carried the chair out for him because his hands were full.\n\nThe sixth footing was his as well. He wanted one mast that never moved, pointed at one place. I drilled the plate before anyone had said no.\n\nWhen they sent him home I asked what he'd been waiting for. He said, 'I wasn't waiting. I was keeping it company.'\n\nI should have left the chair where it was. Put it back if you can.\n\nD.K.",
+        |a| crate::finds::WREN.iter().all(|id| has_find(a, id))),
+    entry("line", "A straight line", "Your notes", "Time the anomaly six times",
+        "I timed thirteen dead stars and every one of them is running down. It is the most reliable thing about them.\n\nThen I timed this, and the points lie on a ruler.\n\nA clock that good is not left alone. Something measures it against a better one and nudges it, again and again, and has been doing so for at least as long as Marit and I have been looking. It is being looked after.\n\nI don't know why that is the part that makes it feel like company.",
+        |a| a.progress.timing.finished(crate::timing::ANOMALY)),
+    entry("planet", "The planet that comes and goes", "Station library", "Time the calibration pulsar six times",
+        "A pulsar is such a good clock that a planet shows. As the planet goes round, the star is pulled a little toward us and a little away, and its ticks come early and then late.\n\nThe first planets ever found beyond the Sun were found exactly so, in 1992, around a pulsar called B1257+12. Three of them, one hardly heavier than the Moon.\n\nYour calibration star has a swing too. It has been called a planet, then called noise, then called a planet again. The swing is real. What it means has outlasted two generations of the people arguing about it.",
+        |a| a.progress.timing.finished(crate::timing::REFERENCE)),
+    entry("page4", "Two people", "Your notes", "Read the second letter",
+        "They sent the hole in the noise again, and put a second person in it.\n\nThen a map. I checked the fourteen lines against the atlas for an hour before I understood that they aren't our pulsars. Why would they be? It is drawn from where they are standing.\n\nSo now I have an address I can't read, from someone who drew me standing next to them.\n\nNobody on Earth has asked what the second letter says. Nobody on Earth knows there is one.",
+        |a| a.progress.message.second.read),
 ];
 
 pub struct Medal {
@@ -259,11 +309,20 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "worlds", name: "Surveyor of Worlds", how: "Measure every planet", earned: |a| a.progress.planets.len() == STARS.len() },
     Medal { id: "night", name: "Night Owl", how: "Lock on to any pulse at night", earned: |a| !a.truth.is_day() && a.fold.is_locked() },
     Medal { id: "rover", name: "Friend of Perdix", how: "Repair Node 2 with the rover", earned: |a| a.inst.array_node_health[2] >= 95.0 },
-    Medal { id: "finds", name: "No Stone Unturned", how: "Find all six things out there", earned: |a| a.progress.finds.len() == FINDS.len() },
+    Medal { id: "finds", name: "No Stone Unturned", how: "Find everything out there", earned: |a| a.progress.finds.len() == FINDS.len() },
     Medal { id: "echo", name: "Pen Pal", how: "Get an answer", earned: |a| a.progress.message.echo_heard },
     Medal { id: "shift", name: "Long Shift", how: "Spend an hour at the desk", earned: |a| a.progress.played_sec >= 3600.0 },
     Medal { id: "quake", name: "Homesick", how: "Play a real earthquake", earned: |a| a.progress.heard_earthquake },
     Medal { id: "end", name: "Operator of Record", how: "Finish the story", earned: |a| a.progress.message.ending.is_some() },
+    Medal { id: "catch", name: "Quick Hands", how: "Record a fast radio burst", earned: |a| !a.progress.bursts.caught.is_empty() },
+    Medal { id: "bursts", name: "Far Callers", how: "Record all seven bursts", earned: |a| a.progress.bursts.caught.len() == crate::bursts::BURSTS.len() },
+    Medal { id: "timer", name: "Timekeeper", how: "Time a pulsar six times", earned: |a| a.progress.timing.stars_finished() >= 1 },
+    Medal { id: "line", name: "Pulsars Slow Down", how: "Time the anomaly six times", earned: |a| a.progress.timing.finished(crate::timing::ANOMALY) },
+    Medal { id: "storm", name: "Storm Rider", how: "Hold a lock through a storm", earned: |a| a.progress.storm.ridden },
+    Medal { id: "tape", name: "One Step Further", how: "Fold the old tape", earned: |a| a.progress.message.tape_solved },
+    Medal { id: "voices", name: "Two Voices", how: "Read the second letter", earned: |a| a.progress.message.second.read },
+    Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
+    Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },
 ];
 
 #[cfg(test)]

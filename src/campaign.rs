@@ -206,6 +206,9 @@ impl CampaignManager {
              PULSARS           {}/{}  {}\n\
              PLANETS           {}/{}  {}\n\
              IN THE CRATER     {}/{}  found by Perdix\n\
+             BURSTS            {}/{}  recorded\n\
+             TIMED             {} pulsars, six sessions each\n\
+             NIGHTLY LISTS     {} finished, best run {}\n\
              {rule}\n\
              BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
              ORDERS ANSWERED {}/3   FALSE FRAMES QUARANTINED {}   DATA SENT {:.0} MB\n",
@@ -221,6 +224,11 @@ impl CampaignManager {
             list(&progress.planets),
             progress.finds.len(),
             FINDS.len(),
+            progress.bursts.caught.len(),
+            crate::bursts::BURSTS.len(),
+            progress.timing.stars_finished(),
+            progress.nightly.nights,
+            progress.nightly.best,
             facility.battery_wh / facility.battery_capacity_wh * 100.0,
             facility.bay_temp_k,
             facility.radiator_health_pct,

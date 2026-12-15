@@ -45,6 +45,11 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("LIBCOMP", "LIBCOMP <ON|OFF>", 0),
     cmd("RADIATOR", "RADIATOR <DEPLOY|RETRACT>", 0),
     cmd("TX", "TX", 0),
+    cmd("CAPTURE", "CAPTURE", 0),
+    cmd("BURSTS", "BURSTS", 0),
+    cmd("TIME", "TIME", 0),
+    cmd("MASTS", "MASTS <STOW|RAISE>", 0),
+    cmd("TONIGHT", "TONIGHT", 0),
 ];
 
 /// Usage text if a known command was given something other than numbers where it needs them.

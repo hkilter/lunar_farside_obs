@@ -5,7 +5,9 @@ use crate::commands::COMMANDS;
 use crate::instruments::{RFI_LIMIT, TROUGH_SIGMA};
 use crate::observatory::{daedalus_sun_report, utc_parts};
 use crate::pulsars::ATLAS;
+use crate::bursts::BURSTS;
 use crate::finds::FINDS;
+use crate::weather::{leak_in_sec, Phase};
 use crate::story::{chapter_name, hush};
 use crate::theme::*;
 use crate::transit::STARS;
@@ -50,11 +52,35 @@ impl LunarTerminalApp {
         let item = |t: &str, done| (t.to_string(), done);
         if self.campaign.campaign_complete {
             let p = &self.progress;
-            return vec![
-                (format!("Pulsars heard {}/{}", p.pulsars.len(), ATLAS.len()), p.pulsars.len() == ATLAS.len()),
-                (format!("Planets measured {}/{}", p.planets.len(), STARS.len()), p.planets.len() == STARS.len()),
-                (format!("Perdix's finds {}/{}", p.finds.len(), FINDS.len()), p.finds.len() == FINDS.len()),
-            ];
+            let today = self.today();
+            let night = &p.nightly;
+            let mut v: Vec<(String, bool)> = crate::nightly::tasks(today)
+                .iter()
+                .zip(night.done)
+                .map(|(task, done)| (task.label(), done && night.day == today))
+                .collect();
+            let run = night.running(today);
+            if run > 0 {
+                v.push((format!("{run} night{} running", if run == 1 { "" } else { "s" }), true));
+            }
+            let second = &p.message.second;
+            if second.announced && !second.read {
+                v.push(("Read the second letter".into(), false));
+            } else {
+                let all = p.pulsars.len() == ATLAS.len()
+                    && p.planets.len() == STARS.len()
+                    && p.finds.len() == FINDS.len()
+                    && p.bursts.caught.len() == BURSTS.len();
+                v.push((
+                    format!(
+                        "Pulsars {}/{}  Planets {}/{}  Finds {}/{}  Bursts {}/{}",
+                        p.pulsars.len(), ATLAS.len(), p.planets.len(), STARS.len(), p.finds.len(), FINDS.len(),
+                        p.bursts.caught.len(), BURSTS.len()
+                    ),
+                    all,
+                ));
+            }
+            return v;
         }
         match self.campaign.chapter {
             1 => vec![
@@ -147,9 +173,20 @@ impl LunarTerminalApp {
                         92.0,
                     )
                     .on_hover_text(daedalus_sun_report(self.truth.sun_time()));
-                    let noise = self.truth.solar_flux_index * hush(self.progress.played_sec);
+                    let leak = self.earth_leak();
+                    let noise = self.truth.solar_flux_index * hush(self.progress.played_sec) * (1.0 + 0.6 * leak).powi(2);
                     gauge(ui, "RADIO NOISE", &format!("x{noise:.1}"), noise / 6.0, if noise > 2.4 { RED } else if noise > 1.5 { AMBER } else { GREEN }, 84.0)
-                        .on_hover_text("Solar bursts and flares. Always quiet at night");
+                        .on_hover_text("Solar bursts, flares, and the Earth when it shows. Quietest at night");
+                    if self.campaign.chapter >= 4 {
+                        let wait = leak_in_sec(self.progress.played_sec);
+                        let (text, level, color) = if leak > 0.0 {
+                            ("OVER THE RIM".to_string(), leak, RED)
+                        } else {
+                            (format!("RISES IN {wait:.0}s"), 1.0 - wait / 345.0, if wait < 30.0 { AMBER } else { DIM })
+                        };
+                        gauge(ui, "EARTH", &text, level, color, 98.0)
+                            .on_hover_text("The Moon's rocking lifts the Earth's edge over the rim now and then, and its radio noise with it");
+                    }
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (_, month, day, _) = utc_parts(self.truth.mission_time_sec);
@@ -185,8 +222,11 @@ impl LunarTerminalApp {
                             InstrumentMode::CommsUplink => self.comms.directives.iter().any(|d| d.received && !d.decrypted),
                             InstrumentMode::Decoder => {
                                 let m = &self.progress.message;
-                                self.campaign.chapter >= 5
-                                    && (0..m.read.len()).any(|i| !m.read[i] && m.is_received(&self.message_pages, i))
+                                let second = !m.second.read && m.second.received as usize >= self.duet.stream.len();
+                                let tape = !m.tape_solved && self.progress.finds.iter().any(|f| f == "tape");
+                                second || tape
+                                    || self.campaign.chapter >= 5
+                                        && (0..m.read.len()).any(|i| !m.read[i] && m.is_received(&self.message_pages, i))
                             }
                             _ => false,
                         };
@@ -226,6 +266,20 @@ impl LunarTerminalApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("HINT").clicked() {
                         self.execute_command("HINT");
+                    }
+                    let storm = &self.progress.storm;
+                    let (phase, left, stowed) = (storm.phase, storm.left_sec.max(0.0), storm.stowed);
+                    if phase != Phase::Clear || stowed {
+                        if ui.button(if stowed { "RAISE MASTS" } else { "STOW MASTS" }).clicked() {
+                            self.execute_command(if stowed { "MASTS RAISE" } else { "MASTS STOW" });
+                        }
+                        let text = match phase {
+                            Phase::Warning => format!("PROTON STORM IN {left:.0}s"),
+                            Phase::Raging if stowed => format!("STORM: {left:.0}s LEFT, MASTS SAFE"),
+                            Phase::Raging => format!("STORM: {left:.0}s LEFT, MASTS WEARING"),
+                            Phase::Clear => "MASTS STOWED: THE ARRAY IS DEAF".into(),
+                        };
+                        ui.label(mono(text, 11.5, RED).strong());
                     }
                 });
             });
@@ -429,7 +483,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:"]) {
+    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "TONIGHT:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM

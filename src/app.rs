@@ -83,6 +83,11 @@ pub struct LunarTerminalApp {
     pub(crate) cmd_recall: usize,
     pub progress: Progress,
     pub message_pages: Vec<Page>,
+    pub duet: message::Duet,
+    pub(crate) leak_was_on: bool,
+    pub(crate) x_flare_seen: bool,
+    /// Stands in for today's date, so the nightly list can be tested.
+    pub(crate) day_override: Option<i64>,
     pub(crate) notices: Vec<Notice>,
     pub(crate) card: Option<Card>,
     /// The bit of the message being recorded right now.
@@ -175,6 +180,7 @@ impl LunarTerminalApp {
 
         let comms = CommsSystem::new(&anomaly);
         let message_pages = message::pages(message_seed(&anomaly));
+        let duet = message::duet(message_seed(&anomaly));
         let mut truth = UniverseTruth::new(anomaly);
         if let Ok(dur) = SystemTime::now().duration_since(UNIX_EPOCH) {
             truth.mission_time_sec = dur.as_secs_f64();
@@ -261,6 +267,10 @@ impl LunarTerminalApp {
             cmd_recall: 0,
             progress: Progress::default(),
             message_pages,
+            duet,
+            leak_was_on: false,
+            x_flare_seen: false,
+            day_override: None,
             notices: Vec::new(),
             card: None,
             incoming_bit: None,
@@ -519,8 +529,34 @@ impl LunarTerminalApp {
             self.push_log("EVENT [MESSAGE]: THE ANOMALY IS BACK, AT 0.7145 s. SOMETHING IS IN THE DECODER");
             self.autosave();
         }
+        let played = self.progress.played_sec;
+        let second = &mut self.progress.message.second;
+        if self.progress.message.echo_heard && second.due_at.is_none() {
+            second.due_at = Some(played + message::SECOND_AFTER_SEC);
+        }
+        if !second.announced && second.due_at.is_some_and(|t| played > t) {
+            second.announced = true;
+            self.progress.message.open_page = message::TAB_SECOND;
+            self.switch_mode(InstrumentMode::Decoder);
+            self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
+            self.card = Some(story::second_letter_card());
+            self.push_log("EVENT [MESSAGE]: THE ANOMALY IS TICKING AGAIN, AND THERE IS MORE UNDER IT. LOCK ON AND RECORD");
+            self.autosave();
+        }
+        let total = self.duet.stream.len();
+        let second = &mut self.progress.message.second;
+        if second.announced && on_anomaly && (second.received as usize) < total {
+            self.incoming_bit = self.duet.stream.get(second.received as usize).copied();
+            if second.receive(total, dt) {
+                self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+                self.notify("MESSAGE", "The second letter is complete", AMBER);
+                self.push_log("EVENT [MESSAGE]: THE SECOND LETTER IS RECORDED. OPEN THE DECODER");
+            }
+        }
         if self.campaign.chapter >= 5 && on_anomaly {
-            self.incoming_bit = self.progress.message.incoming(&self.message_pages);
+            if self.incoming_bit.is_none() {
+                self.incoming_bit = self.progress.message.incoming(&self.message_pages);
+            }
             if let Some(page) = self.progress.message.receive(&self.message_pages, dt) {
                 self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
                 self.notify("MESSAGE", &format!("Page {} is complete", page + 1), AMBER);
@@ -558,6 +594,9 @@ impl LunarTerminalApp {
             self.push_log(&format!("ROVER: PERDIX HAS FOUND SOMETHING: {}", f.name.to_uppercase()));
             self.card = Some(story::Card::new("PERDIX HAS FOUND SOMETHING", f.name, f.text, "CARRY ON"));
         }
+        self.update_bursts(dt);
+        self.update_timing(dt);
+        self.update_nightly();
         self.progress.heard_earthquake |= self.earthquakes.playing.is_some();
         self.progress.slept_through_night |= !self.truth.is_day();
 
@@ -670,6 +709,8 @@ impl LunarTerminalApp {
                     self.tutorial = snap.tutorial;
                     self.progress = snap.progress;
                     self.message_pages = message::pages(message_seed(&self.truth.anomaly));
+                    self.duet = message::duet(message_seed(&self.truth.anomaly));
+                    self.leak_was_on = false;
                     self.refresh_sources();
                     self.card = None;
                     self.notices.clear();
@@ -1011,7 +1052,22 @@ impl LunarTerminalApp {
             ),
             3 => "TYPE 'REPLY SIGMA-42' TO REPORT WHAT YOU FOUND".into(),
             _ if self.campaign.campaign_complete => {
-                "THE STORY IS DONE. HUNT PULSARS IN THE ATLAS, PLANETS ON F3, OR START A NEW GAME FROM THE MENU".into()
+                let second = &self.progress.message.second;
+                if second.announced && (second.received as usize) < self.duet.stream.len() {
+                    return "OPEN THE DECODER, CHOOSE 'SECOND LETTER' AND PRESS 'AIM AND TUNE', THEN HOLD STILL".into();
+                }
+                if second.announced && !second.read {
+                    return format!(
+                        "SECOND LETTER: LISTEN TO ONE VOICE AT A TIME, WIDTH {}, THEN PUT THE SOLID LINE AT THE TOP. DO IT FOR BOTH VOICES",
+                        self.duet.width
+                    );
+                }
+                let today = self.today();
+                let night = &self.progress.nightly;
+                match crate::nightly::tasks(today).iter().zip(night.done).find(|(_, done)| !done || night.day != today) {
+                    Some((task, _)) => format!("TONIGHT'S LIST: {}", task.how()),
+                    None => "TONIGHT'S LIST IS DONE. TIME A PULSAR FROM THE ATLAS, WATCH F1 FOR A BURST, OR SEND PERDIX EXPLORING".into(),
+                }
             }
             5 => {
                 let m = &self.progress.message;
@@ -1074,6 +1130,8 @@ impl LunarTerminalApp {
         self.apply_real_flares();
         self.apply_day_and_night();
         self.announce_earthquakes();
+        self.update_storm(dt);
+        self.update_rim();
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
 
@@ -1170,7 +1228,13 @@ impl LunarTerminalApp {
             self.inst.actual_dec += ddec.signum() * ddec.abs().min(slew_rate);
         }
 
-        let sky_noise_factor = self.truth.solar_flux_index.sqrt() * story::hush(self.progress.played_sec);
+        let leak = self.earth_leak();
+        // Fewer masts collect less sky, so the same signal sits in more noise.
+        let masts = self.inst.array_nodes_online.iter().filter(|b| **b).count().max(1) as f32;
+        let sky_noise_factor = self.truth.solar_flux_index.sqrt()
+            * story::hush(self.progress.played_sec)
+            * (1.0 + 0.6 * leak)
+            * (5.0 / masts).sqrt();
         let thermal_sigma = 0.12 * (self.inst.cryo_temp_k / 4.2).sqrt() * sky_noise_factor;
         let normal = Normal::new(0.0, thermal_sigma).unwrap();
         let gain_linear = 10.0_f32.powf(self.inst.gain_db / 20.0);
@@ -1190,6 +1254,13 @@ impl LunarTerminalApp {
             let sample_t = t_base + (n as f64) / (SAMPLE_RATE_MHZ as f64 * 1_000_000.0);
             let mut v = normal.sample(&mut self.rng);
 
+            if self.inst.high_voltage_enabled && leak > 0.0 {
+                // Shortwave stations from over the rim, each fading in and out by itself.
+                for (k, mhz) in crate::weather::BROADCAST_MHZ.iter().enumerate() {
+                    let fade = 0.6 + 0.4 * (2.0 * PI * phase_at(t_base, 5.0 + k as f32)).sin();
+                    v += leak * 0.22 * fade * (2.0 * PI * mhz * (n as f32) / SAMPLE_RATE_MHZ).sin();
+                }
+            }
             if self.inst.high_voltage_enabled {
                 for src in &self.truth.sources {
                     let sep = self.inst.angular_separation(src.ra_deg, src.dec_deg);
@@ -1261,6 +1332,9 @@ impl LunarTerminalApp {
             current_row.push(smoothed);
         }
 
+        if self.inst.high_voltage_enabled {
+            self.progress.bursts.paint_row(&mut current_row, dt);
+        }
         self.waterfall_history.pop_back();
         self.waterfall_history.push_front(current_row);
 
@@ -1370,6 +1444,31 @@ impl LunarTerminalApp {
                 }
             }
             "MENU" => self.open_title(),
+            "CAPTURE" => self.capture_burst(),
+            "TIME" => self.start_timing(),
+            "BURSTS" => {
+                let caught = self.progress.bursts.caught.clone();
+                self.push_log(&format!("BURSTS RECORDED: {}/{}", caught.len(), crate::bursts::BURSTS.len()));
+                for b in crate::bursts::BURSTS.iter().filter(|b| caught.iter().any(|n| n == b.name)) {
+                    self.push_log(&format!("  {}  DISPERSION {:.0}  {}", b.name, b.dm, b.distance.to_uppercase()));
+                }
+            }
+            "TONIGHT" => {
+                if self.campaign.campaign_complete {
+                    let today = self.today();
+                    self.progress.nightly.roll(today);
+                    for (task, done) in crate::nightly::tasks(today).iter().zip(self.progress.nightly.done) {
+                        self.push_log(&format!("TONIGHT: [{}] {}", if done { "X" } else { " " }, task.how()));
+                    }
+                } else {
+                    self.push_log("TONIGHT: THE NIGHTLY LIST STARTS WHEN THE STORY IS DONE");
+                }
+            }
+            "MASTS" if parts.len() == 2 => match parts[1].to_uppercase().as_str() {
+                "STOW" => self.stow_masts(true),
+                "RAISE" => self.stow_masts(false),
+                _ => self.push_log("ERR: USE MASTS STOW|RAISE"),
+            },
             "MEASURE" => self.record_planet(),
             "LISTEN" => {
                 if story::hush(self.progress.played_sec) < 0.8 {
@@ -1401,6 +1500,7 @@ impl LunarTerminalApp {
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
@@ -1480,6 +1580,11 @@ impl LunarTerminalApp {
                             "CAL: STAR-TRACKER ZEROED ON {} ({:.1} Jy) — RESIDUAL 0.000°",
                             qid, flux
                         ));
+                        if let crate::nightly::Task::Tracker(q) = crate::nightly::tasks(self.today())[2] {
+                            if qid.contains(q) {
+                                self.tick_tonight(2);
+                            }
+                        }
                     } else {
                         self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
                         self.push_log(
@@ -1613,6 +1718,10 @@ impl LunarTerminalApp {
                         "SEISMIC TRIANGULATION LOGGED: ({:.1}, {:.1}) km | RESIDUAL ERROR: {:.2} km",
                         x, y, err_km
                     ));
+                    let quake_tonight = matches!(crate::nightly::tasks(self.today())[2], crate::nightly::Task::Quake);
+                    if quake_tonight && err_km < crate::nightly::QUAKE_KM {
+                        self.tick_tonight(2);
+                    }
                 }
             }
             "DIRECTIVES" => {
@@ -3215,6 +3324,15 @@ impl LunarTerminalApp {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(left_w);
+                        let mut waterfall_h = avail_h - 24.0;
+                        if self.progress.bursts.held.is_some() || !self.progress.bursts.caught.is_empty() {
+                            self.draw_burst_shelf(ui);
+                            waterfall_h -= 26.0;
+                        }
+                        if self.progress.bursts.held.is_some() {
+                            self.draw_burst_fit(ui, waterfall_h);
+                            return;
+                        }
                         ui.label(
                             RichText::new(format!(
                                 "RADIO SKY, NEWEST AT THE TOP, 0-30 MHz (LISTENING AT {:.2})",
@@ -3223,7 +3341,7 @@ impl LunarTerminalApp {
                             .font(FontId::monospace(11.5))
                             .strong(),
                         );
-                        self.draw_waterfall_sized(ui, (avail_h - 24.0).max(220.0));
+                        self.draw_waterfall_sized(ui, waterfall_h.max(220.0));
                     });
 
                     ui.vertical(|ui| {
@@ -4185,6 +4303,337 @@ mod tests {
             app.update_simulation(0.03);
             assert_eq!(app.truth.sources.len(), 3);
         }
+    }
+
+    fn draw_frames(app: &mut LunarTerminalApp, ctx: &egui::Context, frames: usize) {
+        for _ in 0..frames {
+            app.card = None;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.draw_frame(ctx));
+        }
+    }
+
+    /// An app in the middle of a quiet night, past the guided chapter.
+    fn night_app(chapter: u8) -> LunarTerminalApp {
+        let mut app = offline_app();
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        app.campaign.chapter = chapter;
+        for done in app.campaign.chapter_completed.iter_mut().take(chapter as usize - 1) {
+            *done = true;
+        }
+        app.progress.cards_seen = chapter;
+        app
+    }
+
+    fn has_medal(app: &LunarTerminalApp, id: &str) -> bool {
+        app.progress.medals.iter().any(|m| m == id)
+    }
+
+    fn has_entry(app: &LunarTerminalApp, id: &str) -> bool {
+        app.progress.entries.iter().any(|e| e == id)
+    }
+
+    #[test]
+    fn test_a_burst_is_caught_measured_and_recorded() {
+        use crate::bursts::{BURSTS, CATCH_SEC};
+        let mut app = night_app(1);
+        app.progress.bursts.next_at = 1.0;
+        wait(&mut app, 3.0);
+        assert!(app.progress.bursts.live.is_none(), "a burst during the guided chapter");
+
+        let mut app = night_app(2);
+        let soon = |a: &mut LunarTerminalApp| a.progress.bursts.next_at = a.progress.played_sec + 0.5;
+        wait(&mut app, 1.0);
+        // A channel well away from anything in the catalogue
+        let loudest = |a: &LunarTerminalApp| a.waterfall_history.iter().map(|row| row[107]).fold(f32::MIN, f32::max);
+        let quiet = loudest(&app);
+        soon(&mut app);
+        run_until(&mut app, "a burst", 5.0, |a| a.progress.bursts.live.is_some());
+        wait(&mut app, 0.5);
+        let loud = loudest(&app);
+        assert!(loud > quiet + 8.0, "nothing to see on the waterfall: {quiet} then {loud}");
+
+        app.execute_command("CAPTURE");
+        assert!(app.inst.mode == InstrumentMode::VlfRadioArray);
+        let index = app.progress.bursts.held.as_ref().expect("nothing was frozen").index;
+        let ctx = egui::Context::default();
+        draw_frames(&mut app, &ctx, 3);
+        let guess = |a: &mut LunarTerminalApp, dm: f32| {
+            a.progress.bursts.held.as_mut().unwrap().guess_dm = dm;
+            a.record_burst();
+        };
+        guess(&mut app, BURSTS[index].dm * 1.2);
+        assert!(app.progress.bursts.caught.is_empty() && app.progress.bursts.held.is_some());
+        guess(&mut app, BURSTS[index].dm * 1.02);
+        assert_eq!(app.progress.bursts.caught, [BURSTS[index].name]);
+        assert!(app.card.take().is_some_and(|c| c.title == BURSTS[index].name));
+        wait(&mut app, 0.1);
+        assert!(has_medal(&app, "catch") && has_entry(&app, "scruff"));
+        draw_frames(&mut app, &ctx, 2);
+
+        // A deaf array hears nothing, and a burst left alone is lost.
+        app.inst.high_voltage_enabled = false;
+        soon(&mut app);
+        wait(&mut app, 2.0);
+        assert!(app.progress.bursts.live.is_none());
+        app.inst.high_voltage_enabled = true;
+        soon(&mut app);
+        run_until(&mut app, "another burst", 5.0, |a| a.progress.bursts.live.is_some());
+        let second = app.progress.bursts.live.as_ref().unwrap().index;
+        assert_ne!(second, index, "the same burst again while others are unrecorded");
+        wait(&mut app, CATCH_SEC + 0.5);
+        app.execute_command("CAPTURE");
+        assert!(app.progress.bursts.held.is_none());
+
+        // What was recorded survives a save.
+        let json = serde_json::to_string(&app.progress).unwrap();
+        let back: story::Progress = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.bursts.caught, [BURSTS[index].name]);
+    }
+
+    #[test]
+    fn test_a_pulsar_is_timed_over_six_sessions() {
+        use crate::timing::{POINTS, REFERENCE};
+        let mut app = night_app(2);
+        app.execute_command("TIME");
+        assert!(app.progress.timing.session.is_none());
+
+        let name = "B0525+21";
+        let locked = |a: &LunarTerminalApp| a.locked_target() == Some(name);
+        app.execute_command(&format!("SURVEY {name}"));
+        run_until(&mut app, "arrival", 60.0, |a| a.inst.angular_separation(82.20, 22.00) < 2.5);
+        wait(&mut app, 2.0);
+        app.execute_command("AUTOLOCK");
+        run_until(&mut app, "lock", 90.0, locked);
+        run_until(&mut app, "clock drift", 60.0, |a| a.inst.rb_clock_drift_us > crate::timing::MAX_DRIFT_US);
+        run_until(&mut app, "lock", 90.0, locked);
+        app.execute_command("TIME");
+        assert!(app.progress.timing.session.is_none(), "timed against a clock that had drifted");
+        app.execute_command("CALIBRATE CLOCK");
+
+        let ctx = egui::Context::default();
+        for k in 1..=POINTS {
+            run_until(&mut app, "lock", 90.0, locked);
+            app.execute_command("TIME");
+            assert!(app.progress.timing.session.is_some());
+            run_until(&mut app, "a timing point", 40.0, |a| a.progress.timing.count(name) == k);
+        }
+        assert!(app.card.take().is_some_and(|c| c.title == "It jumped"));
+        wait(&mut app, 0.1);
+        assert!(has_medal(&app, "timer") && !has_medal(&app, "line"));
+        app.switch_mode(InstrumentMode::PulsarAtlas);
+        draw_frames(&mut app, &ctx, 3);
+
+        // The calibration star can be timed without the atlas.
+        app.execute_command("SLEW 53.24 54.57");
+        app.execute_command("BFO 14.2");
+        app.execute_command("DM 26.76");
+        app.execute_command("FOLD 0.7145");
+        run_until(&mut app, "the calibration star", 90.0, |a| a.locked_target() == Some(REFERENCE));
+        app.execute_command("TIME");
+        run_until(&mut app, "its first point", 40.0, |a| a.progress.timing.count(REFERENCE) == 1);
+    }
+
+    #[test]
+    fn test_a_proton_storm_wears_raised_masts_and_spares_stowed_ones() {
+        use crate::weather::{Phase, RAGE_SEC, TRIP_BELOW, WARN_SEC};
+        let (noon, _) = noon_and_midnight();
+        let soon = |a: &mut LunarTerminalApp| a.progress.storm.next_at = a.progress.played_sec + 0.5;
+        let warned = |a: &LunarTerminalApp| a.progress.storm.phase == Phase::Warning;
+        let mut app = night_app(2);
+        app.truth.mission_time_sec = noon;
+
+        // Staying up
+        soon(&mut app);
+        run_until(&mut app, "a warning", 5.0, warned);
+        let before = app.inst.array_node_health;
+        wait(&mut app, WARN_SEC + RAGE_SEC + 1.0);
+        assert_eq!(app.progress.storm.phase, Phase::Clear);
+        for n in 0..5 {
+            let now = app.inst.array_node_health[n];
+            assert!(now < before[n] - 10.0, "node {n} was not worn: {} to {now}", before[n]);
+            assert_eq!(app.inst.array_nodes_online[n], now >= TRIP_BELOW, "node {n} at {now}");
+        }
+        assert!(app.logs.iter().any(|l| l.contains("MASTS STILL WORKING")));
+        wait(&mut app, 0.1);
+        assert!(has_entry(&app, "protons"));
+
+        // Folding them away
+        app.progress.storm.ridden = false;
+        soon(&mut app);
+        run_until(&mut app, "a second warning", 5.0, warned);
+        app.execute_command("MASTS STOW");
+        assert!(!app.inst.high_voltage_enabled);
+        let before = app.inst.array_node_health;
+        wait(&mut app, WARN_SEC + 2.0);
+        app.inst.high_voltage_enabled = true;
+        wait(&mut app, 1.0);
+        assert!(!app.inst.high_voltage_enabled, "listened through stowed masts");
+        let ctx = egui::Context::default();
+        draw_frames(&mut app, &ctx, 2);
+        wait(&mut app, RAGE_SEC);
+        assert_eq!(app.inst.array_node_health, before);
+        assert!(!app.progress.storm.stowed && app.inst.high_voltage_enabled, "masts stayed down after the storm");
+        assert!(!app.progress.storm.ridden);
+
+        // The Moon is a shield at night, and nothing happens while Node 2 is the story.
+        let mut app = night_app(2);
+        soon(&mut app);
+        wait(&mut app, 3.0);
+        assert_eq!(app.progress.storm.phase, Phase::Clear);
+        assert!(app.logs.iter().any(|l| l.contains("THE MOON IS IN THE WAY")));
+        let mut app = night_app(4);
+        app.truth.mission_time_sec = noon;
+        soon(&mut app);
+        wait(&mut app, 3.0);
+        assert_eq!(app.progress.storm.phase, Phase::Clear);
+    }
+
+    #[test]
+    fn test_the_earth_shows_over_the_rim_from_chapter_four() {
+        let station_db = |a: &LunarTerminalApp| {
+            crate::weather::BROADCAST_MHZ
+                .iter()
+                .map(|mhz| a.latest_spectrum_db[(mhz / BAND_MHZ * (FFT_SIZE / 2) as f32).round() as usize])
+                .fold(f32::MIN, f32::max)
+        };
+        let mut app = night_app(3);
+        app.progress.played_sec = 365.0;
+        wait(&mut app, 3.0);
+        assert!(!app.progress.rim_seen && app.earth_leak() == 0.0);
+        let quiet = station_db(&app);
+
+        let mut app = night_app(4);
+        app.progress.played_sec = 365.0;
+        wait(&mut app, 3.0);
+        assert!(app.progress.rim_seen && app.earth_leak() > 0.9);
+        assert!(station_db(&app) > quiet + 8.0, "no broadcast lines: {quiet} then {}", station_db(&app));
+        assert!(has_entry(&app, "rim"));
+        let ctx = egui::Context::default();
+        draw_frames(&mut app, &ctx, 2);
+        wait(&mut app, 40.0);
+        assert!(app.logs.iter().any(|l| l.contains("BELOW THE RIM")));
+    }
+
+    #[test]
+    fn test_a_second_letter_comes_after_the_answer() {
+        let mut app = offline_app_with(random_anomaly(3));
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        app.campaign.chapter = 5;
+        app.campaign.chapter_completed = [true; 4];
+        app.progress.cards_seen = 5;
+        app.anomaly.stage = 2;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.progress.message.received = [9999.0; message::PAGE_COUNT];
+        app.progress.message.reply[100] = true;
+        app.choose_ending(Ending::Answer);
+        wait(&mut app, message::ECHO_AFTER_SEC as f32 + 2.0);
+        assert!(app.progress.message.echo_heard && !app.progress.message.second.announced);
+        app.progress.played_sec += message::SECOND_AFTER_SEC;
+        wait(&mut app, 0.1);
+        assert!(app.card.take().is_some_and(|c| c.title == "It has more to say"));
+        assert_eq!(app.progress.message.open_page, message::TAB_SECOND);
+        assert!(app.hint().contains("SECOND LETTER"));
+
+        let ctx = egui::Context::default();
+        draw_frames(&mut app, &ctx, 2);
+        let total = app.duet.stream.len();
+        app.aim_at_anomaly();
+        run_until(&mut app, "the second letter", 240.0, |a| a.progress.message.second.received as usize >= total);
+        assert!(app.hint().contains(&format!("WIDTH {}", app.duet.width)));
+
+        // Folded on the real screen, one voice at a time.
+        let dials = message::Dials { width: app.duet.width, start: app.duet.start, invert: false };
+        app.progress.message.second.dials = dials;
+        draw_frames(&mut app, &ctx, 2);
+        assert_eq!(app.progress.message.second.seen, [false; 2], "read with both voices talking");
+        app.progress.message.second.voice = 2;
+        draw_frames(&mut app, &ctx, 2);
+        assert_eq!(app.progress.message.second.seen, [false, true]);
+        app.progress.message.second.voice = 1;
+        draw_frames(&mut app, &ctx, 2);
+        assert!(app.progress.message.second.read);
+        wait(&mut app, 0.1);
+        assert!(has_medal(&app, "voices") && has_entry(&app, "page4"));
+
+        let json = serde_json::to_string(&app.progress).unwrap();
+        let back: story::Progress = serde_json::from_str(&json).unwrap();
+        assert!(back.message.second.read && back.message.second.dials.width == app.duet.width);
+    }
+
+    #[test]
+    fn test_the_old_tape_can_be_folded_before_the_message_arrives() {
+        let mut app = night_app(2);
+        let ctx = egui::Context::default();
+        app.switch_mode(InstrumentMode::Decoder);
+        draw_frames(&mut app, &ctx, 2);
+        app.execute_command("ROVER GOTO 330 430");
+        run_until(&mut app, "the tape", 60.0, |a| a.progress.finds.iter().any(|f| f == "tape"));
+        wait(&mut app, 0.1);
+        assert!(has_entry(&app, "roster"));
+        draw_frames(&mut app, &ctx, 2);
+        assert!(!app.progress.message.tape_solved);
+        app.progress.message.tape_width = app.message_pages[0].width;
+        draw_frames(&mut app, &ctx, 2);
+        assert!(app.progress.message.tape_solved);
+        assert!(!app.progress.message.read[0], "the tape stood in for the real page");
+        wait(&mut app, 0.1);
+        assert!(has_medal(&app, "tape") && has_entry(&app, "desk"));
+
+        // Later it is one tab among the pages.
+        app.campaign.chapter = 5;
+        app.progress.cards_seen = 5;
+        app.progress.message.open_page = message::TAB_TAPE;
+        draw_frames(&mut app, &ctx, 2);
+        assert_eq!(app.progress.message.open_page, message::TAB_TAPE);
+    }
+
+    #[test]
+    fn test_tonights_list_is_ticked_off_by_observing() {
+        use crate::nightly::{tasks, Task};
+        let mut app = night_app(5);
+        app.progress.message.ending = Some(Ending::Listen);
+        app.campaign.campaign_complete = true;
+        app.day_override = Some(20_000);
+        let [Task::Pulsar(p), Task::Star(star), Task::Quake] = tasks(20_000) else { panic!("not the list expected") };
+        wait(&mut app, 0.1);
+        assert_eq!(app.progress.nightly.done, [false; 3]);
+        assert!(app.hint().contains(p.name));
+        assert!(app.objectives().iter().any(|(text, done)| text.contains(p.name) && !done));
+
+        app.execute_command(&format!("SURVEY {}", p.name));
+        run_until(&mut app, "arrival", 60.0, |a| a.inst.angular_separation(p.ra_deg, p.dec_deg) < 2.5);
+        wait(&mut app, 2.0);
+        app.execute_command("AUTOLOCK");
+        run_until(&mut app, "tonight's pulsar", 120.0, |a| a.progress.nightly.done[0]);
+        app.progress.hunt.choose(star);
+        run_until(&mut app, "tonight's star", 60.0, |a| a.progress.nightly.done[1]);
+        app.execute_command("EPICENTER 49 49");
+        assert!(!app.progress.nightly.done[2]);
+        let q = app.truth.active_quake.clone();
+        app.execute_command(&format!("EPICENTER {} {}", q.epicenter_x_km, q.epicenter_y_km));
+        assert_eq!(app.progress.nightly.done, [true; 3]);
+        assert_eq!((app.progress.nightly.nights, app.progress.nightly.streak), (1, 1));
+        wait(&mut app, 0.1);
+        assert!(has_medal(&app, "list") && !has_medal(&app, "run"));
+        app.execute_command("TONIGHT");
+        let ctx = egui::Context::default();
+        draw_frames(&mut app, &ctx, 2);
+
+        // The next day there is a new list, and this one asks for a quasar.
+        app.day_override = Some(20_001);
+        wait(&mut app, 0.1);
+        assert_eq!(app.progress.nightly.done, [false; 3]);
+        let Task::Tracker(want) = tasks(20_001)[2] else { panic!("not the list expected") };
+        let quasar = app.truth.quasars.iter().find(|q| q.catalog_id.contains(want)).unwrap().clone();
+        app.execute_command(&format!("SLEW {} {}", quasar.ra_deg, quasar.dec_deg));
+        run_until(&mut app, "the quasar", 90.0, |a| a.inst.angular_separation(quasar.ra_deg, quasar.dec_deg) < 3.0);
+        app.execute_command("CALIBRATE TRACKER");
+        assert!(app.progress.nightly.done[2]);
+        assert!(app.objectives().iter().any(|(text, done)| text.contains("1 night running") && *done));
     }
 
     #[test]

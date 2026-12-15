@@ -1,6 +1,7 @@
 mod anomaly;
 mod app;
 mod audio;
+mod bursts;
 mod campaign;
 mod commands;
 mod deck;
@@ -10,17 +11,20 @@ mod instruments;
 mod live_feeds;
 mod live_view;
 mod message;
+mod nightly;
 mod observatory;
 mod pulsars;
 mod screens;
 mod shell;
 mod story;
 mod theme;
+mod timing;
 mod title;
 mod transit;
 mod truth;
 mod tutorial;
 mod types;
+mod weather;
 
 use app::LunarTerminalApp;
 use eframe::egui;

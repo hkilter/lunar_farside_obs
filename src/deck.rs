@@ -59,6 +59,10 @@ impl LunarTerminalApp {
                         ui.checkbox(&mut self.inst.array_nodes_online[n], text)
                             .on_hover_text(format!("Node {n}: {:.0}% healthy", self.inst.array_node_health[n]));
                     }
+                    let stowed = self.progress.storm.stowed;
+                    if ui.small_button(if stowed { "RAISE" } else { "STOW" }).on_hover_text("Folded flat, the masts are safe from proton storms, and deaf").clicked() {
+                        self.execute_command(if stowed { "MASTS RAISE" } else { "MASTS STOW" });
+                    }
                 });
                 ui.label(mono(
                     format!("POWER IN: ISOTOPE {ISOTOPE_POWER_W:.0}W + SOLAR {:.0}W", self.facility.generation_w - ISOTOPE_POWER_W),

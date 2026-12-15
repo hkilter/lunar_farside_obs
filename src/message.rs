@@ -51,6 +51,47 @@ pub struct MessageState {
     /// Play time when the reply was sent.
     pub sent_at: Option<f64>,
     pub echo_heard: bool,
+    pub second: SecondLetter,
+    /// The width the old tape is folded at. Whoever made it got as far as 22.
+    pub tape_width: usize,
+    pub tape_solved: bool,
+}
+
+/// Decoder tabs after the three pages.
+pub const TAB_SENT: usize = PAGE_COUNT;
+pub const TAB_REPLY: usize = PAGE_COUNT + 1;
+pub const TAB_SECOND: usize = PAGE_COUNT + 2;
+pub const TAB_TAPE: usize = PAGE_COUNT + 3;
+
+/// How long after their answer the second letter begins, in seconds of play.
+pub const SECOND_AFTER_SEC: f64 = 240.0;
+
+/// What comes after the answer: two pictures sent at once, one in the gaps of the other.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecondLetter {
+    pub due_at: Option<f64>,
+    pub announced: bool,
+    pub received: f32,
+    pub dials: Dials,
+    /// 0 listens to every bit, 1 and 2 to every other one.
+    pub voice: u8,
+    pub seen: [bool; 2],
+    pub read: bool,
+}
+
+impl Default for SecondLetter {
+    fn default() -> Self {
+        Self {
+            due_at: None,
+            announced: false,
+            received: 0.0,
+            dials: Dials { width: 12, start: 0, invert: false },
+            voice: 0,
+            seen: [false; 2],
+            read: false,
+        }
+    }
 }
 
 impl Default for MessageState {
@@ -65,6 +106,9 @@ impl Default for MessageState {
             composing: false,
             sent_at: None,
             echo_heard: false,
+            second: SecondLetter::default(),
+            tape_width: 22,
+            tape_solved: false,
         }
     }
 }
@@ -266,11 +310,135 @@ impl Page {
     }
 
     pub fn alignment(&self, width: usize) -> f32 {
-        let n = self.bits.len();
-        let ones = self.bits.iter().filter(|b| **b).count() as f32 / n as f32;
-        let same = (0..n).filter(|&i| self.bits[i] == self.bits[(i + width) % n]).count() as f32 / n as f32;
-        let chance = ones * ones + (1.0 - ones) * (1.0 - ones);
-        ((same - chance) / (1.0 - chance)).clamp(0.0, 1.0)
+        alignment(&self.bits, width)
+    }
+}
+
+fn alignment(bits: &[bool], width: usize) -> f32 {
+    let n = bits.len();
+    let ones = bits.iter().filter(|b| **b).count() as f32 / n as f32;
+    let same = (0..n).filter(|&i| bits[i] == bits[(i + width) % n]).count() as f32 / n as f32;
+    let chance = ones * ones + (1.0 - ones) * (1.0 - ones);
+    ((same - chance) / (1.0 - chance)).clamp(0.0, 1.0)
+}
+
+const WALKER: [&str; 7] = ["..#..", ".###.", "..#..", "#####", "..#..", ".#.#.", "#...#"];
+
+/// The hole in the noise again, with two people standing in it.
+fn together() -> Canvas {
+    let mut c = Canvas::new(31, 29);
+    for y in 2..29 {
+        for x in 0..31 {
+            let r = (x as f32 - 15.0).hypot(y as f32 - 15.0);
+            // The noise comes in pairs of rows, so the right width stands out.
+            if (r > 12.5 && crate::theme::scatter((y / 2 * 31 + x + 5000) as u32) < 0.4) || (10.6..11.6).contains(&r) {
+                c.dot(x, y);
+            }
+        }
+    }
+    c.art(9, 12, &WALKER);
+    c.art(17, 12, &WALKER);
+    c
+}
+
+/// Fourteen lines from one point, each a different length: a map made of pulsars, like ours.
+fn map_home() -> Canvas {
+    let mut c = Canvas::new(31, 29);
+    let from = (12, 15);
+    for k in 0..14 {
+        let angle = 0.45 + k as f32 * std::f32::consts::TAU / 14.6;
+        let reach = |len: f32| (from.0 + (angle.cos() * len) as i32, from.1 + (angle.sin() * len) as i32);
+        let fits = |(x, y): (i32, i32)| (1..30).contains(&x) && (4..27).contains(&y);
+        let mut len = 6.0 + 7.0 * crate::theme::scatter(k + 77);
+        while !fits(reach(len)) {
+            len -= 1.0;
+        }
+        let end = reach(len);
+        c.line(from, end, 1);
+        // Each line ends in a short upright mark, as the ones on the plaque end in a number.
+        c.line((end.0, end.1 - 1), (end.0, end.1 + 1), 1);
+    }
+    c.art(from.0 - 1, from.1 - 1, &["###", "###", "###"]);
+    // The long one, as on the plaque: the way to the middle of the Galaxy.
+    c.line(from, (29, 15), 1);
+    c
+}
+
+/// The second letter as it arrives: two pictures of the same size, taking turns bit by bit.
+pub struct Duet {
+    pub width: usize,
+    #[cfg(test)]
+    pub height: usize,
+    pub start: usize,
+    pub stream: Vec<bool>,
+}
+
+pub const DUET_CLUE: &str = "Twice as long as a page should be, and no width makes it settle. Two voices are talking in turn, one bit each. Listen to one of them at a time. Then it's the old rules: WIDTH, and the solid line at the top.";
+pub const DUET_MEANING: &str = "Two pictures, sent at once. In the first, the round hole in the noise again, and this time two people are standing in it. In the second, fourteen lines from one point, every one a different length. We sent a map like that in 1972, with our own address on it. This one is theirs.";
+
+pub fn duet(seed: usize) -> Duet {
+    let (a, b) = (together(), map_home());
+    let n = a.cells.len();
+    let start = 31 * (4 + seed % 17) + seed % 23 + 5;
+    let stream = (0..2 * n)
+        .map(|i| {
+            let from = (i / 2 + n - start) % n;
+            if i % 2 == 0 { a.cells[from] } else { b.cells[from] }
+        })
+        .collect();
+    Duet { width: a.width, #[cfg(test)] height: a.height, start, stream }
+}
+
+impl Duet {
+    /// How many bits one voice has.
+    pub fn each(&self) -> usize {
+        self.stream.len() / 2
+    }
+
+    /// How many cells the fold shows when listening to `voice`.
+    pub fn shown(&self, voice: u8) -> usize {
+        if voice == 0 { self.stream.len() } else { self.each() }
+    }
+
+    /// The bit of the stream shown at cell `i` of the fold.
+    pub fn cell(&self, voice: u8, start: usize, i: usize) -> usize {
+        match voice {
+            0 => (i + 2 * start) % self.stream.len(),
+            v => 2 * ((i + start) % self.each()) + (v as usize - 1),
+        }
+    }
+
+    pub fn solved_by(&self, d: &Dials, voice: u8) -> bool {
+        voice != 0 && d.width == self.width && d.start % self.each() == self.start
+    }
+
+    /// As `Page::agreement`, for what `voice` hears.
+    pub fn agreement(&self, voice: u8, width: usize) -> f32 {
+        let heard: Vec<bool> = (0..self.shown(voice)).map(|i| self.stream[self.cell(voice, 0, i)]).collect();
+        let best = WIDTHS.map(|w| alignment(&heard, w)).fold(0.01, f32::max);
+        alignment(&heard, width) / best
+    }
+}
+
+impl SecondLetter {
+    /// Records the signal for `dt` seconds. True when that completes it.
+    pub fn receive(&mut self, total: usize, dt: f32) -> bool {
+        let before = self.received;
+        self.received = (before + BITS_PER_SEC * dt).min(total as f32);
+        before < total as f32 && self.received >= total as f32
+    }
+
+    /// Notes a voice whose dials are right. Returns the voice if that is new.
+    pub fn check(&mut self, duet: &Duet) -> Option<u8> {
+        if (self.received as usize) < duet.stream.len() || !duet.solved_by(&self.dials, self.voice) {
+            return None;
+        }
+        let v = self.voice as usize - 1;
+        if std::mem::replace(&mut self.seen[v], true) {
+            return None;
+        }
+        self.read = self.seen == [true; 2];
+        Some(self.voice)
     }
 }
 
@@ -299,6 +467,10 @@ impl MessageState {
     /// Marks the open page as read if the dials are right. True only the first time.
     pub fn check(&mut self, pages: &[Page]) -> bool {
         let i = self.open_page;
+        // The SENT and REPLY tabs sit past the last page and have nothing to solve.
+        if i >= PAGE_COUNT {
+            return false;
+        }
         let solved = !self.read[i] && self.is_received(pages, i) && pages[i].solved_by(&self.dials[i]);
         self.read[i] |= solved;
         solved
@@ -357,5 +529,54 @@ mod tests {
         assert!(m.check(&pages));
         assert!(!m.check(&pages));
         assert!(m.read[0] && !m.all_read());
+    }
+
+    #[test]
+    fn the_second_letter_is_two_pictures_that_only_one_setting_separates() {
+        for seed in [0, 865, 1234, 2499] {
+            let d = duet(seed);
+            assert_eq!(d.stream.len(), 2 * d.width * d.height);
+            for n in [d.width, d.height] {
+                assert!((2..n).all(|k| n % k != 0), "{n} is not prime");
+            }
+            assert!(d.start < d.each());
+            let dials = Dials { width: d.width, start: d.start, invert: false };
+            assert!(!d.solved_by(&dials, 0));
+            for voice in [1, 2] {
+                let best = WIDTHS.max_by(|&a, &b| d.agreement(voice, a).total_cmp(&d.agreement(voice, b)));
+                assert_eq!(best, Some(d.width), "voice {voice}");
+                assert!(d.solved_by(&dials, voice));
+                assert!((0..d.width).all(|x| d.stream[d.cell(voice, d.start, x)]), "voice {voice} has no solid line");
+            }
+            // Heard together, it only half settles at twice the width.
+            assert!(d.agreement(0, d.width) < 0.6);
+
+            let mut s = SecondLetter { dials, voice: 1, ..Default::default() };
+            assert_eq!(s.check(&d), None, "read before it arrived");
+            let mut done = 0;
+            for _ in 0..(60 * 30) {
+                done += usize::from(s.receive(d.stream.len(), 1.0 / 30.0));
+            }
+            assert_eq!(done, 1);
+            assert_eq!(s.check(&d), Some(1));
+            assert_eq!(s.check(&d), None);
+            assert!(!s.read);
+            s.voice = 2;
+            assert_eq!(s.check(&d), Some(2));
+            assert!(s.read);
+        }
+        // The two pictures are different.
+        let d = duet(0);
+        assert!((0..d.each()).filter(|k| d.stream[2 * k] != d.stream[2 * k + 1]).count() > 100);
+    }
+
+    #[test]
+    fn the_sent_and_reply_tabs_have_nothing_to_check() {
+        let pages = pages(7);
+        let mut m = MessageState::default();
+        for open in [PAGE_COUNT, PAGE_COUNT + 1] {
+            m.open_page = open;
+            assert!(!m.check(&pages));
+        }
     }
 }

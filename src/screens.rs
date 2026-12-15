@@ -1,7 +1,11 @@
 //! The atlas, planet hunt, decoder and archive screens.
 
 use crate::app::LunarTerminalApp;
-use crate::message::{blank_reply, echo, Ending, PAGE_COUNT, REPLY_H, REPLY_W};
+use crate::message::{
+    blank_reply, echo, Ending, DUET_CLUE, DUET_MEANING, PAGE_COUNT, REPLY_H, REPLY_W, TAB_REPLY, TAB_SECOND, TAB_SENT,
+    TAB_TAPE, WIDTHS,
+};
+use crate::timing::{self, DWELL_SEC, POINTS};
 use crate::pulsars::ATLAS;
 use crate::story::{ENTRIES, MEDALS};
 use crate::theme::*;
@@ -24,6 +28,31 @@ fn big_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
         .fill(if enabled { AMBER } else { RAISED })
         .min_size(Vec2::new(ui.available_width().min(290.0), 28.0));
     ui.add_enabled(enabled, button).clicked()
+}
+
+/// Draws a string of bits folded into rows of `width`. `cell` gives each one, or None if it
+/// hasn't arrived yet.
+fn paint_fold(p: &egui::Painter, main: Rect, width: usize, shown: usize, lit: Color32, cell: impl Fn(usize) -> Option<bool>) {
+    let rows = shown.div_ceil(width);
+    let size = ((main.width() - 40.0) / width as f32).min((main.height() - 40.0) / rows as f32).min(22.0);
+    let origin = main.center() - Vec2::new(width as f32, rows as f32) * size / 2.0;
+    let gap = if size > 5.0 { 1.0 } else { 0.0 };
+    for i in 0..shown {
+        let at = origin + Vec2::new((i % width) as f32, (i / width) as f32) * size;
+        let color = match cell(i) {
+            None => Color32::from_rgb(12, 15, 21),
+            Some(true) => lit,
+            Some(false) => RAISED,
+        };
+        p.rect_filled(Rect::from_min_size(at, Vec2::splat(size - gap)), 0.0, color);
+    }
+}
+
+fn rows_agree(ui: &mut egui::Ui, fit: f32) {
+    ui.horizontal(|ui| {
+        ui.label(mono("ROWS AGREE", 10.5, DIM));
+        ui.add(egui::ProgressBar::new(fit).desired_width(130.0).desired_height(8.0).fill(if fit > 0.97 { GREEN } else { EDGE }));
+    });
 }
 
 impl LunarTerminalApp {
@@ -122,7 +151,7 @@ impl LunarTerminalApp {
         let star = &ATLAS[self.atlas_pick.min(ATLAS.len() - 1)];
         let found = self.progress.pulsars.iter().any(|n| n == star.name);
         let tuned = self.progress.survey.as_deref() == Some(star.name);
-        let ui = &mut side;
+        egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| {
         ui.label(mono(format!("PULSAR ATLAS  {}/{}", self.progress.pulsars.len(), ATLAS.len()), 11.0, AMBER));
         ui.label(prose(format!("PSR {}", star.name), 25.0, TEXT));
         ui.label(mono(format!("ABOUT {} LIGHT YEARS AWAY", star.light_years), 10.5, DIM));
@@ -160,16 +189,51 @@ impl LunarTerminalApp {
             format!("Stacking pulses: {:.0} s so far", self.fold.elapsed_sec)
         };
         ui.label(mono(status, 11.0, BLUE));
-        let curve: PlotPoints = self.fold.normalized_profile().into();
-        Plot::new("atlas_fold")
-            .height(110.0)
-            .show_axes(false)
-            .allow_drag(false)
-            .allow_zoom(false)
-            .allow_scroll(false)
-            .include_y(-0.05)
-            .include_y(1.1)
-            .show(ui, |pu| pu.line(Line::new(curve).color(AMBER).width(1.6)));
+        let late = self.progress.timing.points.get(star.name).cloned().unwrap_or_default();
+        if found {
+            let session = self.progress.timing.session.as_ref().filter(|s| s.name == star.name).map(|s| s.dwell);
+            let locked = aimed && self.fold.is_locked();
+            if late.len() >= POINTS {
+                if big_button(ui, "3. TIMED. READ IT AGAIN", true) {
+                    self.card = Some(timing::verdict_card(star.name));
+                }
+            } else if let Some(dwell) = session {
+                big_button(ui, &format!("TIMING: HOLD THE LOCK {:.0} s", (DWELL_SEC - dwell).max(0.0)), false);
+            } else if big_button(ui, &format!("3. TIME IT  {}/{POINTS}", late.len()), locked) {
+                self.execute_command("TIME");
+            }
+        }
+        if late.is_empty() {
+            let curve: PlotPoints = self.fold.normalized_profile().into();
+            Plot::new("atlas_fold")
+                .height(96.0)
+                .show_axes(false)
+                .allow_drag(false)
+                .allow_zoom(false)
+                .allow_scroll(false)
+                .include_y(-0.05)
+                .include_y(1.1)
+                .show(ui, |pu| pu.line(Line::new(curve).color(AMBER).width(1.6)));
+        } else {
+            ui.label(mono("HOW LATE EACH SESSION WAS, IN ms", 10.5, DIM));
+            let dots: Vec<[f64; 2]> = late.iter().enumerate().map(|(k, ms)| [k as f64 + 1.0, *ms as f64]).collect();
+            Plot::new("atlas_timing")
+                .height(96.0)
+                .show_axes([false, true])
+                .allow_drag(false)
+                .allow_zoom(false)
+                .allow_scroll(false)
+                .include_x(0.5)
+                .include_x(POINTS as f64 + 0.5)
+                .include_y(-1.0)
+                .include_y(3.0)
+                .show(ui, |pu| {
+                    pu.hline(HLine::new(0.0).color(EDGE));
+                    pu.line(Line::new(PlotPoints::from(dots.clone())).color(EDGE).width(1.0));
+                    pu.points(Points::new(PlotPoints::from(dots)).radius(3.2).color(AMBER));
+                });
+        }
+        });
     }
 
     // ---------------------------------------------------------------- planets
@@ -301,6 +365,10 @@ impl LunarTerminalApp {
         let p = ui.painter_at(main);
         p.rect_filled(main, 4.0, WELL);
         p.rect_stroke(main, 4.0, Stroke::new(1.0, EDGE));
+        let has_tape = self.progress.finds.iter().any(|f| f == "tape");
+        if self.campaign.chapter < 5 && has_tape {
+            return self.draw_tape(&p, main, &mut side, false);
+        }
         if self.campaign.chapter < 5 {
             p.text(main.center() - Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, "Nothing to decode yet", FontId::proportional(24.0), TEXT);
             p.text(main.center() + Vec2::new(0.0, 16.0), Align2::CENTER_CENTER, "This desk is for messages. It has never been used.", FontId::proportional(15.0), DIM);
@@ -309,6 +377,13 @@ impl LunarTerminalApp {
             return;
         }
 
+        if !self.progress.message.composing {
+            match self.progress.message.open_page {
+                TAB_TAPE if has_tape => return self.draw_tape(&p, main, &mut side, true),
+                TAB_SECOND if self.progress.message.second.announced => return self.draw_second_letter(&p, main, &mut side),
+                _ => {}
+            }
+        }
         if self.progress.message.composing || self.progress.message.open_page >= PAGE_COUNT {
             return self.draw_letter(ui, main, &mut side);
         }
@@ -360,21 +435,7 @@ impl LunarTerminalApp {
             let page = &self.message_pages[i];
             ui.label(mono(format!("{}  {received}/{total} BITS", page.title), 11.0, AMBER));
             if !whole {
-                ui.add(egui::ProgressBar::new(received as f32 / total as f32).desired_height(8.0).fill(AMBER));
-                ui.label(prose("Recording. Keep the array on the anomaly, locked to its beat. The picture can be folded once the whole page is in.", 15.0, TEXT));
-                let a = &self.truth.anomaly;
-                let off = self.inst.angular_separation(a.ra_deg, a.dec_deg);
-                let state = if off > 5.5 {
-                    format!("{off:.0}° off target")
-                } else if !self.fold.is_locked() {
-                    "On target, waiting for a fold lock".into()
-                } else {
-                    "Receiving".into()
-                };
-                ui.label(mono(state, 11.0, BLUE));
-                if big_button(ui, "AIM AND TUNE", off > 5.5 || !self.fold.is_locked()) {
-                    self.aim_at_anomaly();
-                }
+                self.draw_recording(ui, received, total);
                 return;
             }
             if read {
@@ -384,11 +445,7 @@ impl LunarTerminalApp {
                 ui.add_space(4.0);
                 ui.spacing_mut().slider_width = 180.0;
                 ui.add(egui::Slider::new(&mut dials.width, crate::message::WIDTHS).text("WIDTH"));
-                let fit = page.agreement(dials.width);
-                ui.horizontal(|ui| {
-                    ui.label(mono("ROWS AGREE", 10.5, DIM));
-                    ui.add(egui::ProgressBar::new(fit).desired_width(130.0).desired_height(8.0).fill(if fit > 0.97 { GREEN } else { EDGE }));
-                });
+                rows_agree(ui, page.agreement(dials.width));
                 if i > 0 {
                     dials.start %= total;
                     ui.add(egui::Slider::new(&mut dials.start, 0..=total - 1).text("START"));
@@ -417,6 +474,122 @@ impl LunarTerminalApp {
         }
     }
 
+    /// What to do while a page is still coming in.
+    fn draw_recording(&mut self, ui: &mut egui::Ui, received: usize, total: usize) {
+        ui.add(egui::ProgressBar::new(received as f32 / total as f32).desired_height(8.0).fill(AMBER));
+        ui.label(prose("Recording. Keep the array on the anomaly, locked to its beat. The picture can be folded once the whole page is in.", 15.0, TEXT));
+        let a = &self.truth.anomaly;
+        let off = self.inst.angular_separation(a.ra_deg, a.dec_deg);
+        let state = if off > 5.5 {
+            format!("{off:.0}° off target")
+        } else if !self.fold.is_locked() {
+            "On target, waiting for a fold lock".into()
+        } else {
+            "Receiving".into()
+        };
+        ui.label(mono(state, 11.0, BLUE));
+        if big_button(ui, "AIM AND TUNE", off > 5.5 || !self.fold.is_locked()) {
+            self.aim_at_anomaly();
+        }
+    }
+
+    /// Two pictures sent at once, a bit of each in turn.
+    fn draw_second_letter(&mut self, p: &egui::Painter, main: Rect, side: &mut egui::Ui) {
+        let total = self.duet.stream.len();
+        let each = self.duet.each();
+        let mut s = self.progress.message.second.clone();
+        let received = s.received as usize;
+        let whole = received >= total;
+        let voice = if whole { s.voice } else { 0 };
+        let start = if whole { s.dials.start } else { 0 };
+        paint_fold(p, main, s.dials.width, self.duet.shown(voice), if s.read { AMBER } else { GREEN }, |i| {
+            let bit = self.duet.cell(voice, start, i);
+            (bit < received).then(|| self.duet.stream[bit])
+        });
+
+        egui::ScrollArea::vertical().auto_shrink(false).show(side, |ui| {
+            self.draw_page_tabs(ui);
+            ui.add_space(4.0);
+            ui.label(mono(format!("SECOND LETTER  {received}/{total} BITS"), 11.0, AMBER));
+            if !whole {
+                self.draw_recording(ui, received, total);
+                return;
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label(mono("LISTEN TO", 10.5, DIM));
+                for (v, name) in [(0, "BOTH"), (1, "FIRST VOICE"), (2, "SECOND VOICE")] {
+                    ui.selectable_value(&mut s.voice, v, mono(name, 11.0, TEXT));
+                }
+            });
+            if s.read {
+                ui.label(prose(DUET_MEANING, 17.0, TEXT));
+                return;
+            }
+            ui.label(prose(DUET_CLUE, 14.5, TEXT));
+            if s.seen != [false; 2] {
+                ui.label(prose("One voice is read. The other has been talking all along.", 14.5, AMBER));
+            }
+            ui.add_space(4.0);
+            ui.spacing_mut().slider_width = 180.0;
+            ui.add(egui::Slider::new(&mut s.dials.width, WIDTHS).text("WIDTH"));
+            rows_agree(ui, self.duet.agreement(s.voice, s.dials.width));
+            if s.voice != 0 {
+                s.dials.start %= each;
+                ui.add(egui::Slider::new(&mut s.dials.start, 0..=each - 1).text("START"));
+                ui.horizontal(|ui| {
+                    if ui.button("◀").clicked() { s.dials.start += 1; }
+                    if ui.button("▶").clicked() { s.dials.start += each - 1; }
+                    if ui.button("▲").clicked() { s.dials.start += s.dials.width; }
+                    if ui.button("▼").clicked() { s.dials.start += each - s.dials.width; }
+                });
+            }
+        });
+        s.dials.start %= each;
+        let heard = s.check(&self.duet);
+        let read = s.read;
+        self.progress.message.second = s;
+        if let Some(v) = heard {
+            self.audio_bridge.trigger_cue(crate::audio::UiSoundCue::Discovery);
+            let which = if v == 1 { "first" } else { "second" };
+            self.notify("DECODER", &format!("The {which} voice makes a picture"), AMBER);
+            self.push_log(if read {
+                "DECODER: BOTH VOICES READ. THE SECOND LETTER IS TWO PICTURES"
+            } else {
+                "DECODER: ONE VOICE MAKES A PICTURE. NOW THE OTHER"
+            });
+        }
+    }
+
+    /// The first page, recorded by somebody else long ago and never folded right.
+    fn draw_tape(&mut self, p: &egui::Painter, main: Rect, side: &mut egui::Ui, tabs: bool) {
+        let mut width = self.progress.message.tape_width.clamp(*WIDTHS.start(), *WIDTHS.end());
+        let solved = self.progress.message.tape_solved;
+        let page = &self.message_pages[0];
+        let (total, right, fit) = (page.bits.len(), page.width, page.agreement(width));
+        paint_fold(p, main, width, total, if solved { AMBER } else { GREEN }, |i| Some(page.bits[i]));
+        if tabs {
+            self.draw_page_tabs(side);
+            side.add_space(4.0);
+        }
+        side.label(mono(format!("OLD TAPE  {total} BITS"), 11.0, AMBER));
+        if solved {
+            side.label(prose("Two, three, five, seven, eleven. It is the first page, recorded years before Marit heard a tick. Whoever made this tape stopped one short.", 17.0, TEXT));
+            return;
+        }
+        side.label(prose("Somebody recorded this long before you came, and tried to fold it. The widths from 12 to 22 are pencilled on the label, one at a time, each crossed out.", 15.0, TEXT));
+        side.add_space(4.0);
+        side.spacing_mut().slider_width = 180.0;
+        side.add(egui::Slider::new(&mut width, WIDTHS).text("WIDTH"));
+        rows_agree(side, fit);
+        self.progress.message.tape_width = width;
+        if width == right {
+            self.progress.message.tape_solved = true;
+            self.audio_bridge.trigger_cue(crate::audio::UiSoundCue::Discovery);
+            self.notify("DECODER", "The old tape makes a picture", AMBER);
+            self.push_log("DECODER: THE OLD TAPE FOLDS AT 23. SOMEBODY RECORDED THIS BEFORE THE STATION OPENED");
+        }
+    }
+
     fn draw_page_tabs(&mut self, ui: &mut egui::Ui) {
         let msg = &self.progress.message;
         let mut tabs: Vec<(usize, String, Color32)> = (0..PAGE_COUNT)
@@ -426,10 +599,17 @@ impl LunarTerminalApp {
             })
             .collect();
         if msg.sent_at.is_some() {
-            tabs.push((PAGE_COUNT, "SENT".into(), AMBER));
+            tabs.push((TAB_SENT, "SENT".into(), AMBER));
         }
         if msg.echo_heard {
-            tabs.push((PAGE_COUNT + 1, "REPLY".into(), BLUE));
+            tabs.push((TAB_REPLY, "REPLY".into(), BLUE));
+        }
+        if msg.second.announced {
+            let whole = msg.second.received as usize >= self.duet.stream.len();
+            tabs.push((TAB_SECOND, "SECOND LETTER".into(), if msg.second.read { GREEN } else if whole { TEXT } else { DIM }));
+        }
+        if self.progress.finds.iter().any(|f| f == "tape") {
+            tabs.push((TAB_TAPE, "OLD TAPE".into(), if msg.tape_solved { GREEN } else { TEXT }));
         }
         ui.horizontal_wrapped(|ui| {
             for (n, label, color) in tabs {
@@ -543,7 +723,7 @@ impl LunarTerminalApp {
     pub(crate) fn draw_archive(&mut self, ui: &mut egui::Ui) {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, egui::Sense::hover());
-        let medals_h = 148.0;
+        let medals_h = 189.0;
         let list = Rect::from_min_size(area.min, Vec2::new(290.0, area.height() - medals_h - 10.0));
         let reader = Rect::from_min_max(Pos2::new(list.right() + 14.0, area.top()), Pos2::new(area.right(), list.bottom()));
         let medals = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - medals_h), area.max);
@@ -582,11 +762,11 @@ impl LunarTerminalApp {
 
         let mut m = ui.new_child(egui::UiBuilder::new().max_rect(medals));
         m.label(mono(format!("COMMENDATIONS  {}/{}", self.progress.medals.len(), MEDALS.len()), 11.0, AMBER));
-        let w = medals.width() / 5.0;
+        let w = medals.width() / 6.0;
         let top = medals.top() + 22.0;
         for (i, medal) in MEDALS.iter().enumerate() {
             let have = self.progress.medals.iter().any(|id| id == medal.id);
-            let c = Pos2::new(medals.left() + (i % 5) as f32 * w, top + (i / 5) as f32 * 41.0);
+            let c = Pos2::new(medals.left() + (i % 6) as f32 * w, top + (i / 6) as f32 * 41.0);
             let p = ui.painter();
             let o = c + Vec2::new(13.0, 16.0);
             if have {
