@@ -156,7 +156,8 @@ fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
 impl LunarTerminalApp {
     const VAULT_COORDS_KM: [[f32; 2]; 3] = [[0.0, 32.0], [-30.0, -14.0], [28.0, -18.0]];
 
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::install_fonts(&cc.egui_ctx);
         let audio_bridge = AudioBridge::new();
         let audio_stream = spawn_audio_stream(audio_bridge.clone());
         let anomaly =
@@ -1947,20 +1948,8 @@ impl LunarTerminalApp {
     }
 
     fn apply_crt_overlay(&self, painter: &egui::Painter, rect: Rect) {
-        if !self.inst.crt_scanlines {
-            return;
-        }
-        let scan_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 52));
-        let mut y = rect.top() + 2.0;
-        while y < rect.bottom() {
-            painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], scan_stroke);
-            y += 3.0;
-        }
-        painter.rect_stroke(
-            rect.shrink(1.5),
-            4.0,
-            Stroke::new(3.0, Color32::from_rgba_unmultiplied(0, 20, 12, 95)),
-        );
+        // The scan lines are on the glass over the whole console. Here only the tube's own edge.
+        theme::corners(painter, rect.shrink(0.5), 9.0, Stroke::new(1.0, DIM));
     }
 
     pub(crate) fn draw_sky_map(&mut self, ui: &mut egui::Ui) {
@@ -2101,7 +2090,7 @@ impl LunarTerminalApp {
         let bfo_x = rect.left() + (self.inst.bfo_freq_mhz / BAND_MHZ) * rect.width();
         painter.line_segment(
             [egui::pos2(bfo_x, rect.top()), egui::pos2(bfo_x, rect.bottom())],
-            Stroke::new(1.2, Color32::from_rgba_unmultiplied(245, 95, 75, 210)),
+            Stroke::new(1.2, Color32::from_rgba_unmultiplied(120, 245, 160, 200)),
         );
 
         self.apply_crt_overlay(&painter, rect);
@@ -2643,7 +2632,7 @@ impl LunarTerminalApp {
         let response = ui.interact(rect, ui.id().with("rover_map"), egui::Sense::click());
         self.draw_ground_radar(&mut side);
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(20, 21, 25));
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(10, 27, 18));
 
         let center = rect.center();
         let scale = (rect.width().min(rect.height()) * 0.44) / 550.0;
@@ -2661,9 +2650,9 @@ impl LunarTerminalApp {
             let h = |k: u32| theme::scatter(n * 3 + k);
             let at = rect.min + Vec2::new(h(0) * rect.width(), h(1) * rect.height());
             let r = 3.0 + h(2).powi(6) * 42.0;
-            painter.circle_filled(at + Vec2::splat(r * 0.10), r, Color32::from_rgb(38, 39, 45));
-            painter.circle_filled(at, r, Color32::from_rgb(11, 11, 14));
-            painter.circle_filled(at + Vec2::splat(r * 0.16), r * 0.78, Color32::from_rgb(17, 18, 21));
+            painter.circle_filled(at + Vec2::splat(r * 0.10), r, Color32::from_rgb(26, 70, 44));
+            painter.circle_filled(at, r, Color32::from_rgb(4, 11, 7));
+            painter.circle_filled(at + Vec2::splat(r * 0.16), r * 0.78, Color32::from_rgb(8, 21, 14));
         }
         for n in 1..5 {
             let [x, y] = self.interferometer.node_xy_m[n];
@@ -2733,7 +2722,7 @@ impl LunarTerminalApp {
     fn draw_ground_radar(&mut self, ui: &mut egui::Ui) {
         ui.label(theme::mono("GROUND RADAR", 11.0, AMBER));
         let level = finds::radar(self.rover.pos_m, &self.progress.finds);
-        ui.add(egui::ProgressBar::new(level).desired_height(10.0).fill(if level > 0.75 { AMBER } else { BLUE }));
+        ui.add(egui::ProgressBar::new(level).desired_height(10.0).rounding(0.0).fill(if level > 0.75 { AMBER } else { BLUE }));
         let all = self.progress.finds.len() == finds::FINDS.len();
         let text = match level {
             _ if all => "Nothing left to find. Perdix keeps looking.",
@@ -3259,6 +3248,7 @@ impl LunarTerminalApp {
             AudioBridge::store_f32(&self.audio_bridge.volume, self.audio_volume);
             ctx.request_repaint();
             self.draw_title(ctx);
+            theme::glass(ctx, self.inst.crt_scanlines);
             return;
         }
         self.handle_hotkeys(ctx);
@@ -3314,7 +3304,10 @@ impl LunarTerminalApp {
         self.draw_console(ctx);
         self.draw_control_deck(ctx);
 
-        egui::CentralPanel::default().show(ctx, |ui| match self.inst.mode {
+        let screen = egui::Frame::none().fill(theme::CHASSIS).inner_margin(theme::TUBE_MARGIN);
+        egui::CentralPanel::default().frame(screen).show(ctx, |ui| {
+            let glass = theme::tube(ui.painter(), ui.max_rect().expand(theme::TUBE_MARGIN));
+            match self.inst.mode {
             InstrumentMode::VlfRadioArray => {
                 let total_w = ui.available_width();
                 let avail_h = ui.available_height();
@@ -3425,6 +3418,8 @@ impl LunarTerminalApp {
             InstrumentMode::PulsarAtlas => self.draw_atlas(ui),
             InstrumentMode::Decoder => self.draw_decoder(ui),
             InstrumentMode::Archive => self.draw_archive(ui),
+            }
+            theme::tube_front(ui.painter(), glass, self.inst.crt_scanlines);
         });
     }
 }
@@ -4045,7 +4040,7 @@ mod tests {
                 d.contacts = parse_contacts(DSN_SAMPLE).unwrap();
                 d.moon = Some(MoonNow::sample());
             }
-            let ctx = egui::Context::default();
+            let ctx = theme::context();
             for (n, (tab, name)) in SkyTab::ALL.into_iter().enumerate() {
                 app.live_view.tab = tab;
                 let input = egui::RawInput {
@@ -4070,7 +4065,7 @@ mod tests {
         app.card = None;
 
         // Draw with the mouse, through the real screen.
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         let frame = |app: &mut LunarTerminalApp, events: Vec<egui::Event>| {
             app.card = None;
             let input = egui::RawInput {
@@ -4183,7 +4178,7 @@ mod tests {
         let found = frame(vec![]);
         let pos = found
             .iter()
-            .find(|(t, _)| t == label)
+            .find(|(t, _)| t.split_whitespace().collect::<Vec<_>>().join(" ") == label)
             .unwrap_or_else(|| panic!("no '{label}' on screen"))
             .1;
         let press = |pressed| egui::Event::PointerButton {
@@ -4201,10 +4196,10 @@ mod tests {
     #[test]
     fn test_a_player_can_click_through_the_start_and_the_ending() {
         let mut app = offline_app();
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         app.on_title = true;
         app.game_started = false;
-        click_on(&mut app, &ctx, "New game");
+        click_on(&mut app, &ctx, "NEW GAME");
         assert!(app.game_started && !app.on_title);
         app.use_live_data = false;
         app.debrief_path = temp_file("click-debrief.txt");
@@ -4214,9 +4209,9 @@ mod tests {
         assert!(app.inst.mode == InstrumentMode::RoverTelemetry);
         click_on(&mut app, &ctx, "MENU");
         assert!(app.on_title);
-        click_on(&mut app, &ctx, "New game");
+        click_on(&mut app, &ctx, "NEW GAME");
         assert!(app.on_title, "a running game was dropped without asking");
-        click_on(&mut app, &ctx, "Resume");
+        click_on(&mut app, &ctx, "RESUME");
         assert!(!app.on_title);
 
         app.campaign.chapter = 5;
@@ -4271,7 +4266,7 @@ mod tests {
         app.execute_command("SURVEY B0525+21");
         app.inst.dedispersion_dm = 50.934;
         app.fold.fold_period_sec = 3.74552;
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         for n in 0..40 {
             app.card = None;
             let input = egui::RawInput {
@@ -4359,7 +4354,7 @@ mod tests {
         app.execute_command("CAPTURE");
         assert!(app.inst.mode == InstrumentMode::VlfRadioArray);
         let index = app.progress.bursts.held.as_ref().expect("nothing was frozen").index;
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         draw_frames(&mut app, &ctx, 3);
         let guess = |a: &mut LunarTerminalApp, dm: f32| {
             a.progress.bursts.held.as_mut().unwrap().guess_dm = dm;
@@ -4414,7 +4409,7 @@ mod tests {
         assert!(app.progress.timing.session.is_none(), "timed against a clock that had drifted");
         app.execute_command("CALIBRATE CLOCK");
 
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         for k in 1..=POINTS {
             run_until(&mut app, "lock", 90.0, locked);
             app.execute_command("TIME");
@@ -4472,7 +4467,7 @@ mod tests {
         app.inst.high_voltage_enabled = true;
         wait(&mut app, 1.0);
         assert!(!app.inst.high_voltage_enabled, "listened through stowed masts");
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         draw_frames(&mut app, &ctx, 2);
         wait(&mut app, RAGE_SEC);
         assert_eq!(app.inst.array_node_health, before);
@@ -4512,7 +4507,7 @@ mod tests {
         assert!(app.progress.rim_seen && app.earth_leak() > 0.9);
         assert!(station_db(&app) > quiet + 8.0, "no broadcast lines: {quiet} then {}", station_db(&app));
         assert!(has_entry(&app, "rim"));
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         draw_frames(&mut app, &ctx, 2);
         wait(&mut app, 40.0);
         assert!(app.logs.iter().any(|l| l.contains("BELOW THE RIM")));
@@ -4538,7 +4533,7 @@ mod tests {
         assert_eq!(app.progress.message.open_page, message::TAB_SECOND);
         assert!(app.hint().contains("SECOND LETTER"));
 
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         draw_frames(&mut app, &ctx, 2);
         let total = app.duet.stream.len();
         app.aim_at_anomaly();
@@ -4567,7 +4562,7 @@ mod tests {
     #[test]
     fn test_the_old_tape_can_be_folded_before_the_message_arrives() {
         let mut app = night_app(2);
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         app.switch_mode(InstrumentMode::Decoder);
         draw_frames(&mut app, &ctx, 2);
         app.execute_command("ROVER GOTO 330 430");
@@ -4620,7 +4615,7 @@ mod tests {
         wait(&mut app, 0.1);
         assert!(has_medal(&app, "list") && !has_medal(&app, "run"));
         app.execute_command("TONIGHT");
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         draw_frames(&mut app, &ctx, 2);
 
         // The next day there is a new list, and this one asks for a quasar.
@@ -4636,10 +4631,82 @@ mod tests {
         assert!(app.objectives().iter().any(|(text, done)| text.contains("1 night running") && *done));
     }
 
+    /// Writes pictures of the main screens to the folder named by SHOTS_DIR.
+    /// `SHOTS_DIR=/some/folder cargo test screens_to_pictures -- --ignored`
+    #[test]
+    #[ignore]
+    fn screens_to_pictures() {
+        let dir = PathBuf::from(std::env::var("SHOTS_DIR").expect("set SHOTS_DIR to a folder"));
+        fs::create_dir_all(&dir).unwrap();
+        let only = std::env::var("SHOTS_ONLY").unwrap_or_default();
+        let scale: f32 = std::env::var("SHOTS_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let size = Vec2::new(1680.0, 960.0);
+        let shoot = |name: &str, app: &mut LunarTerminalApp| {
+            if !only.is_empty() && !only.split(',').any(|n| n == name) {
+                return;
+            }
+            let ctx = theme::context();
+            let mut renderer = crate::shots::Renderer::default();
+            let mut picture = None;
+            for n in 0..4 {
+                let card = app.card.take();
+                app.card = card;
+                picture = Some(renderer.frame(&ctx, size, scale, 10.0 + n as f64 / 30.0, |ctx| app.draw_frame(ctx)));
+            }
+            picture.unwrap().save(dir.join(format!("{name}.jpg"))).unwrap();
+        };
+
+        let mut app = offline_app();
+        app.on_title = true;
+        app.game_started = false;
+        shoot("title", &mut app);
+
+        let mut app = offline_app();
+        app.tutorial.active = false;
+        app.execute_command("LIBCOMP ON");
+        wait(&mut app, 25.0);
+        shoot("card", &mut app);
+        app.card = None;
+        shoot("radio", &mut app);
+        for (name, mode) in [
+            ("seismic", InstrumentMode::Seismometer),
+            ("planets", InstrumentMode::TransitPhotometer),
+            ("search", InstrumentMode::BlindSearchMatrix),
+            ("image", InstrumentMode::InterferometerUv),
+            ("cosmo", InstrumentMode::Cosmology21Cm),
+            ("rover", InstrumentMode::RoverTelemetry),
+            ("frames", InstrumentMode::FrameInspector),
+            ("clock", InstrumentMode::AstrometryClock),
+            ("comms", InstrumentMode::CommsUplink),
+            ("live", InstrumentMode::LiveSky),
+            ("polar", InstrumentMode::PolarizationScope),
+            ("atlas", InstrumentMode::PulsarAtlas),
+            ("archive", InstrumentMode::Archive),
+        ] {
+            app.switch_mode(mode);
+            app.card = None;
+            if name == "archive" {
+                app.archive_open = "handover";
+            }
+            shoot(name, &mut app);
+        }
+
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.progress.message.received = [9999.0; message::PAGE_COUNT];
+        app.progress.message.read[0] = true;
+        app.progress.message.open_page = 1;
+        app.progress.message.dials[1].width = app.message_pages[1].width;
+        app.switch_mode(InstrumentMode::Decoder);
+        wait(&mut app, 2.0);
+        app.card = None;
+        shoot("decoder", &mut app);
+    }
+
     #[test]
     fn test_every_screen_draws() {
         let mut app = offline_app();
-        let ctx = egui::Context::default();
+        let ctx = theme::context();
         for idx in 0..15 {
             app.switch_mode(InstrumentMode::from_hotkey_index(idx).unwrap());
             for n in 0..3 {

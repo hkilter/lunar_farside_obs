@@ -1,19 +1,81 @@
-//! Colours and small widgets shared by every screen.
+//! The look of the station: a painted metal instrument with real keys, switches and faders,
+//! and a green picture tube set into it. Colours and widgets shared by every screen.
 
-use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Rounding, Stroke, TextStyle, Vec2};
+use eframe::egui::{
+    self, style::HandleShape, Color32, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect, RichText, Rounding,
+    Stroke, TextStyle, Vec2,
+};
 
-pub const INK: Color32 = Color32::from_rgb(9, 11, 16);
-pub const PANEL: Color32 = Color32::from_rgb(15, 19, 26);
-pub const WELL: Color32 = Color32::from_rgb(5, 7, 11);
-pub const RAISED: Color32 = Color32::from_rgb(25, 32, 42);
-pub const GRID: Color32 = Color32::from_rgb(27, 35, 46);
-pub const EDGE: Color32 = Color32::from_rgb(50, 62, 78);
-pub const TEXT: Color32 = Color32::from_rgb(214, 220, 222);
-pub const DIM: Color32 = Color32::from_rgb(131, 145, 158);
-pub const AMBER: Color32 = Color32::from_rgb(255, 188, 92);
-pub const GREEN: Color32 = Color32::from_rgb(98, 226, 166);
-pub const BLUE: Color32 = Color32::from_rgb(116, 198, 255);
-pub const RED: Color32 = Color32::from_rgb(255, 116, 92);
+// ---- On the glass: phosphor colours -------------------------------------------------
+
+/// Unlit glass, for letters on a lit strip.
+pub const INK: Color32 = Color32::from_rgb(4, 12, 7);
+pub const PANEL: Color32 = Color32::from_rgb(9, 22, 15);
+/// The tube's face with nothing on it.
+pub const WELL: Color32 = Color32::from_rgb(7, 18, 12);
+pub const RAISED: Color32 = Color32::from_rgb(18, 44, 29);
+pub const GRID: Color32 = Color32::from_rgb(22, 56, 35);
+pub const EDGE: Color32 = Color32::from_rgb(48, 118, 72);
+/// The phosphor at full drive, for anything that has to be read.
+pub const TEXT: Color32 = Color32::from_rgb(176, 255, 196);
+pub const DIM: Color32 = Color32::from_rgb(86, 168, 110);
+pub const AMBER: Color32 = Color32::from_rgb(255, 196, 64);
+pub const GREEN: Color32 = Color32::from_rgb(84, 255, 136);
+pub const BLUE: Color32 = Color32::from_rgb(120, 232, 236);
+pub const RED: Color32 = Color32::from_rgb(255, 98, 70);
+
+// ---- Off the glass: the instrument's body -------------------------------------------
+
+/// Painted metal.
+pub const CHASSIS: Color32 = Color32::from_rgb(186, 181, 170);
+pub const CHASSIS_HI: Color32 = Color32::from_rgb(218, 214, 204);
+pub const CHASSIS_LO: Color32 = Color32::from_rgb(126, 122, 113);
+/// Lettering printed on the metal.
+pub const ENGRAVE: Color32 = Color32::from_rgb(42, 40, 36);
+pub const ENGRAVE_DIM: Color32 = Color32::from_rgb(92, 88, 80);
+/// The one loud colour on the body.
+pub const ORANGE: Color32 = Color32::from_rgb(238, 86, 30);
+/// A sheet of paper.
+pub const PAPER: Color32 = Color32::from_rgb(238, 233, 223);
+pub const PAPER_INK: Color32 = Color32::from_rgb(27, 38, 50);
+/// The hole a display or a key sits in.
+const RECESS: Color32 = Color32::from_rgb(24, 24, 22);
+
+fn display_family() -> FontFamily {
+    FontFamily::Name("display".into())
+}
+
+/// The wide lettering used for titles and key caps.
+pub fn display_font(size: f32) -> FontId {
+    FontId::new(size, display_family())
+}
+
+/// Must be called before the first frame is drawn.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    for (name, bytes) in [
+        ("plex_mono", &include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf")[..]),
+        ("plex_sans", &include_bytes!("../assets/fonts/IBMPlexSans.ttf")[..]),
+        ("michroma", &include_bytes!("../assets/fonts/Michroma-Regular.ttf")[..]),
+    ] {
+        fonts.font_data.insert(name.into(), FontData::from_static(bytes));
+    }
+    // The built-in faces stay at the back of each list, for arrows, ticks and the like.
+    let rest = fonts.families[&FontFamily::Monospace].clone();
+    let with = |first: &[&str]| first.iter().map(|s| s.to_string()).chain(rest.iter().cloned()).collect::<Vec<_>>();
+    fonts.families.insert(FontFamily::Monospace, with(&["plex_mono"]));
+    fonts.families.insert(FontFamily::Proportional, with(&["plex_sans"]));
+    fonts.families.insert(display_family(), with(&["michroma", "plex_sans"]));
+    ctx.set_fonts(fonts);
+}
+
+/// A context with the station's fonts, for drawing without a window.
+#[cfg(test)]
+pub fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    install_fonts(&ctx);
+    ctx
+}
 
 pub fn apply(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
@@ -23,38 +85,50 @@ pub fn apply(ctx: &egui::Context) {
         (TextStyle::Body, mono(11.5)),
         (TextStyle::Monospace, mono(11.5)),
         (TextStyle::Button, mono(11.5)),
-        (TextStyle::Heading, FontId::new(22.0, FontFamily::Proportional)),
+        (TextStyle::Heading, display_font(17.0)),
     ]
     .into();
     style.spacing.item_spacing = Vec2::new(7.0, 5.0);
-    style.spacing.button_padding = Vec2::new(7.0, 3.0);
+    style.spacing.button_padding = Vec2::new(8.0, 3.0);
     style.spacing.slider_width = 112.0;
+    style.spacing.slider_rail_height = 4.0;
+    style.spacing.icon_width = 13.0;
+    style.spacing.icon_width_inner = 7.0;
     let v = &mut style.visuals;
     *v = egui::Visuals::dark();
-    v.override_text_color = Some(TEXT);
+    v.override_text_color = None;
     v.panel_fill = PANEL;
     v.window_fill = PANEL;
     v.window_stroke = Stroke::new(1.0, EDGE);
-    v.window_rounding = Rounding::same(6.0);
+    v.window_rounding = Rounding::ZERO;
+    v.menu_rounding = Rounding::ZERO;
+    v.window_shadow = egui::Shadow::NONE;
+    v.popup_shadow = egui::Shadow::NONE;
     v.extreme_bg_color = WELL;
     v.faint_bg_color = RAISED;
-    v.selection.bg_fill = Color32::from_rgb(92, 66, 26);
-    v.selection.stroke = Stroke::new(1.0, AMBER);
+    v.selection.bg_fill = Color32::from_rgb(30, 104, 58);
+    v.selection.stroke = Stroke::new(1.0, TEXT);
     v.slider_trailing_fill = true;
+    v.handle_shape = HandleShape::Rect { aspect_ratio: 0.55 };
+    v.hyperlink_color = BLUE;
+    v.text_cursor.stroke = Stroke::new(2.0, GREEN);
     let w = &mut v.widgets;
     w.noninteractive.bg_stroke = Stroke::new(1.0, GRID);
-    w.noninteractive.fg_stroke = Stroke::new(1.0, DIM);
-    for (state, fill, edge) in [
-        (&mut w.inactive, RAISED, EDGE),
-        (&mut w.hovered, Color32::from_rgb(36, 46, 60), DIM),
-        (&mut w.active, Color32::from_rgb(64, 52, 30), AMBER),
-        (&mut w.open, RAISED, EDGE),
+    w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+    w.noninteractive.rounding = Rounding::ZERO;
+    // Soft keys drawn on the tube: outlined when idle, brighter when touched.
+    for (state, fill, edge, ink) in [
+        (&mut w.inactive, Color32::from_rgb(12, 32, 21), EDGE, TEXT),
+        (&mut w.hovered, Color32::from_rgb(22, 60, 38), GREEN, GREEN),
+        (&mut w.active, Color32::from_rgb(30, 104, 58), GREEN, TEXT),
+        (&mut w.open, RAISED, AMBER, TEXT),
     ] {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::new(1.0, edge);
-        state.rounding = Rounding::same(3.0);
-        state.fg_stroke = Stroke::new(1.2, TEXT);
+        state.rounding = Rounding::ZERO;
+        state.fg_stroke = Stroke::new(1.3, ink);
+        state.expansion = 0.0;
     }
     ctx.set_style(style);
 }
@@ -63,17 +137,55 @@ pub fn mono(text: impl Into<String>, size: f32, color: Color32) -> RichText {
     RichText::new(text).font(FontId::monospace(size)).color(color)
 }
 
-pub fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(5.0);
-    ui.label(mono(text, 11.5, AMBER).strong());
+/// The display face sets its words too close together. This opens them up.
+pub fn wide(text: impl Into<String>) -> String {
+    text.into().replace(' ', "  ")
 }
 
-/// Running prose, in the proportional face.
+/// Wide capitals, for names and titles.
+pub fn display(text: impl Into<String>, size: f32, color: Color32) -> RichText {
+    RichText::new(wide(text)).font(display_font(size)).color(color)
+}
+
+/// A section label on the glass: dark letters on a lit strip, with a rule running off it.
+pub fn heading(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(6.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 15.0), egui::Sense::hover());
+    let p = ui.painter();
+    let galley = p.layout_no_wrap(wide(text), display_font(8.5), INK);
+    let tag = Rect::from_min_size(rect.min, Vec2::new(galley.size().x + 14.0, rect.height()));
+    p.rect_filled(tag, 1.0, DIM);
+    p.galley(tag.left_center() + Vec2::new(7.0, -galley.size().y / 2.0), galley, INK);
+    p.hline(tag.right()..=rect.right(), rect.bottom() - 0.5, Stroke::new(1.0, EDGE));
+    ui.add_space(1.0);
+}
+
+/// A section label printed on the metal, with a hairline running off it.
+pub fn engraved(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(9.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 13.0), egui::Sense::hover());
+    let p = ui.painter();
+    let label = p.text(rect.left_center(), egui::Align2::LEFT_CENTER, wide(text), display_font(8.5), ENGRAVE);
+    let y = rect.center().y.round() + 0.5;
+    p.hline(label.right() + 8.0..=rect.right(), y, Stroke::new(1.0, ENGRAVE_DIM));
+    p.vline(rect.right() - 0.5, y..=y + 5.0, Stroke::new(1.0, ENGRAVE_DIM));
+    ui.add_space(3.0);
+}
+
+/// Small lettering printed on the metal.
+pub fn printed(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text).font(FontId::monospace(size)).color(ENGRAVE)
+}
+
+/// Running prose. Anything large is a title, and titles are set in the display face.
 pub fn prose(text: impl Into<String>, size: f32, color: Color32) -> RichText {
+    if size >= 20.0 {
+        return display(text, (size * 0.7).round(), color);
+    }
     RichText::new(text).font(FontId::proportional(size)).color(color)
 }
 
-/// A labelled reading with a level bar under it.
+/// A reading in its own little window in the metal, with a meter made of segments.
 pub fn gauge(
     ui: &mut egui::Ui,
     label: &str,
@@ -82,36 +194,396 @@ pub fn gauge(
     color: Color32,
     width: f32,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 34.0), egui::Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 42.0), egui::Sense::hover());
     let p = ui.painter();
-    p.text(rect.left_top(), egui::Align2::LEFT_TOP, label, FontId::monospace(9.5), DIM);
-    p.text(
-        rect.left_top() + Vec2::new(0.0, 12.0),
-        egui::Align2::LEFT_TOP,
-        value,
-        FontId::monospace(12.0),
-        color,
-    );
-    let bar = egui::Rect::from_min_size(
-        rect.left_bottom() - Vec2::new(0.0, 4.0),
-        Vec2::new(width - 8.0, 3.0),
-    );
-    p.rect_filled(bar, 1.5, RAISED);
-    let mut fill = bar;
-    fill.set_width(bar.width() * level.clamp(0.0, 1.0));
-    p.rect_filled(fill, 1.5, color);
+    p.text(rect.left_top() + Vec2::new(1.0, 0.0), egui::Align2::LEFT_TOP, wide(label), display_font(7.0), ENGRAVE_DIM);
+    let window = Rect::from_min_max(rect.left_top() + Vec2::new(0.0, 11.0), rect.right_bottom());
+    inset(p, window, 3.0, Color32::from_rgb(8, 16, 11));
+    p.text(window.left_top() + Vec2::new(6.0, 3.0), egui::Align2::LEFT_TOP, value, FontId::monospace(12.0), color);
+    let segments = ((width - 12.0) / 5.0).floor().max(4.0) as usize;
+    let lit = (level.clamp(0.0, 1.0) * segments as f32).round() as usize;
+    for k in 0..segments {
+        let at = window.left_bottom() + Vec2::new(6.0 + k as f32 * 5.0, -7.0);
+        let fill = if k < lit { color } else { Color32::from_rgb(22, 40, 29) };
+        p.rect_filled(Rect::from_min_size(at, Vec2::new(3.0, 3.0)), 0.0, fill);
+    }
     resp
 }
 
-/// Dark violet through orange to white, for maps of brightness.
+// ---- Hardware -----------------------------------------------------------------------
+
+/// A rectangle shaded from one colour at the top to another at the bottom.
+pub fn shade(p: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    p.add(mesh);
+}
+
+fn soft_shadow(p: &egui::Painter, rect: Rect, rounding: f32, drop: f32, blur: f32, alpha: u8) {
+    let shadow = egui::Shadow { offset: Vec2::new(0.0, drop), blur, spread: 0.0, color: Color32::from_black_alpha(alpha) };
+    p.add(shadow.as_shape(rect, Rounding::same(rounding)));
+}
+
+/// The frame for a panel of the body.
+pub fn body(left: f32, right: f32, top: f32, bottom: f32) -> egui::Frame {
+    egui::Frame::none().fill(CHASSIS).inner_margin(egui::Margin { left, right, top, bottom })
+}
+
+/// A cross-head screw.
+pub fn screw(p: &egui::Painter, at: Pos2) {
+    p.circle_filled(at + Vec2::new(0.0, 1.0), 5.0, Color32::from_black_alpha(70));
+    p.circle_filled(at, 4.5, Color32::from_rgb(148, 144, 136));
+    p.circle_stroke(at, 4.5, Stroke::new(1.0, CHASSIS_LO));
+    p.circle_filled(at - Vec2::new(0.8, 0.8), 2.6, Color32::from_rgb(168, 164, 156));
+    let slot = Stroke::new(1.2, Color32::from_rgb(70, 67, 62));
+    p.line_segment([at - Vec2::new(2.4, 1.6), at + Vec2::new(2.4, 1.6)], slot);
+    p.line_segment([at - Vec2::new(-1.6, 2.4), at + Vec2::new(-1.6, 2.4)], slot);
+}
+
+/// A window sunk into the metal: dark inside, shadowed under its top lip, lit along the bottom one.
+pub fn inset(p: &egui::Painter, rect: Rect, rounding: f32, fill: Color32) {
+    p.rect_filled(rect.expand(1.0).translate(Vec2::new(0.0, 1.0)), rounding + 1.0, CHASSIS_HI);
+    p.rect_filled(rect.expand(1.0), rounding + 1.0, RECESS);
+    p.rect_filled(rect, rounding, fill);
+    let lip = Rect::from_min_size(rect.min + Vec2::new(rounding, 0.0), Vec2::new(rect.width() - 2.0 * rounding, 4.0));
+    shade(p, lip, Color32::from_black_alpha(110), Color32::TRANSPARENT);
+}
+
+/// The lip around something already drawn that should look sunk into the metal.
+pub fn rim(p: &egui::Painter, rect: Rect) {
+    p.hline(rect.x_range(), rect.bottom() + 2.0, Stroke::new(1.0, CHASSIS_HI));
+    p.rect_stroke(rect.expand(1.0), 2.0, Stroke::new(2.0, RECESS));
+    shade(p, Rect::from_min_size(rect.min, Vec2::new(rect.width(), 6.0)), Color32::from_black_alpha(120), Color32::TRANSPARENT);
+}
+
+/// The joins between panels of the body, drawn over a panel once it has been laid out.
+pub fn seams(ctx: &egui::Context, rect: Rect, screws: bool) {
+    let p = ctx.layer_painter(egui::LayerId::background());
+    p.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, CHASSIS_HI));
+    p.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, CHASSIS_LO));
+    if screws {
+        for at in [rect.left_bottom() + Vec2::new(9.0, -9.0), rect.right_bottom() + Vec2::new(-9.0, -9.0)] {
+            screw(&p, at);
+        }
+    }
+}
+
+/// A small lamp.
+pub fn led(p: &egui::Painter, at: Pos2, color: Color32, on: bool) {
+    p.circle_filled(at, 4.0, RECESS);
+    if on {
+        p.circle_filled(at, 7.5, color.gamma_multiply(0.16));
+        p.circle_filled(at, 5.5, color.gamma_multiply(0.22));
+        p.circle_filled(at, 3.0, color);
+        p.circle_filled(at - Vec2::new(0.8, 0.8), 1.0, Color32::from_white_alpha(200));
+    } else {
+        p.circle_filled(at, 3.0, Color32::from_rgb(86, 76, 70));
+        p.circle_filled(at - Vec2::new(0.8, 0.8), 0.9, Color32::from_white_alpha(60));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cap {
+    Dark,
+    Light,
+    Orange,
+}
+
+/// Paints a key and returns the rectangle of its top face and the colour of its lettering.
+pub fn keycap(p: &egui::Painter, rect: Rect, cap: Cap, hovered: bool, down: bool, enabled: bool) -> (Rect, Color32) {
+    let rgb = Color32::from_rgb;
+    let (face, lit, skirt, ink) = match cap {
+        Cap::Dark => (rgb(50, 49, 48), rgb(68, 67, 65), rgb(22, 22, 22), rgb(236, 232, 222)),
+        Cap::Light => (rgb(226, 222, 212), rgb(240, 237, 229), rgb(150, 146, 137), ENGRAVE),
+        Cap::Orange => (ORANGE, rgb(250, 112, 56), rgb(156, 50, 14), Color32::WHITE),
+    };
+    let ink = if enabled { ink } else { ink.gamma_multiply(0.45) };
+    // The hole it sits in, then its shadow, its skirt and its face
+    p.rect_filled(rect.expand(1.5), 4.5, RECESS);
+    if !down {
+        soft_shadow(p, rect, 4.0, 3.0, 7.0, 90);
+    }
+    p.rect_filled(rect, 3.5, skirt);
+    let travel = if down { 2.0 } else { 0.0 };
+    let top = Rect::from_min_max(rect.min + Vec2::new(0.0, travel), rect.max - Vec2::new(0.0, 3.0 - travel));
+    let colour = if hovered && enabled && !down { lit } else { face };
+    p.rect_filled(top, 3.5, colour);
+    let sheen = Rect::from_min_max(top.min + Vec2::new(3.0, 1.0), Pos2::new(top.right() - 3.0, top.top() + top.height() * 0.5));
+    shade(p, sheen, Color32::from_white_alpha(if cap == Cap::Dark { 16 } else { 34 }), Color32::TRANSPARENT);
+    (top, ink)
+}
+
+/// A key with a word on it.
+pub fn key(ui: &mut egui::Ui, label: &str, cap: Cap) -> egui::Response {
+    let font = FontId::monospace(10.5);
+    let width = ui.painter().layout_no_wrap(label.to_string(), font.clone(), ENGRAVE).size().x + 20.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 27.0), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    let (top, ink) = keycap(ui.painter(), rect, cap, resp.hovered(), resp.is_pointer_button_down_on(), enabled);
+    ui.painter().text(top.center(), egui::Align2::CENTER_CENTER, label, font, ink);
+    resp
+}
+
+/// A small square key with a lamp over it, which stays lit while the thing is on.
+pub fn lamp_key(ui: &mut egui::Ui, on: &mut bool, label: &str, lamp: Color32) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(27.0, 38.0), egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let p = ui.painter();
+    led(p, Pos2::new(rect.center().x, rect.top() + 5.0), lamp, *on);
+    let cap = Rect::from_min_max(rect.min + Vec2::new(1.0, 13.0), rect.max - Vec2::new(1.0, 0.0));
+    let (top, ink) = keycap(p, cap, Cap::Dark, resp.hovered(), resp.is_pointer_button_down_on(), true);
+    p.text(top.center(), egui::Align2::CENTER_CENTER, label, FontId::monospace(11.0), ink);
+    resp
+}
+
+/// A slide switch, orange when on, with its name printed beside it.
+pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
+    let font = FontId::monospace(10.5);
+    let text = ui.painter().layout_no_wrap(label.to_string(), font, ENGRAVE);
+    let gap = if label.is_empty() { 0.0 } else { 7.0 };
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(32.0 + gap + text.size().x, 20.0), egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let p = ui.painter();
+    let slot = Rect::from_min_size(Pos2::new(rect.left(), rect.center().y - 8.0), Vec2::new(32.0, 16.0));
+    inset(p, slot, 8.0, if *on { ORANGE } else { Color32::from_rgb(64, 62, 59) });
+    let knob = Pos2::new(if *on { slot.right() - 8.0 } else { slot.left() + 8.0 }, slot.center().y);
+    p.circle_filled(knob + Vec2::new(0.0, 1.5), 6.5, Color32::from_black_alpha(90));
+    p.circle_filled(knob, 6.0, if resp.hovered() { Color32::WHITE } else { Color32::from_rgb(232, 228, 219) });
+    p.circle_filled(knob, 2.2, Color32::from_rgb(196, 192, 183));
+    p.galley(Pos2::new(slot.right() + gap, rect.center().y - text.size().y / 2.0), text, ENGRAVE);
+    resp
+}
+
+/// Draws the slot and the cap of a fader set at `t` (0..1) and returns where it was dragged to, if it was.
+fn fader_track(ui: &mut egui::Ui, t: f32, width: f32) -> (egui::Response, Option<f32>) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 22.0), egui::Sense::click_and_drag());
+    let travel = rect.shrink2(Vec2::new(9.0, 0.0));
+    let moved = resp
+        .interact_pointer_pos()
+        .filter(|_| resp.dragged() || resp.clicked())
+        .map(|at| ((at.x - travel.left()) / travel.width()).clamp(0.0, 1.0));
+    let t = moved.unwrap_or(t).clamp(0.0, 1.0);
+    let p = ui.painter();
+    for k in 0..=10 {
+        let x = (travel.left() + travel.width() * k as f32 / 10.0).round() + 0.5;
+        let long = k % 5 == 0;
+        p.vline(x, rect.top() + if long { 0.0 } else { 2.0 }..=rect.top() + 4.0, Stroke::new(1.0, ENGRAVE_DIM));
+    }
+    let slot = Rect::from_min_max(Pos2::new(rect.left() + 2.0, rect.center().y), Pos2::new(rect.right() - 2.0, rect.center().y + 5.0));
+    inset(p, slot, 2.5, Color32::from_rgb(20, 20, 19));
+    let x = travel.left() + travel.width() * t;
+    let cap = Rect::from_center_size(Pos2::new(x, slot.center().y), Vec2::new(14.0, 17.0));
+    soft_shadow(p, cap, 2.5, 2.0, 5.0, 100);
+    p.rect_filled(cap, 2.5, Color32::from_rgb(120, 117, 110));
+    let face = Rect::from_min_max(cap.min, cap.max - Vec2::new(0.0, 2.0));
+    p.rect_filled(face, 2.5, if resp.hovered() || resp.dragged() { Color32::from_rgb(246, 243, 236) } else { Color32::from_rgb(228, 224, 215) });
+    p.vline(x.round() + 0.5, face.top() + 3.0..=face.bottom() - 3.0, Stroke::new(1.5, ORANGE));
+    (resp, moved)
+}
+
+/// The look of a number shown in a little lit window, for stock widgets placed on the metal.
+pub fn readout_style(ui: &mut egui::Ui) {
+    let v = ui.visuals_mut();
+    v.extreme_bg_color = Color32::from_rgb(8, 16, 11);
+    v.override_text_color = Some(GREEN);
+    for state in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        state.bg_fill = Color32::from_rgb(8, 16, 11);
+        state.weak_bg_fill = Color32::from_rgb(8, 16, 11);
+        state.bg_stroke = Stroke::new(1.0, RECESS);
+        state.fg_stroke = Stroke::new(1.0, GREEN);
+        state.rounding = Rounding::same(3.0);
+    }
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, ORANGE);
+}
+
+/// A fader with a lit readout beside it and its name printed after that.
+/// The readout can be dragged, or clicked and typed into.
+pub fn fader<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<f64>,
+    label: &str,
+    decimals: usize,
+) -> egui::Response {
+    let (lo, hi) = (*range.start(), *range.end());
+    let mut v = value.to_f64();
+    let resp = ui
+        .horizontal(|ui| {
+            let (mut resp, moved) = fader_track(ui, ((v - lo) / (hi - lo)) as f32, 122.0);
+            if let Some(t) = moved {
+                v = lo + (hi - lo) * t as f64;
+                resp.mark_changed();
+            }
+            let typed = ui
+                .scope(|ui| {
+                    readout_style(ui);
+                    let number = egui::DragValue::new(&mut v)
+                        .range(range.clone())
+                        .speed((hi - lo) / 600.0)
+                        .custom_formatter(move |n, _| format!("{n:.decimals$}"));
+                    ui.add_sized([60.0, 20.0], number)
+                })
+                .inner;
+            ui.label(printed(label, 10.5));
+            resp.union(typed)
+        })
+        .inner;
+    if resp.changed() {
+        *value = N::from_f64(v.clamp(lo, hi));
+    }
+    resp
+}
+
+/// A fader with nothing beside it.
+pub fn plain_fader(ui: &mut egui::Ui, value: &mut f32, width: f32) -> egui::Response {
+    let (mut resp, moved) = fader_track(ui, *value, width);
+    if let Some(t) = moved {
+        *value = t;
+        resp.mark_changed();
+    }
+    resp
+}
+
+// ---- The picture tube ---------------------------------------------------------------
+
+/// How far the picture sits in from the edge of the panel that holds the tube.
+pub const TUBE_MARGIN: f32 = 36.0;
+
+/// Paints the moulding around the tube and the dark glass. Returns the glass.
+pub fn tube(p: &egui::Painter, outer: Rect) -> Rect {
+    p.rect_filled(outer, 0.0, CHASSIS);
+    let bezel = outer.shrink(6.0);
+    soft_shadow(p, bezel, 16.0, 3.0, 10.0, 110);
+    p.rect_filled(bezel, 16.0, Color32::from_rgb(204, 199, 188));
+    p.rect_stroke(bezel.shrink(0.5), 16.0, Stroke::new(1.0, CHASSIS_HI));
+    let recess = bezel.shrink(10.0);
+    p.rect_filled(recess.expand(1.0), 14.0, CHASSIS_LO);
+    p.rect_filled(recess, 13.0, RECESS);
+    let glass = recess.shrink(7.0);
+    p.rect_filled(glass, 9.0, WELL);
+    glass
+}
+
+/// What lies in front of the picture: scan lines, the dark at the edges, a little of the room reflected.
+pub fn tube_front(p: &egui::Painter, glass: Rect, scan_lines: bool) {
+    if scan_lines {
+        let line = Stroke::new(1.0, Color32::from_black_alpha(42));
+        let mut y = glass.top() + 1.5;
+        while y < glass.bottom() {
+            p.hline(glass.x_range(), y, line);
+            y += 3.0;
+        }
+    }
+    // Darker toward the edges
+    let (dark, clear) = (Color32::from_black_alpha(130), Color32::TRANSPARENT);
+    let depth = 46.0;
+    shade(p, Rect::from_min_size(glass.min, Vec2::new(glass.width(), depth)), dark, clear);
+    shade(p, Rect::from_min_max(Pos2::new(glass.left(), glass.bottom() - depth), glass.max), clear, dark);
+    for (x0, x1, c0, c1) in [(glass.left(), glass.left() + depth, dark, clear), (glass.right() - depth, glass.right(), clear, dark)] {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(Pos2::new(x0, glass.top()), c0);
+        mesh.colored_vertex(Pos2::new(x1, glass.top()), c1);
+        mesh.colored_vertex(Pos2::new(x0, glass.bottom()), c0);
+        mesh.colored_vertex(Pos2::new(x1, glass.bottom()), c1);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(1, 2, 3);
+        p.add(mesh);
+    }
+    // A window somewhere behind the operator, on the curve of the glass
+    let mut mesh = egui::Mesh::default();
+    let (w, h) = (glass.width(), glass.height());
+    let at = |x: f32, y: f32| Pos2::new(glass.left() + x * w, glass.top() + y * h);
+    for (x, y, alpha) in [(0.78, 0.0, 0u8), (0.87, 0.0, 6), (0.96, 0.0, 0), (0.66, 0.6, 0), (0.75, 0.6, 1), (0.84, 0.6, 0)] {
+        mesh.colored_vertex(at(x, y), Color32::from_white_alpha(alpha));
+    }
+    for [a, b, c] in [[0, 1, 3], [1, 3, 4], [1, 2, 4], [2, 4, 5]] {
+        mesh.add_triangle(a, b, c);
+    }
+    p.add(mesh);
+    // The lip of the moulding, over the picture's square corners
+    p.rect_stroke(glass.expand(3.5), 12.5, Stroke::new(7.0, RECESS));
+    p.rect_stroke(glass.expand(0.5), 9.5, Stroke::new(1.0, Color32::from_rgb(52, 58, 52)));
+}
+
+/// Square brackets at the corners of a rectangle.
+pub fn corners(p: &egui::Painter, rect: Rect, len: f32, stroke: Stroke) {
+    for (corner, dx, dy) in [
+        (rect.left_top(), 1.0, 1.0),
+        (rect.right_top(), -1.0, 1.0),
+        (rect.left_bottom(), 1.0, -1.0),
+        (rect.right_bottom(), -1.0, -1.0),
+    ] {
+        p.line_segment([corner, corner + Vec2::new(dx * len, 0.0)], stroke);
+        p.line_segment([corner, corner + Vec2::new(0.0, dy * len)], stroke);
+    }
+}
+
+/// A box with one corner cut off, as stamped panels have.
+pub fn notched(rect: Rect, cut: f32) -> Vec<Pos2> {
+    vec![
+        rect.left_top(),
+        rect.right_top() - Vec2::new(cut, 0.0),
+        rect.right_top() + Vec2::new(0.0, cut),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ]
+}
+
+/// For the title screen, which is all picture: scan lines, and corners that fall away into the dark.
+pub fn glass(ctx: &egui::Context, scan_lines: bool) {
+    let screen = ctx.screen_rect();
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("glass")));
+    if scan_lines {
+        let line = Stroke::new(1.0, Color32::from_black_alpha(34));
+        let mut y = screen.top() + 1.5;
+        while y < screen.bottom() {
+            p.hline(screen.x_range(), y, line);
+            y += 3.0;
+        }
+    }
+    // Darker toward the edges, darkest in the corners
+    let mut mesh = egui::Mesh::default();
+    let (c, half) = (screen.center(), screen.size() / 2.0);
+    const RINGS: usize = 5;
+    const AROUND: usize = 48;
+    for ring in 0..=RINGS {
+        let r = 0.72 + 0.75 * ring as f32 / RINGS as f32;
+        let dark = (ring as f32 / RINGS as f32).powf(1.5) * 120.0;
+        for k in 0..AROUND {
+            let a = k as f32 / AROUND as f32 * std::f32::consts::TAU;
+            mesh.colored_vertex(c + Vec2::new(a.cos() * half.x, a.sin() * half.y) * r, Color32::from_black_alpha(dark as u8));
+        }
+    }
+    for ring in 0..RINGS {
+        for k in 0..AROUND {
+            let (a, b) = ((ring * AROUND + k) as u32, (ring * AROUND + (k + 1) % AROUND) as u32);
+            mesh.add_triangle(a, b, a + AROUND as u32);
+            mesh.add_triangle(b, a + AROUND as u32, b + AROUND as u32);
+        }
+    }
+    p.add(mesh);
+}
+
+/// Dark glass through green to nearly white: one phosphor, driven harder.
 pub fn heat(t: f32) -> Color32 {
     const STOPS: [[f32; 3]; 6] = [
-        [6.0, 8.0, 16.0],
-        [38.0, 24.0, 78.0],
-        [120.0, 36.0, 98.0],
-        [214.0, 78.0, 62.0],
-        [252.0, 168.0, 72.0],
-        [255.0, 244.0, 206.0],
+        [5.0, 14.0, 9.0],
+        [8.0, 48.0, 26.0],
+        [16.0, 104.0, 52.0],
+        [40.0, 190.0, 92.0],
+        [120.0, 255.0, 150.0],
+        [232.0, 255.0, 226.0],
     ];
     let x = t.clamp(0.0, 1.0) * (STOPS.len() - 1) as f32;
     let i = (x as usize).min(STOPS.len() - 2);

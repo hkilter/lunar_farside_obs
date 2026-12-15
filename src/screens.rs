@@ -40,7 +40,7 @@ fn paint_fold(p: &egui::Painter, main: Rect, width: usize, shown: usize, lit: Co
     for i in 0..shown {
         let at = origin + Vec2::new((i % width) as f32, (i / width) as f32) * size;
         let color = match cell(i) {
-            None => Color32::from_rgb(12, 15, 21),
+            None => Color32::from_rgb(9, 22, 15),
             Some(true) => lit,
             Some(false) => RAISED,
         };
@@ -51,7 +51,7 @@ fn paint_fold(p: &egui::Painter, main: Rect, width: usize, shown: usize, lit: Co
 fn rows_agree(ui: &mut egui::Ui, fit: f32) {
     ui.horizontal(|ui| {
         ui.label(mono("ROWS AGREE", 10.5, DIM));
-        ui.add(egui::ProgressBar::new(fit).desired_width(130.0).desired_height(8.0).fill(if fit > 0.97 { GREEN } else { EDGE }));
+        ui.add(egui::ProgressBar::new(fit).desired_width(130.0).desired_height(8.0).rounding(0.0).fill(if fit > 0.97 { GREEN } else { EDGE }));
     });
 }
 
@@ -61,7 +61,7 @@ impl LunarTerminalApp {
     pub(crate) fn draw_atlas(&mut self, ui: &mut egui::Ui) {
         let (map, mut side) = split(ui, 300.0);
         let p = ui.painter_at(map);
-        p.rect_filled(map, 4.0, WELL);
+        p.rect_filled(map, 0.0, WELL);
         let at = |ra: f32, dec: f32| {
             // Right ascension runs leftward on the sky.
             Pos2::new(
@@ -101,7 +101,7 @@ impl LunarTerminalApp {
                     along.x -= map.width() * along.x.signum();
                 }
                 let side = along.normalized().rot90() * (16.0 + 26.0 * toward_center);
-                (side, Color32::from_rgba_unmultiplied(150, 140, 205, (22.0 + 60.0 * toward_center) as u8))
+                (side, Color32::from_rgba_unmultiplied(214, 150, 70, (18.0 + 52.0 * toward_center) as u8))
             };
             let ((side_a, color_a), (side_b, color_b)) = (edge(deg), edge(deg + 2.0));
             let mut mesh = egui::Mesh::default();
@@ -146,7 +146,8 @@ impl LunarTerminalApp {
             let (dx, align) = if right { (10.0, Align2::LEFT_CENTER) } else { (-10.0, Align2::RIGHT_CENTER) };
             p.text(c + Vec2::new(dx, -7.0), align, star.name, FontId::monospace(10.0), if found { TEXT } else { DIM });
         }
-        p.rect_stroke(map, 4.0, Stroke::new(1.0, EDGE));
+        p.rect_stroke(map, 0.0, Stroke::new(1.0, EDGE));
+        corners(&p, map, 10.0, Stroke::new(1.0, AMBER));
 
         let star = &ATLAS[self.atlas_pick.min(ATLAS.len() - 1)];
         let found = self.progress.pulsars.iter().any(|n| n == star.name);
@@ -295,7 +296,7 @@ impl LunarTerminalApp {
             // Star and planet to scale
             let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 138.0), egui::Sense::hover());
             let p = ui.painter_at(r);
-            p.rect_filled(r, 4.0, WELL);
+            p.rect_filled(r, 0.0, WELL);
             let star_r = 56.0;
             let hue = match star.star_radius_suns {
                 s if s > 0.9 => Color32::from_rgb(255, 226, 170),
@@ -363,8 +364,9 @@ impl LunarTerminalApp {
     pub(crate) fn draw_decoder(&mut self, ui: &mut egui::Ui) {
         let (main, mut side) = split(ui, 330.0);
         let p = ui.painter_at(main);
-        p.rect_filled(main, 4.0, WELL);
-        p.rect_stroke(main, 4.0, Stroke::new(1.0, EDGE));
+        p.rect_filled(main, 0.0, WELL);
+        p.rect_stroke(main, 0.0, Stroke::new(1.0, EDGE));
+        corners(&p, main, 10.0, Stroke::new(1.0, AMBER));
         let has_tape = self.progress.finds.iter().any(|f| f == "tape");
         if self.campaign.chapter < 5 && has_tape {
             return self.draw_tape(&p, main, &mut side, false);
@@ -418,7 +420,7 @@ impl LunarTerminalApp {
                 let Some(bit) = page.cell(&dials, x, y) else { continue };
                 let r = Rect::from_min_size(origin + Vec2::new(x as f32, y as f32) * cell, Vec2::splat(cell - gap));
                 let color = if bit >= received {
-                    Color32::from_rgb(12, 15, 21)
+                    Color32::from_rgb(9, 22, 15)
                 } else if page.bits[bit] != dials.invert {
                     lit
                 } else {
@@ -476,7 +478,7 @@ impl LunarTerminalApp {
 
     /// What to do while a page is still coming in.
     fn draw_recording(&mut self, ui: &mut egui::Ui, received: usize, total: usize) {
-        ui.add(egui::ProgressBar::new(received as f32 / total as f32).desired_height(8.0).fill(AMBER));
+        ui.add(egui::ProgressBar::new(received as f32 / total as f32).desired_height(8.0).rounding(0.0).fill(AMBER));
         ui.label(prose("Recording. Keep the array on the anomaly, locked to its beat. The picture can be folded once the whole page is in.", 15.0, TEXT));
         let a = &self.truth.anomaly;
         let off = self.inst.angular_separation(a.ra_deg, a.dec_deg);
@@ -747,7 +749,8 @@ impl LunarTerminalApp {
         let open = self.archive_open;
         self.progress.unread.retain(|id| id != open);
 
-        ui.painter().rect(reader, Rounding::same(4.0), WELL, Stroke::new(1.0, EDGE));
+        ui.painter().rect(reader, Rounding::ZERO, WELL, Stroke::new(1.0, EDGE));
+        corners(ui.painter(), reader, 12.0, Stroke::new(1.0, AMBER));
         let inner = reader.shrink2(Vec2::new(28.0, 20.0));
         let mut r = ui.new_child(egui::UiBuilder::new().max_rect(inner));
         if let Some(e) = ENTRIES.iter().find(|e| e.id == open && self.progress.entries.iter().any(|id| id == e.id)) {
@@ -769,11 +772,13 @@ impl LunarTerminalApp {
             let c = Pos2::new(medals.left() + (i % 6) as f32 * w, top + (i / 6) as f32 * 41.0);
             let p = ui.painter();
             let o = c + Vec2::new(13.0, 16.0);
+            // A lamp behind a cut-cornered window, lit once the commendation is earned
+            let lamp = Rect::from_center_size(o, Vec2::splat(19.0));
             if have {
-                p.circle_filled(o, 10.0, AMBER);
-                p.circle_stroke(o, 6.5, Stroke::new(1.5, INK));
+                p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), AMBER, Stroke::NONE));
+                p.rect_filled(Rect::from_center_size(o + Vec2::new(-1.0, 1.0), Vec2::splat(5.0)), 0.0, INK);
             } else {
-                p.circle_stroke(o, 9.5, Stroke::new(1.0, EDGE));
+                p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), Color32::TRANSPARENT, Stroke::new(1.0, EDGE)));
             }
             p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, FontId::proportional(13.5), if have { TEXT } else { DIM });
             p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, FontId::proportional(10.5), DIM);

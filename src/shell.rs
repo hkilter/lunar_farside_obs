@@ -27,9 +27,9 @@ pub const TABS: [(InstrumentMode, &str, &str, &str); 15] = [
     (InstrumentMode::AstrometryClock, "F10", "CLOCK", "Star tracker and atomic clock"),
     (InstrumentMode::CommsUplink, "F11", "COMMS", "Orders from Earth"),
     (InstrumentMode::LiveSky, "F12", "LIVE", "The real Sun, Moon, Earth and deep space, now"),
-    (InstrumentMode::PulsarAtlas, "⇧F1", "ATLAS", "Find and listen to real pulsars"),
-    (InstrumentMode::Decoder, "⇧F2", "DECODER", "Fold the hidden message into pictures"),
-    (InstrumentMode::Archive, "⇧F3", "ARCHIVE", "Logs, letters and commendations"),
+    (InstrumentMode::PulsarAtlas, "SH F1", "ATLAS", "Find and listen to real pulsars"),
+    (InstrumentMode::Decoder, "SH F2", "DECODER", "Fold the hidden message into pictures"),
+    (InstrumentMode::Archive, "SH F3", "ARCHIVE", "Logs, letters and commendations"),
 ];
 
 pub struct Notice {
@@ -123,14 +123,25 @@ impl LunarTerminalApp {
     }
 
     pub(crate) fn draw_header(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("readings")
-            .frame(egui::Frame::none().fill(INK).inner_margin(egui::Margin::symmetric(10.0, 6.0)))
+        let top = egui::TopBottomPanel::top("readings")
+            .frame(body(12.0, 12.0, 7.0, 5.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(mono("MENU", 11.5, TEXT))).on_hover_text("Esc").clicked() {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    // The maker's plate, riveted on
+                    let (plate, _) = ui.allocate_exact_size(Vec2::new(150.0, 40.0), egui::Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(plate.translate(Vec2::new(0.0, 1.0)), 2.0, CHASSIS_LO);
+                    shade(p, plate, Color32::from_rgb(214, 210, 200), Color32::from_rgb(196, 192, 182));
+                    p.rect_stroke(plate, 2.0, Stroke::new(1.0, CHASSIS_LO));
+                    for x in [plate.left() + 6.0, plate.right() - 6.0] {
+                        p.circle_filled(Pos2::new(x, plate.center().y), 1.8, CHASSIS_LO);
+                    }
+                    p.text(plate.center_top() + Vec2::new(0.0, 7.0), Align2::CENTER_TOP, "DAEDALUS-01", display_font(11.0), ENGRAVE);
+                    p.text(plate.center_bottom() - Vec2::new(0.0, 6.0), Align2::CENTER_BOTTOM, "FAR SIDE  5.9S 179.4E", egui::FontId::monospace(8.5), ENGRAVE_DIM);
+                    if key(ui, "MENU", Cap::Light).on_hover_text("Esc").clicked() {
                         self.open_title();
                     }
-                    ui.add_space(6.0);
                     let f = &self.facility;
                     let charge = f.battery_wh / f.battery_capacity_wh;
                     let net = f.net_power_w;
@@ -191,32 +202,33 @@ impl LunarTerminalApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (_, month, day, _) = utc_parts(self.truth.mission_time_sec);
                         let s = self.truth.mission_time_sec.rem_euclid(86_400.0) as i64;
-                        ui.label(mono(format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60), 17.0, TEXT));
-                        ui.label(mono(format!("UTC {day:02}/{month:02}"), 10.0, DIM));
-                        ui.checkbox(&mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
+                        let (clock, _) = ui.allocate_exact_size(Vec2::new(124.0, 32.0), egui::Sense::hover());
+                        inset(ui.painter(), clock, 3.0, Color32::from_rgb(8, 16, 11));
+                        let time = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
+                        ui.painter().text(clock.center(), Align2::CENTER_CENTER, time, display_font(14.0), AMBER);
+                        ui.label(mono(format!("UTC {day:02}/{month:02}"), 10.0, ENGRAVE_DIM));
+                        switch(ui, &mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
                     });
                 });
             });
+        seams(ctx, top.response.rect, false);
 
         egui::TopBottomPanel::top("tabs")
-            .frame(egui::Frame::none().fill(INK).inner_margin(egui::Margin { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 }))
+            .frame(body(12.0, 12.0, 6.0, 8.0))
             .show(ctx, |ui| {
+                let blink = ui.input(|i| i.time).fract() < 0.55;
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 1.0;
-                    let width = ((ui.available_width() - 14.0) / TABS.len() as f32).min(104.0);
-                    for (mode, key, name, about) in TABS {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 34.0), egui::Sense::click());
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let width = ((ui.available_width() - 6.0 * (TABS.len() - 1) as f32) / TABS.len() as f32).min(112.0);
+                    for (mode, hotkey, name, about) in TABS {
+                        // Each screen has a key. The one showing is the orange one.
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 42.0), egui::Sense::click());
                         let here = self.inst.mode == mode;
                         let p = ui.painter();
-                        if here {
-                            p.rect_filled(rect, 0.0, PANEL);
-                            p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(width, 2.0)), 0.0, AMBER);
-                        } else if resp.hovered() {
-                            p.rect_filled(rect, 0.0, RAISED);
-                        }
-                        let c = rect.center();
-                        p.text(c - Vec2::new(0.0, 8.0), Align2::CENTER_CENTER, key, egui::FontId::monospace(9.0), DIM);
-                        p.text(c + Vec2::new(0.0, 5.0), Align2::CENTER_CENTER, name, egui::FontId::monospace(11.5), if here { AMBER } else { TEXT });
+                        let cap = if here { Cap::Orange } else { Cap::Dark };
+                        let (face, ink) = keycap(p, rect, cap, resp.hovered(), resp.is_pointer_button_down_on(), true);
+                        p.text(face.left_top() + Vec2::new(7.0, 5.0), Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink.gamma_multiply(0.6));
+                        p.text(face.center_bottom() - Vec2::new(0.0, 6.0), Align2::CENTER_BOTTOM, wide(name), display_font(8.5), ink);
                         let alert = match mode {
                             InstrumentMode::Archive => !self.progress.unread.is_empty(),
                             InstrumentMode::CommsUplink => self.comms.directives.iter().any(|d| d.received && !d.decrypted),
@@ -230,9 +242,8 @@ impl LunarTerminalApp {
                             }
                             _ => false,
                         };
-                        if alert {
-                            p.circle_filled(rect.right_top() + Vec2::new(-9.0, 9.0), 3.5, RED);
-                        }
+                        // A lamp in the corner of the key, which blinks when something is waiting there
+                        led(p, face.right_top() + Vec2::new(-10.0, 9.0), RED, alert && blink);
                         if resp.on_hover_text(about).clicked() {
                             self.switch_mode(mode);
                         }
@@ -240,71 +251,89 @@ impl LunarTerminalApp {
                 });
             });
 
-        egui::TopBottomPanel::top("objectives").show(ctx, |ui| {
-            ui.add_space(1.0);
-            ui.horizontal(|ui| {
+        let bar = egui::TopBottomPanel::top("objectives").frame(body(12.0, 12.0, 0.0, 9.0)).show(ctx, |ui| {
+            let full = ui.available_rect_before_wrap();
+            let full = Rect::from_min_size(full.min, Vec2::new(full.width(), 30.0));
+            ui.allocate_rect(full, egui::Sense::hover());
+            let storm = &self.progress.storm;
+            let (phase, left, stowed) = (storm.phase, storm.left_sec.max(0.0), storm.stowed);
+            let stormy = phase != Phase::Clear || stowed;
+            let keys_w = if stormy { 190.0 } else { 62.0 };
+            // The mission is shown on a strip of liquid crystal: dark letters on grey-green
+            let lcd = Rect::from_min_max(full.min + Vec2::new(0.0, 1.0), Pos2::new(full.right() - keys_w, full.bottom() - 1.0));
+            let (paper, ink) = (Color32::from_rgb(168, 180, 146), Color32::from_rgb(30, 40, 26));
+            inset(ui.painter(), lcd, 3.0, paper);
+            let mut ui_lcd = ui.new_child(egui::UiBuilder::new().max_rect(lcd.shrink2(Vec2::new(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+            ui_lcd.set_clip_rect(lcd);
+            {
+                let ui = &mut ui_lcd;
                 let done = self.campaign.campaign_complete;
                 let chapter = self.campaign.chapter;
+                // One segment for each chapter
+                ui.spacing_mut().item_spacing.x = 3.0;
                 for c in 1..=5u8 {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(9.0, 9.0), egui::Sense::hover());
-                    if done || c < chapter {
-                        ui.painter().circle_filled(rect.center(), 4.0, GREEN);
-                    } else if c == chapter {
-                        ui.painter().circle_filled(rect.center(), 4.0, AMBER);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(7.0, 12.0), egui::Sense::hover());
+                    let lamp = rect.shrink2(Vec2::new(0.0, 1.0));
+                    if done || c <= chapter {
+                        ui.painter().rect_filled(lamp, 0.0, ink);
                     } else {
-                        ui.painter().circle_stroke(rect.center(), 3.5, Stroke::new(1.0, DIM));
+                        ui.painter().rect_filled(lamp, 0.0, ink.gamma_multiply(0.16));
                     }
                 }
-                let title = if done { "Free observing".to_string() } else { format!("{chapter}. {}", chapter_name(chapter)) };
-                ui.label(prose(title, 15.0, AMBER));
-                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.x = 7.0;
+                ui.add_space(4.0);
+                let title = if done { "FREE OBSERVING".to_string() } else { format!("{chapter:02} {}", chapter_name(chapter).to_uppercase()) };
+                ui.label(display(title, 9.5, ink));
+                ui.add_space(8.0);
                 for (text, ok) in self.objectives() {
-                    let (mark, color) = if ok { ("✔", GREEN) } else { ("○", TEXT) };
-                    ui.label(mono(format!("{mark} {text}"), 11.0, color));
+                    let mark = if ok { "■" } else { "□" };
+                    ui.label(mono(format!("{mark} {text}"), 11.0, if ok { ink.gamma_multiply(0.62) } else { ink }));
                     ui.add_space(3.0);
                 }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("HINT").clicked() {
-                        self.execute_command("HINT");
-                    }
-                    let storm = &self.progress.storm;
-                    let (phase, left, stowed) = (storm.phase, storm.left_sec.max(0.0), storm.stowed);
-                    if phase != Phase::Clear || stowed {
-                        if ui.button(if stowed { "RAISE MASTS" } else { "STOW MASTS" }).clicked() {
-                            self.execute_command(if stowed { "MASTS RAISE" } else { "MASTS STOW" });
-                        }
-                        let text = match phase {
-                            Phase::Warning => format!("PROTON STORM IN {left:.0}s"),
-                            Phase::Raging if stowed => format!("STORM: {left:.0}s LEFT, MASTS SAFE"),
-                            Phase::Raging => format!("STORM: {left:.0}s LEFT, MASTS WEARING"),
-                            Phase::Clear => "MASTS STOWED: THE ARRAY IS DEAF".into(),
-                        };
-                        ui.label(mono(text, 11.5, RED).strong());
-                    }
-                });
-            });
-            ui.add_space(1.0);
+                if stormy {
+                    let text = match phase {
+                        Phase::Warning => format!(" PROTON STORM IN {left:.0}s "),
+                        Phase::Raging if stowed => format!(" STORM: {left:.0}s LEFT, MASTS SAFE "),
+                        Phase::Raging => format!(" STORM: {left:.0}s LEFT, MASTS WEARING "),
+                        Phase::Clear => " MASTS STOWED: THE ARRAY IS DEAF ".into(),
+                    };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(mono(text, 11.0, paper).background_color(ink));
+                    });
+                }
+            }
+            let keys = Rect::from_min_max(Pos2::new(lcd.right() + 8.0, full.top()), full.max);
+            let mut ui_keys = ui.new_child(egui::UiBuilder::new().max_rect(keys).layout(Layout::right_to_left(Align::Center)));
+            if key(&mut ui_keys, "HINT", Cap::Light).clicked() {
+                self.execute_command("HINT");
+            }
+            if stormy && key(&mut ui_keys, if stowed { "RAISE MASTS" } else { "STOW MASTS" }, Cap::Orange).clicked() {
+                self.execute_command(if stowed { "MASTS RAISE" } else { "MASTS STOW" });
+            }
         });
+        seams(ctx, Rect::from_min_max(top.response.rect.left_bottom(), bar.response.rect.max), false);
     }
 
     pub(crate) fn draw_console(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("console_panel")
+        let panel = egui::TopBottomPanel::bottom("console_panel")
             .resizable(true)
             .default_height(140.0)
-            .frame(egui::Frame::none().fill(INK).inner_margin(egui::Margin::symmetric(10.0, 6.0)))
+            .frame(body(24.0, 24.0, 10.0, 12.0))
             .show(ctx, |ui| {
                 let full = ui.available_rect_before_wrap();
                 self.console_top = full.top();
-                let orders_w = (full.width() * 0.27).clamp(290.0, 420.0);
+                let orders_w = (full.width() * 0.27).clamp(318.0, 420.0);
                 let split = full.right() - orders_w;
-                let left = Rect::from_min_max(full.min, Pos2::new(split - 12.0, full.bottom()));
+                // The log is a second, smaller tube
+                let tube = Rect::from_min_max(full.min, Pos2::new(split - 14.0, full.bottom()));
+                inset(ui.painter(), tube, 6.0, WELL);
+                let left = tube.shrink2(Vec2::new(12.0, 8.0));
                 let right = Rect::from_min_max(Pos2::new(split, full.top()), full.max);
                 ui.allocate_rect(full, egui::Sense::hover());
-                ui.painter().vline(split - 6.0, full.y_range(), Stroke::new(1.0, GRID));
 
                 let mut l = ui.new_child(egui::UiBuilder::new().max_rect(left));
                 egui::ScrollArea::vertical()
-                    .max_height((left.height() - 28.0).max(30.0))
+                    .max_height((left.height() - 30.0).max(30.0))
                     .auto_shrink(false)
                     .stick_to_bottom(true)
                     .show(&mut l, |ui| {
@@ -316,13 +345,19 @@ impl LunarTerminalApp {
                 self.draw_command_line(&mut l);
 
                 let mut r = ui.new_child(egui::UiBuilder::new().max_rect(right));
-                r.horizontal_wrapped(|ui| {
+                r.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 7.0;
                     for cmd in ["SAVE", "LOAD", "DEBRIEF", "STATUS", "DECRYPT"] {
-                        if ui.button(cmd).clicked() {
+                        if key(ui, cmd, if cmd == "DECRYPT" { Cap::Orange } else if cmd == "SAVE" || cmd == "LOAD" { Cap::Light } else { Cap::Dark }).clicked() {
                             self.execute_command(cmd);
                         }
                     }
                 });
+                r.add_space(5.0);
+                r.label(display("ORDERS FROM EARTH", 7.0, ENGRAVE_DIM));
+                let window = r.available_rect_before_wrap();
+                inset(r.painter(), window, 3.0, Color32::from_rgb(8, 16, 11));
+                let mut r = r.new_child(egui::UiBuilder::new().max_rect(window.shrink2(Vec2::new(8.0, 5.0))));
                 egui::ScrollArea::vertical().id_salt("orders").auto_shrink(false).show(&mut r, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for d in self.comms.directives.iter().filter(|d| d.received) {
@@ -338,11 +373,12 @@ impl LunarTerminalApp {
                     }
                 });
             });
+        seams(ctx, panel.response.rect, true);
     }
 
     fn draw_command_line(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(mono(">", 14.0, AMBER).strong());
+            ui.label(display(">", 12.0, GREEN));
             let typed = self.cmd_input.to_uppercase();
             let matches: Vec<&str> = COMMANDS
                 .iter()
@@ -416,16 +452,19 @@ impl LunarTerminalApp {
                 .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0 + (1.0 - fade) * 24.0, y))
                 .show(ctx, |ui| {
                     ui.set_opacity(fade);
-                    egui::Frame::none()
-                        .fill(Color32::from_rgb(20, 25, 34))
-                        .stroke(Stroke::new(1.0, n.color))
-                        .rounding(5.0)
-                        .inner_margin(11.0)
+                    // A slip of paper, with a lamp of the notice's colour
+                    let shown = egui::Frame::none()
+                        .fill(PAPER)
+                        .rounding(2.0)
+                        .shadow(egui::Shadow { offset: Vec2::new(0.0, 5.0), blur: 14.0, spread: 0.0, color: Color32::from_black_alpha(150) })
+                        .inner_margin(egui::Margin { left: 30.0, right: 12.0, top: 9.0, bottom: 10.0 })
                         .show(ui, |ui| {
-                            ui.set_width(290.0);
-                            ui.label(mono(&n.title, 10.0, n.color));
-                            ui.label(prose(&n.text, 15.0, TEXT));
+                            ui.set_width(280.0);
+                            ui.label(display(&n.title, 8.0, ENGRAVE_DIM));
+                            ui.label(prose(&n.text, 15.0, PAPER_INK));
                         });
+                    let r = shown.response.rect;
+                    led(ui.painter(), r.left_top() + Vec2::new(15.0, 15.0), n.color, true);
                 });
             y -= resp.response.rect.height() + 8.0;
         }
@@ -443,30 +482,41 @@ impl LunarTerminalApp {
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(205));
+                ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(165));
             });
         egui::Area::new(egui::Id::new("card"))
             .order(egui::Order::Foreground)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
+                // A printed sheet, laid on the desk
                 egui::Frame::none()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, EDGE))
-                    .rounding(8.0)
-                    .inner_margin(30.0)
+                    .fill(PAPER)
+                    .rounding(3.0)
+                    .shadow(egui::Shadow { offset: Vec2::new(0.0, 14.0), blur: 40.0, spread: 0.0, color: Color32::from_black_alpha(190) })
+                    .inner_margin(egui::Margin { left: 40.0, right: 40.0, top: 0.0, bottom: 30.0 })
                     .show(ui, |ui| {
-                        ui.set_width(600.0);
-                        ui.spacing_mut().item_spacing.y = 11.0;
-                        ui.label(mono(&card.kicker, 11.5, AMBER));
-                        ui.label(prose(&card.title, 33.0, Color32::from_rgb(242, 240, 232)));
+                        ui.set_width(620.0);
+                        ui.spacing_mut().item_spacing.y = 12.0;
+                        // The kicker hangs from the top edge like a tab on a file
+                        let galley = ui.painter().layout_no_wrap(wide(card.kicker.as_str()), display_font(9.0), Color32::WHITE);
+                        let (tab, _) = ui.allocate_exact_size(galley.size() + Vec2::new(24.0, 16.0), egui::Sense::hover());
+                        ui.painter().rect_filled(tab, 0.0, ORANGE);
+                        ui.painter().galley(tab.min + Vec2::new(12.0, 8.0), galley, Color32::WHITE);
+                        ui.add_space(12.0);
+                        ui.label(display(card.title.to_uppercase(), 22.0, PAPER_INK));
+                        let rule = ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), egui::Sense::hover()).0;
+                        ui.painter().hline(rule.x_range(), rule.center().y, Stroke::new(1.0, Color32::from_rgb(201, 193, 177)));
+                        ui.painter().rect_filled(Rect::from_min_size(rule.left_center() - Vec2::new(0.0, 1.5), Vec2::new(64.0, 3.0)), 0.0, ORANGE);
                         for p in &card.body {
-                            ui.label(prose(p, 16.0, TEXT));
+                            ui.label(prose(p, 16.5, PAPER_INK));
                         }
-                        ui.add_space(8.0);
-                        let button = egui::Button::new(mono(card.button, 13.0, INK).strong())
-                            .fill(AMBER)
-                            .min_size(Vec2::new(0.0, 32.0));
-                        close = ui.add(button).clicked() || ui.input(|i| i.key_pressed(Key::Enter));
+                        ui.add_space(12.0);
+                        let label = wide(card.button);
+                        let width = ui.painter().layout_no_wrap(label.clone(), display_font(10.5), Color32::WHITE).size().x + 44.0;
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 40.0), egui::Sense::click());
+                        let (face, ink) = keycap(ui.painter(), rect, Cap::Orange, resp.hovered(), resp.is_pointer_button_down_on(), true);
+                        ui.painter().text(face.center(), Align2::CENTER_CENTER, label, display_font(10.5), ink);
+                        close = resp.clicked() || ui.input(|i| i.key_pressed(Key::Enter));
                     });
             });
         if close {

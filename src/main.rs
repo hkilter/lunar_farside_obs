@@ -16,6 +16,8 @@ mod observatory;
 mod pulsars;
 mod screens;
 mod shell;
+#[cfg(test)]
+mod shots;
 mod story;
 mod theme;
 mod timing;

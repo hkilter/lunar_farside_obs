@@ -101,3 +101,15 @@ cargo test
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter and finish a night's list.
+
+## The look
+
+The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Scan lines on the tube can be turned off on the title screen. The colours, fonts and hardware parts are all in `src/theme.rs`, and the pictures the look was drawn from are in `ideas/`.
+
+The fonts are in `assets/fonts` and are built into the program: Michroma for titles, IBM Plex Mono for instruments and IBM Plex Sans for prose. All three are under the SIL Open Font License; the licence texts are beside them.
+
+The look before this one is kept on the git branch `backup/classic-interface`.
+
+To see every screen without opening a window, this writes one picture per screen:
+
+    SHOTS_DIR=/some/folder cargo test screens_to_pictures -- --ignored

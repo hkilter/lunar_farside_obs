@@ -3,7 +3,7 @@
 use crate::app::LunarTerminalApp;
 use crate::story::{chapter_name, GAME_NAME};
 use crate::theme::*;
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
 use std::f32::consts::TAU;
 
 /// A repeatable random number from 0 to 1.
@@ -145,27 +145,51 @@ impl LunarTerminalApp {
             let left = r.left() + r.width() * 0.075;
             let top = r.top() + r.height() * 0.15;
             let p = ui.painter();
-            p.text(Pos2::new(left + 3.0, top), Align2::LEFT_TOP, "LUNAR FAR SIDE  5.9 S  179.4 E", FontId::monospace(12.0), AMBER);
-            p.text(Pos2::new(left, top + 20.0), Align2::LEFT_TOP, GAME_NAME, FontId::proportional(68.0), Color32::from_rgb(242, 240, 232));
+            let cream = Color32::from_rgb(244, 230, 196);
+            p.rect_filled(Rect::from_min_size(Pos2::new(left, top - 1.0), Vec2::new(5.0, 15.0)), 0.0, AMBER);
+            p.text(Pos2::new(left + 13.0, top), Align2::LEFT_TOP, "DAEDALUS-01  //  LUNAR FAR SIDE  //  5.9 S  179.4 E", FontId::monospace(12.0), AMBER);
+            // The name, with a little of the tube's glow around it
+            let name = wide(GAME_NAME.to_uppercase());
+            let at = Pos2::new(left - 2.0, top + 30.0);
+            for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
+                p.text(at + Vec2::new(dx, dy), Align2::LEFT_TOP, &name, display_font(46.0), Color32::from_rgba_unmultiplied(255, 176, 32, 26));
+            }
+            let title = p.text(at, Align2::LEFT_TOP, &name, display_font(46.0), cream);
+            let rule = title.bottom() + 12.0;
+            p.hline(left..=title.right(), rule, Stroke::new(1.0, AMBER));
+            p.rect_filled(Rect::from_min_size(Pos2::new(left, rule - 2.0), Vec2::new(120.0, 4.0)), 0.0, AMBER);
+            for k in 0..=24 {
+                let x = left + k as f32 * (title.right() - left) / 24.0;
+                p.vline(x, rule..=rule + if k % 4 == 0 { 8.0 } else { 4.0 }, Stroke::new(1.0, AMBER));
+            }
             p.text(
-                Pos2::new(left + 3.0, top + 102.0),
+                Pos2::new(left, rule + 20.0),
                 Align2::LEFT_TOP,
-                "The quietest place we know. Until it wasn't.",
-                FontId::proportional(19.0),
-                Color32::from_rgb(178, 186, 198),
+                "THE QUIETEST PLACE WE KNOW. UNTIL IT WASN'T.",
+                FontId::monospace(14.0),
+                cream,
             );
 
-            let menu = Rect::from_min_size(Pos2::new(left, top + 158.0), Vec2::new(330.0, 380.0));
+            let menu = Rect::from_min_size(Pos2::new(left, rule + 64.0), Vec2::new(380.0, 400.0));
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(menu));
-            ui.spacing_mut().item_spacing.y = 8.0;
-            let item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(330.0, 46.0), egui::Sense::click());
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let mut number = 0;
+            let mut item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| {
+                number += 1;
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(380.0, 52.0), egui::Sense::click());
                 let hot = resp.hovered() || resp.has_focus();
-                let fill = if hot { Color32::from_rgba_unmultiplied(255, 188, 92, 38) } else { Color32::from_black_alpha(190) };
-                let edge = if hot || main { AMBER } else { EDGE };
-                ui.painter().rect(rect, Rounding::same(4.0), fill, Stroke::new(1.0, edge));
-                ui.painter().text(rect.left_top() + Vec2::new(14.0, 7.0), Align2::LEFT_TOP, title, FontId::proportional(16.0), TEXT);
-                ui.painter().text(rect.left_top() + Vec2::new(14.0, 28.0), Align2::LEFT_TOP, note, FontId::monospace(10.0), DIM);
+                let p = ui.painter();
+                let (face, ink) = keycap(p, rect, Cap::Dark, hot, resp.is_pointer_button_down_on(), true);
+                // The key's number, orange on the one that Enter would press
+                let cap = Rect::from_min_size(face.min, Vec2::new(48.0, face.height()));
+                if hot || main {
+                    p.rect_filled(cap, egui::Rounding { nw: 3.5, sw: 3.5, ne: 0.0, se: 0.0 }, ORANGE);
+                } else {
+                    p.vline(cap.right(), face.y_range(), Stroke::new(1.0, Color32::from_rgb(84, 82, 78)));
+                }
+                p.text(cap.center(), Align2::CENTER_CENTER, format!("{number:02}"), display_font(13.0), if hot || main { Color32::WHITE } else { Color32::from_rgb(150, 146, 138) });
+                p.text(face.left_top() + Vec2::new(62.0, 9.0), Align2::LEFT_TOP, wide(title), display_font(12.0), ink);
+                p.text(face.left_top() + Vec2::new(62.0, 29.0), Align2::LEFT_TOP, note, FontId::monospace(10.0), Color32::from_rgb(160, 156, 146));
                 resp.clicked()
             };
             if self.game_started {
@@ -174,44 +198,49 @@ impl LunarTerminalApp {
                 } else {
                     format!("Chapter {}: {}", self.campaign.chapter, chapter_name(self.campaign.chapter))
                 };
-                if item(&mut ui, "Resume", &note, true) {
+                if item(&mut ui, "RESUME", &note, true) {
                     action = Some(0);
                 }
             } else if let Some((_, note)) = &self.saved_game {
-                if item(&mut ui, "Continue", note, true) {
+                if item(&mut ui, "CONTINUE", note, true) {
                     action = Some(1);
                 }
             }
             let fresh = !self.game_started && self.saved_game.is_none();
             if self.confirm_new {
-                if item(&mut ui, "Yes, start a new game", "To go back to the old one: LOAD PREVIOUS", true) {
+                if item(&mut ui, "YES, START A NEW GAME", "To go back to the old one: LOAD PREVIOUS", true) {
                     action = Some(2);
                 }
-            } else if item(&mut ui, "New game", "A new signal, somewhere else in the sky", fresh) {
+            } else if item(&mut ui, "NEW GAME", "A new signal, somewhere else in the sky", fresh) {
                 if self.game_started || self.saved_game.is_some() {
                     self.confirm_new = true;
                 } else {
                     action = Some(2);
                 }
             }
-            if item(&mut ui, "Save and quit", "The game also saves itself every minute", false) {
+            if item(&mut ui, "SAVE AND QUIT", "The game also saves itself every minute", false) {
                 action = Some(3);
             }
             ui.add_space(6.0);
+            // A plate of the station's own switches
             egui::Frame::none()
-                .fill(Color32::from_black_alpha(190))
-                .inner_margin(10.0)
+                .fill(CHASSIS)
                 .rounding(4.0)
+                .stroke(Stroke::new(1.0, CHASSIS_HI))
+                .shadow(egui::Shadow { offset: Vec2::new(0.0, 4.0), blur: 12.0, spread: 0.0, color: Color32::from_black_alpha(160) })
+                .inner_margin(14.0)
                 .show(&mut ui, |ui| {
-                    ui.set_width(310.0);
+                    ui.set_width(352.0);
+                    ui.spacing_mut().item_spacing.y = 9.0;
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut self.audio_enabled, "Sound");
-                        ui.add(egui::Slider::new(&mut self.audio_volume, 0.0..=1.0).show_value(false));
+                        switch(ui, &mut self.audio_enabled, "SOUND");
+                        plain_fader(ui, &mut self.audio_volume, 150.0);
                     });
-                    ui.checkbox(&mut self.use_live_data, "Live data from NASA, NOAA and USGS");
-                    ui.checkbox(&mut self.inst.crt_scanlines, "Scan lines on the instrument screens");
+                    switch(ui, &mut self.use_live_data, "LIVE DATA FROM NASA, NOAA AND USGS");
+                    switch(ui, &mut self.inst.crt_scanlines, "SCAN LINES ON THE GLASS");
                 });
-            ui.label(RichText::new("ESC opens this menu at any time.").font(FontId::monospace(10.0)).color(DIM));
+            ui.add_space(4.0);
+            ui.label(RichText::new("ESC OPENS THIS MENU AT ANY TIME").font(FontId::monospace(10.0)).color(Color32::from_rgb(150, 146, 138)));
         });
         if self.game_started && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             action = Some(0);
