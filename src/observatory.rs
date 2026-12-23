@@ -532,7 +532,6 @@ pub fn flare_class(flux: f64) -> String {
     format!("{letter}{:.1}", flux / base)
 }
 
-/// Latitude and longitude where the Sun is overhead on Earth.
 /// Crater Daedalus, the player's station: latitude and longitude on the Moon.
 pub const DAEDALUS: (f32, f32) = (-5.9, 179.4);
 
@@ -589,6 +588,7 @@ pub fn daedalus_sun_report(unix_sec: f64) -> String {
     }
 }
 
+/// Latitude and longitude where the Sun is overhead on Earth.
 pub fn earth_subsolar(unix_sec: f64) -> (f32, f32) {
     let days = days_since_j2000(unix_sec);
     let lon = sun_ecliptic_lon(days).to_radians();
