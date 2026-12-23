@@ -459,6 +459,18 @@ pub fn plain_fader(ui: &mut egui::Ui, value: &mut f32, width: f32) -> egui::Resp
 
 // ---- The picture tube ---------------------------------------------------------------
 
+/// An enamel mug standing on `foot`, seen from the side.
+pub fn mug(p: &egui::Painter, foot: Pos2, enamel: Color32) {
+    let cup = Rect::from_min_max(foot - Vec2::new(9.0, 20.0), foot + Vec2::new(9.0, 0.0));
+    p.rect_filled(Rect::from_center_size(foot + Vec2::new(2.0, 1.0), Vec2::new(26.0, 3.0)), 1.5, Color32::from_black_alpha(50));
+    p.circle_stroke(Pos2::new(cup.right() + 1.0, cup.center().y), 5.0, Stroke::new(2.4, enamel.gamma_multiply(0.85).to_opaque()));
+    p.rect_filled(cup, egui::Rounding { nw: 1.0, ne: 1.0, sw: 4.0, se: 4.0 }, enamel);
+    // Shaded on the right, lit on the left, with a dark rim where the enamel ends
+    p.rect_filled(Rect::from_min_max(Pos2::new(cup.right() - 5.0, cup.top()), cup.max), egui::Rounding { nw: 0.0, ne: 1.0, sw: 0.0, se: 4.0 }, Color32::from_black_alpha(38));
+    p.rect_filled(Rect::from_min_size(cup.min + Vec2::new(2.5, 4.0), Vec2::new(2.0, 11.0)), 1.0, Color32::from_white_alpha(90));
+    p.rect_filled(Rect::from_min_size(cup.min, Vec2::new(cup.width(), 2.0)), 1.0, Color32::from_rgb(40, 48, 60));
+}
+
 /// How far the picture sits in from the edge of the panel that holds the tube.
 pub const TUBE_MARGIN: f32 = 36.0;
 

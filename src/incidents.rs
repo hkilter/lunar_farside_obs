@@ -125,7 +125,7 @@ impl LunarTerminalApp {
     }
 
     /// Night, after chapter 2, with nothing else going on.
-    fn is_quiet(&self) -> bool {
+    pub(crate) fn is_quiet(&self) -> bool {
         let i = &self.progress.incidents;
         self.campaign.chapter_completed[1]
             && !self.truth.is_day()

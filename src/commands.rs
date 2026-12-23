@@ -52,6 +52,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("TONIGHT", "TONIGHT", 0),
     cmd("PRINT", "PRINT", 0),
     cmd("KNOCK", "KNOCK", 0),
+    cmd("COMPARE", "COMPARE", 0),
     cmd("JUPITER", "JUPITER", 0),
     cmd("FORECAST", "FORECAST <SECONDS>", 1),
 ];

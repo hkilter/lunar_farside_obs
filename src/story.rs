@@ -37,6 +37,7 @@ pub struct Progress {
     /// Something has been put on paper.
     pub printed: bool,
     pub sixth: crate::sixth::Sixth,
+    pub ripples: crate::ripples::Ripples,
     /// The Earth has shown over the rim at least once.
     pub rim_seen: bool,
 }
@@ -309,8 +310,20 @@ pub const ENTRIES: &[Entry] = &[
         "All right. It wasn't scrap.\n\nTomas asked for six and the budget said five. I built six. I signed the last one out as damaged in transit and put it at the back of the store behind the drill bits, and for one night, before they came for him, it stood on that footing.\n\nI never asked what he heard. He came in at breakfast and washed two cups.\n\nIf you've got as far as looking for it: the bolts are in the left-hand drawer.\n\nD.K.",
         |a| a.progress.sixth.stage >= crate::sixth::Stage::Footing),
     entry("company", "Operator present: yes", "Your notes", "Finish chapter 6",
-        "I have stopped logging it as a fault.\n\nIt comes a little closer on the nights I keep the array quiet, and not at all on the nights I don't. I tested that eleven times, like Marit with the light switch, and then I was ashamed of myself and stopped.\n\nWren wrote that he wasn't waiting, he was keeping it company. I had that the wrong way round for a long time.\n\nKettle's on.",
+        "I have stopped logging it as a fault.\n\nIt comes a little closer on the nights I keep the array quiet, and not at all on the nights I don't. I tested that eleven times, like Marit with the light switch, and then I was ashamed of myself and stopped.\n\nWren wrote that he wasn't waiting, he was keeping it company. I had that the wrong way round for a long time.\n\nIf I want to know whether it's there, I KNOCK. It has to be night, and quiet, and it takes its time.\n\nKettle's on.",
         |a| a.progress.sixth.stage == crate::sixth::Stage::Done),
+    entry("closer", "Thirteen seconds", "Your notes", "Knock on a quiet night, after chapter 6",
+        "One tap. It counted to thirteen first, the way I did.\n\nI locked on to the patch afterwards and printed the fold. The small peak has moved again. Not much. If I hadn't laid the strips together I would have said it was the same.\n\nI've stopped working out the distance. It isn't a distance I'm measuring. It's how long somebody takes to walk over when you've said the door is open.",
+        |a| a.progress.sixth.answers >= 1),
+    entry("near", "As near as it comes", "Your notes", "Go on knocking",
+        "Seven answers. The small peak stands right behind the tall one and hasn't moved since.\n\nI thought it would come all the way. I had the second mug out. But I think this is where it stops: near enough to hear a knuckle on a floor plate, and not so near that anybody has to be frightened.\n\nThat's manners. I have known people with less.",
+        |a| a.progress.sixth.answers >= crate::sixth::CLOSEST),
+    entry("ripples", "The slow hum", "Station library", "Compare eight timed stars in the atlas",
+        "A gravitational wave squeezes space one way while it stretches it the other. A pulsar's ticks crossing it come early or late by a whisker. One star can't show it: stars wander for reasons of their own. But the wave passes us too, and nudges every star's ticks at once, in a pattern that depends only on the angle between them.\n\nSo you time a whole sky of clocks, for years, and compare them two by two.\n\nThe observatories that did it used much faster and steadier pulsars than these. Marit has written in the margin: 'We borrowed the idea. The sky won't mind.'",
+        |a| a.progress.ripples.claimed),
+    entry("unmoved", "The one that holds still", "Your notes", "Compare the stars, and time the anomaly",
+        "I put the patch in with the others, to see how it rides the waves.\n\nIt doesn't. Every star in the sky shivers as the ripple goes by, and the patch ticks on like a ruler.\n\nA good clock couldn't do that. The best clock there could be would still shiver, because the ripple is in the space between. Somebody is correcting for it before it leaves. And the correction is different for every place you might listen from.\n\nSo they aren't only keeping the time. They're keeping it for here.",
+        |a| a.progress.ripples.claimed && a.progress.timing.finished(crate::timing::ANOMALY)),
 ];
 
 pub struct Medal {
@@ -345,6 +358,7 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "voices", name: "Two Voices", how: "Read the second letter", earned: |a| a.progress.message.second.read },
     Medal { id: "jove", name: "Weather Forecaster", how: "Forecast a storm on Jupiter", earned: |a| !a.progress.jupiter.recorded.is_empty() },
     Medal { id: "joves", name: "Io's Timetable", how: "Record all three kinds", earned: |a| a.progress.jupiter.recorded.len() == crate::jupiter::REGIONS.len() },
+    Medal { id: "ripples", name: "Slow Ripples", how: "Compare eight timed stars", earned: |a| a.progress.ripples.claimed },
     Medal { id: "company", name: "Company", how: "Finish chapter 6", earned: |a| a.progress.sixth.stage == crate::sixth::Stage::Done },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },

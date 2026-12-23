@@ -108,6 +108,8 @@ pub struct LunarTerminalApp {
     pub(crate) confirm_new: bool,
     /// The newest save on disk and a line describing it.
     pub(crate) saved_game: Option<(String, String)>,
+    /// How far chapter 6 has come in that game.
+    pub(crate) saved_stage: crate::sixth::Stage,
     autosave_path: Option<PathBuf>,
     since_autosave_sec: f32,
     pub last_frame_time: f64,
@@ -160,6 +162,12 @@ fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
     })
 }
 
+/// How far chapter 6 has come in the save at `path`.
+fn stage_in(path: &str) -> crate::sixth::Stage {
+    let snap = fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<SaveSnapshot>(&s).ok());
+    snap.map(|s| s.progress.sixth.stage).unwrap_or_default()
+}
+
 impl LunarTerminalApp {
     const VAULT_COORDS_KM: [[f32; 2]; 3] = [[0.0, 32.0], [-30.0, -14.0], [28.0, -18.0]];
 
@@ -175,6 +183,7 @@ impl LunarTerminalApp {
         app.game_started = false;
         app.autosave_path = Some(AUTOSAVE.into());
         app.saved_game = newest_save(&[AUTOSAVE.into(), "daedalus_state.json".into()]);
+        app.saved_stage = app.saved_game.as_ref().map(|(path, _)| stage_in(path)).unwrap_or_default();
         app
     }
 
@@ -292,6 +301,7 @@ impl LunarTerminalApp {
             game_started: true,
             confirm_new: false,
             saved_game: None,
+            saved_stage: Default::default(),
             autosave_path: None,
             since_autosave_sec: 0.0,
             last_frame_time: 0.0,
@@ -1305,7 +1315,7 @@ impl LunarTerminalApp {
                         // With the sixth mast up, the anomaly's beat has a faint echo.
                         let echo = self.progress.sixth.has_mast()
                             && src.is_anomaly()
-                            && (0.0..duty).contains(&(phase - crate::sixth::ECHO_NOW));
+                            && (0.0..duty).contains(&(phase - self.progress.sixth.echo()));
                         let pulse_envelope = if phase < duty {
                             smear_factor
                         } else if echo {
@@ -1492,6 +1502,7 @@ impl LunarTerminalApp {
             "TIME" => self.start_timing(),
             "PRINT" => self.print_strip(),
             "KNOCK" => self.knock(),
+            "COMPARE" => self.open_ripples(),
             "JUPITER" => self.aim_at_jupiter(),
             "FORECAST" if parts.len() == 2 => {
                 if let Ok(sec) = parts[1].parse::<f32>() {
@@ -1552,7 +1563,7 @@ impl LunarTerminalApp {
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
-                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | JUPITER | FORECAST <SECONDS>");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | COMPARE | JUPITER | FORECAST <SECONDS>");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
@@ -4840,6 +4851,17 @@ mod tests {
         app.archive_strips = true;
         app.switch_mode(InstrumentMode::Archive);
         shoot("strips", &mut app);
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        app.on_title = true;
+        shoot("title-company", &mut app);
+        app.on_title = false;
+        for star in pulsars::ATLAS.iter().take(10) {
+            app.progress.timing.points.insert(star.name.into(), vec![0.0; crate::timing::POINTS]);
+        }
+        app.execute_command("COMPARE");
+        shoot("ripples-raw", &mut app);
+        app.fit_ripples();
+        shoot("ripples", &mut app);
         app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Knocking);
         app.switch_mode(InstrumentMode::Seismometer);
         shoot("knocking", &mut app);
@@ -5321,6 +5343,91 @@ mod tests {
         assert!(level(&app).0 > 0.0 && level(&app).0 < near);
         app.set_room_sounds(false);
         assert_eq!(AudioBridge::load_f32(&app.audio_bridge.motor), 0.0);
+    }
+
+    #[test]
+    fn test_eight_timed_stars_show_the_gravitational_waves() {
+        use crate::ripples::{NEED, PAGE};
+        let ctx = theme::context();
+        for seed in 0..6 {
+            let mut app = offline_app_with(random_anomaly(seed));
+            app.tutorial.active = false;
+            app.execute_command("COMPARE");
+            assert_eq!(app.atlas_pick, PAGE);
+            draw_frames(&mut app, &ctx, 2);
+            // Any eight stars will do.
+            let finish = |app: &mut LunarTerminalApp, k: usize| {
+                let name = pulsars::ATLAS[(k * 5 + seed as usize) % pulsars::ATLAS.len()].name;
+                app.progress.timing.points.insert(name.into(), vec![0.0; crate::timing::POINTS]);
+            };
+            (1..NEED).for_each(|k| finish(&mut app, k));
+            app.fit_ripples();
+            app.claim_ripples();
+            assert!(!app.progress.ripples.claimed, "claimed with too few");
+            finish(&mut app, NEED);
+            assert_eq!(app.star_pairs().len(), NEED * (NEED - 1) / 2);
+            (app.progress.ripples.clock, app.progress.ripples.orbit) = (0.0, 0.0);
+            app.claim_ripples();
+            assert!(!app.progress.ripples.claimed, "claimed with the errors still in");
+            draw_frames(&mut app, &ctx, 2);
+            app.fit_ripples();
+            app.claim_ripples();
+            assert!(app.progress.ripples.claimed);
+            assert!(app.card.take().is_some_and(|c| c.title == "Slow ripples"));
+            wait(&mut app, 0.1);
+            assert!(has_medal(&app, "ripples") && has_entry(&app, "ripples") && !has_entry(&app, "unmoved"));
+            app.progress.timing.points.insert(crate::timing::ANOMALY.into(), vec![0.0; crate::timing::POINTS]);
+            wait(&mut app, 0.1);
+            assert!(has_entry(&app, "unmoved"));
+        }
+    }
+
+    #[test]
+    fn test_after_chapter_six_a_knock_is_answered_on_quiet_nights() {
+        use crate::sixth::{Sixth, Stage, CLOSEST, ECHO_NOW};
+        let mut app = night_app(5);
+        app.campaign.campaign_complete = true;
+        app.progress.incidents = crate::incidents::Incidents::only_left("none");
+        app.progress.sixth = Sixth::at(Stage::Done);
+        // The Earth is over the rim now and then; start just after it has gone.
+        let quiet = |a: &LunarTerminalApp| a.is_quiet() && !a.facility.transmitting;
+        let settle = |a: &mut LunarTerminalApp| {
+            run_until(a, "the Earth to rise", 400.0, |a| a.earth_leak() > 0.0);
+            run_until(a, "quiet", 200.0, quiet);
+        };
+        settle(&mut app);
+        app.execute_command("KNOCK");
+        wait(&mut app, 12.0);
+        assert_eq!(log_count(&app, "ONE TAP"), 0);
+        wait(&mut app, 2.0);
+        assert_eq!((log_count(&app, "ONE TAP"), app.progress.sixth.answers), (1, 1));
+        assert!(has_entry(&app, "closer") && !has_entry(&app, "near"));
+        assert!(app.progress.sixth.echo() < ECHO_NOW);
+        // Not again at once
+        app.execute_command("KNOCK");
+        wait(&mut app, 15.0);
+        assert_eq!(app.progress.sixth.answers, 1);
+        // Nor by day
+        settle(&mut app);
+        app.truth.mission_time_sec = noon_and_midnight().0;
+        app.execute_command("KNOCK");
+        wait(&mut app, 15.0);
+        assert_eq!(app.progress.sixth.answers, 1);
+
+        app.progress.sixth.answers = CLOSEST;
+        let nearest = app.progress.sixth.echo();
+        assert!(nearest > 0.13, "the echo has run into the pulse");
+        app.progress.sixth.answers = CLOSEST + 5;
+        assert_eq!(app.progress.sixth.echo(), nearest);
+        wait(&mut app, 0.1);
+        assert!(has_entry(&app, "near"));
+
+        // The title screen knows from the save.
+        let path = temp_file("company.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        assert_eq!(stage_in(path.to_str().unwrap()), Stage::Done);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(stage_in("/nowhere.json"), Stage::Waiting);
     }
 
     #[test]

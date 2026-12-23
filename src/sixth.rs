@@ -26,6 +26,11 @@ const RAISE_SEC: f32 = 20.0;
 /// How long after its beat the echo comes, as a share of the beat: tonight, and in Wren's day.
 pub const ECHO_NOW: f32 = 0.22;
 const ECHO_THEN: f32 = 0.42;
+/// Answers after which it comes no closer, and how much closer each one brings it.
+pub const CLOSEST: u32 = 7;
+const STEP: f32 = 0.01;
+/// Seconds of play between one answer and the next.
+const REST_SEC: f64 = 240.0;
 /// How well the strips have to be lined up, as a share of a beat.
 const LINED_UP: f32 = 0.03;
 
@@ -54,6 +59,13 @@ pub struct Sixth {
     /// Mission time the player last knocked.
     knocked_at: f64,
     raising_sec: f32,
+    /// Knocks answered since the chapter ended.
+    pub answers: u32,
+    /// Mission time of the next answer, if one is coming, and of the last.
+    answer_due: Option<f64>,
+    answered_at: f64,
+    /// Play time before which it stays silent.
+    rests_until: f64,
 }
 
 impl Sixth {
@@ -66,13 +78,18 @@ impl Sixth {
         self.stage >= Stage::Print
     }
 
+    /// How long after its beat the echo comes, as a share of the beat.
+    pub fn echo(&self) -> f32 {
+        ECHO_NOW - STEP * self.answers.min(CLOSEST) as f32
+    }
+
     pub fn motion(&self, now: f64) -> f32 {
         let theirs = if self.stage == Stage::Knocking && self.taps > 0 {
             tap_motion(now - tap_time(self.round, self.taps - 1))
         } else {
             0.0
         };
-        theirs + tap_motion(now - self.knocked_at)
+        theirs + tap_motion(now - self.knocked_at) + tap_motion(now - self.answered_at)
     }
 }
 
@@ -153,6 +170,7 @@ impl LunarTerminalApp {
             Stage::Waiting => self.await_company(),
             Stage::Knocking => self.update_knocking(),
             Stage::Footing => self.update_footing(dt),
+            Stage::Done => self.update_answer(),
             _ => {}
         }
     }
@@ -201,11 +219,40 @@ impl LunarTerminalApp {
         }
     }
 
+    /// Night, and the station keeping still.
+    fn may_answer(&self) -> bool {
+        self.is_quiet() && !self.facility.transmitting
+    }
+
+    fn update_answer(&mut self) {
+        let Some(due) = self.progress.sixth.answer_due else { return };
+        let now = self.truth.mission_time_sec;
+        if !self.may_answer() {
+            self.progress.sixth.answer_due = None;
+        } else if now >= due {
+            let s = &mut self.progress.sixth;
+            s.answer_due = None;
+            s.answered_at = now;
+            s.answers += 1;
+            s.rests_until = self.progress.played_sec + REST_SEC;
+            self.audio_bridge.trigger_cue(UiSoundCue::Tap);
+            self.push_log("SEISMIC: ONE TAP, ALL THREE VAULTS AT ONCE. NO SOURCE");
+        }
+    }
+
     pub(crate) fn knock(&mut self) {
         let now = self.truth.mission_time_sec;
         self.audio_bridge.trigger_cue(UiSoundCue::Tap);
         let s = &mut self.progress.sixth;
         s.knocked_at = now;
+        if s.stage == Stage::Done {
+            let rested = self.progress.played_sec >= s.rests_until;
+            if rested && s.answer_due.is_none() && self.may_answer() {
+                self.progress.sixth.answer_due = Some(now + ANSWER_SEC);
+            }
+            self.push_log("YOU KNOCK ON THE FLOOR PLATE, AND LISTEN");
+            return;
+        }
         if s.stage != Stage::Knocking {
             self.push_log("YOU KNOCK ON THE FLOOR PLATE. THE VAULTS HEAR IT. NOTHING ANSWERS");
             return;

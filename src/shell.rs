@@ -211,6 +211,14 @@ impl LunarTerminalApp {
                         ui.painter().text(clock.center(), Align2::CENTER_CENTER, time, display_font(14.0), AMBER);
                         ui.label(mono(format!("UTC {day:02}/{month:02}"), 10.0, ENGRAVE_DIM));
                         switch(ui, &mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
+                        // The operator's mug, and later somebody else's
+                        if ui.available_width() > 90.0 {
+                            let (shelf, _) = ui.allocate_exact_size(Vec2::new(70.0, 40.0), egui::Sense::hover());
+                            mug(ui.painter(), shelf.left_bottom() + Vec2::new(46.0, -4.0), Color32::from_rgb(232, 228, 216));
+                            if self.progress.sixth.stage == crate::sixth::Stage::Done {
+                                mug(ui.painter(), shelf.left_bottom() + Vec2::new(14.0, -4.0), Color32::from_rgb(74, 96, 104));
+                            }
+                        }
                     });
                 });
             });

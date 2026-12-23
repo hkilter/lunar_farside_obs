@@ -208,7 +208,7 @@ impl CampaignManager {
              IN THE CRATER     {}/{}  found by Perdix\n\
              BURSTS            {}/{}  recorded\n\
              JUPITER           {}/{}  storms forecast\n\
-             TIMED             {} pulsars, six sessions each\n\
+             TIMED             {} pulsars{}, six sessions each\n\
              NIGHTLY LISTS     {} finished, best run {}\n\
              {rule}\n\
              BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
@@ -231,6 +231,7 @@ impl CampaignManager {
             progress.jupiter.recorded.len(),
             crate::jupiter::REGIONS.len(),
             progress.timing.stars_finished(),
+            if progress.ripples.claimed { ", rippling together" } else { "" },
             progress.nightly.nights,
             progress.nightly.best,
             facility.battery_wh / facility.battery_capacity_wh * 100.0,

@@ -7,6 +7,7 @@ use crate::message::{
 };
 use crate::timing::{self, DWELL_SEC, POINTS};
 use crate::pulsars::ATLAS;
+use crate::ripples;
 use crate::story::{ENTRIES, MEDALS};
 use crate::theme::*;
 use crate::transit::{Verdict, STARS};
@@ -125,6 +126,17 @@ impl LunarTerminalApp {
         p.circle_stroke(beam, 15.0, Stroke::new(1.2, GREEN));
         p.circle_filled(beam, 1.8, GREEN);
 
+        let together = self.atlas_pick == ripples::PAGE;
+        if together {
+            // Every pair, amber where the two drift alike and blue where they drift apart
+            let r = &self.progress.ripples;
+            for q in self.star_pairs() {
+                let alike = q.alike - r.clock - r.orbit * q.deg.to_radians().cos();
+                let color = if alike > 0.0 { AMBER } else { BLUE };
+                let ends = [at(q.a.0, q.a.1), at(q.b.0, q.b.1)];
+                p.line_segment(ends, Stroke::new(1.0, color.gamma_multiply((alike.abs() * 1.4).clamp(0.06, 0.7))));
+            }
+        }
         let click = ui.interact(map, ui.id().with("atlas_map"), egui::Sense::click());
         let mouse = click.interact_pointer_pos().filter(|_| click.clicked());
         let t = self.truth.mission_time_sec;
@@ -154,7 +166,7 @@ impl LunarTerminalApp {
         if mouse.is_some_and(|m| m.distance(c) < 18.0) {
             self.atlas_pick = ATLAS.len();
         }
-        let picked = self.atlas_pick >= ATLAS.len();
+        let picked = self.atlas_pick == ATLAS.len();
         // Jupiter, and Io going round it
         let storming = crate::jupiter::storm(self.progress.played_sec).is_some();
         p.circle_filled(c, 5.0, if storming { AMBER } else { DIM });
@@ -167,6 +179,15 @@ impl LunarTerminalApp {
         p.rect_stroke(map, 0.0, Stroke::new(1.0, EDGE));
         corners(&p, map, 10.0, Stroke::new(1.0, AMBER));
 
+        let place = Rect::from_min_size(map.left_bottom() + Vec2::new(12.0, -54.0), Vec2::new(190.0, 26.0));
+        let label = mono(format!("ALL TOGETHER  {}/{}", self.progress.timing.stars_finished(), ripples::NEED), 11.0, if together { TEXT } else { GREEN });
+        if ui.put(place, egui::Button::new(label)).on_hover_text("Compare every pair of stars timed to the end").clicked() {
+            self.atlas_pick = ripples::PAGE;
+        }
+        if together {
+            egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| self.draw_ripples(ui));
+            return;
+        }
         if picked {
             egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| self.draw_jupiter(ui));
             return;

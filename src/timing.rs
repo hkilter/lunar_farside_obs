@@ -171,6 +171,10 @@ impl LunarTerminalApp {
         if n >= POINTS {
             self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
             self.card = Some(verdict_card(&s.name));
+            let (stars, need) = (self.progress.timing.stars_finished(), crate::ripples::NEED);
+            if s.name != ANOMALY && !self.progress.ripples.claimed {
+                self.push_log(&format!("TIMING: {stars} STARS TIMED TO THE END, {need} NEEDED TO 'COMPARE' THEM ALL"));
+            }
         } else {
             self.notify("TIMING", &format!("{} session {n} of {POINTS}", s.name), BLUE);
         }

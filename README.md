@@ -52,6 +52,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **Pulsar timing.** Lock on to a pulsar and type `TIME` (or press TIME IT in the atlas). Six
   sessions show what the star is doing. It works on the calibration star and the anomaly too.
   The station clock must be close: `CALIBRATE CLOCK`.
+- **Gravitational waves.** Time eight pulsars to the end and `COMPARE` them (ALL TOGETHER in the
+  atlas). Take out the errors of the station clock and of the Moon's orbit, and see whether the
+  pairs that are left follow the curve a gravitational wave would draw.
 - **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
@@ -71,7 +74,7 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **Quiet nights.** After chapter 2, keep an eye on the log at night.
 - **A second letter.** If you answered, keep listening.
 - **A sixth chapter.** It begins some minutes after the story has ended, whichever way it ended, in
-  old saves too.
+  old saves too. The station is a little different afterwards, and on a quiet night you can `KNOCK`.
 - **Tonight's list.** After the story there are three small things to observe each day, the same
   for everyone, new at midnight UTC. `TONIGHT` says how. Finishing lists on consecutive days is
   a run.
@@ -84,6 +87,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   pulsar's timing shows. The bursts' arrival here, and how long they take to cross the band, are
   the game's.
 - The shortwave broadcast bands the Earth leaks at.
+- The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
+  has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
+  years or more. The measurements here are made up to follow the curve.
 - Why Jupiter storms, roughly where its three regions are, and how its day compares with Io's
   month. They run 240 times faster here, they don't follow today's real storms, and Jupiter keeps
   one place in the sky.
@@ -114,7 +120,7 @@ cargo test
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter and play the sixth chapter.
+forecast a storm on Jupiter, play the sixth chapter and find gravitational waves.
 
 ## The look
 

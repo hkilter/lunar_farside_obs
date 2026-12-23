@@ -17,6 +17,7 @@ mod nightly;
 mod observatory;
 mod pulsars;
 mod recorder;
+mod ripples;
 mod screens;
 mod shell;
 #[cfg(test)]

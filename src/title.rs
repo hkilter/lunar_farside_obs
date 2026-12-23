@@ -2,6 +2,7 @@
 
 use crate::app::LunarTerminalApp;
 use crate::story::{chapter_name, GAME_NAME};
+use crate::sixth::Stage;
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
 use std::f32::consts::TAU;
@@ -14,8 +15,8 @@ fn scatter(n: u32) -> f32 {
 }
 
 /// Stars, the Milky Way, the Moon's edge and the array. One star beats like the calibration
-/// pulsar.
-pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64) {
+/// pulsar. `stage` is how far chapter 6 has come: it adds a sixth dish, and then a lit window.
+pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64, stage: Stage) {
     p.rect_filled(r, 0.0, Color32::from_rgb(5, 6, 11));
     let at = |x: f32, y: f32| Pos2::new(r.left() + x * r.width(), r.top() + y * r.height());
     let drift = (time * 0.0006).fract() as f32;
@@ -111,8 +112,24 @@ pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64) {
         p.add(egui::epaint::EllipseShape::filled(c + shift * 1.3, size * 0.7, Color32::from_rgb(22, 22, 25)));
     }
 
-    // Five dishes, all turned toward the beating star, with slow red lamps
-    for (n, (x, size)) in [(0.60, 1.0), (0.665, 0.72), (0.715, 0.55), (0.80, 0.84), (0.875, 0.62)].into_iter().enumerate() {
+    if stage == Stage::Done {
+        // The station itself, with the light left on
+        let foot = at(0.945, ground(0.945) + 0.008);
+        let (w, h) = (r.width() * 0.036, r.height() * 0.034);
+        let hut = Rect::from_min_max(foot - Vec2::new(w / 2.0, h), foot + Vec2::new(w / 2.0, 0.0));
+        p.rect_filled(hut, egui::Rounding { nw: h * 0.7, ne: h * 0.7, sw: 0.0, se: 0.0 }, Color32::from_rgb(38, 40, 50));
+        p.hline(hut.left() + h * 0.6..=hut.right() - h * 0.6, hut.top(), Stroke::new(1.0, Color32::from_rgb(110, 106, 102)));
+        let window = Rect::from_center_size(hut.center() + Vec2::new(-w * 0.12, h * 0.05), Vec2::new(w * 0.16, h * 0.26));
+        for (grow, alpha) in [(9.0, 10), (5.0, 18), (2.0, 40)] {
+            p.rect_filled(window.expand(grow), grow, Color32::from_rgba_unmultiplied(255, 190, 100, alpha));
+        }
+        p.rect_filled(window, 1.0, Color32::from_rgb(255, 214, 140));
+    }
+
+    // Five dishes, or six, all turned toward the beating star, with slow red lamps
+    let dishes = [(0.60, 1.0), (0.665, 0.72), (0.715, 0.55), (0.80, 0.84), (0.875, 0.62), (0.535, 0.78)];
+    let up = if stage >= Stage::Print { 6 } else { 5 };
+    for (n, (x, size)) in dishes.into_iter().take(up).enumerate() {
         let base = at(x, ground(x) + 0.004);
         let h = r.height() * 0.085 * size;
         let dark = Color32::from_rgb(17, 19, 26);
@@ -141,7 +158,8 @@ impl LunarTerminalApp {
         let mut action = None;
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let r = ui.max_rect();
-            paint_sky(ui.painter(), r, time);
+            let stage = if self.game_started { self.progress.sixth.stage } else { self.saved_stage };
+            paint_sky(ui.painter(), r, time, stage);
             let left = r.left() + r.width() * 0.075;
             let top = r.top() + r.height() * 0.15;
             let p = ui.painter();
