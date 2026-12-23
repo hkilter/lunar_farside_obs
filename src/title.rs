@@ -211,8 +211,8 @@ impl LunarTerminalApp {
                 resp.clicked()
             };
             if self.game_started {
-                let note = if self.progress.sixth.running() {
-                    format!("Chapter 6: {}", chapter_name(6))
+                let note = if let Some(late) = self.progress.late_chapter() {
+                    format!("Chapter {late}: {}", chapter_name(late))
                 } else if self.progress.message.ending.is_some() {
                     "Free observing".to_string()
                 } else {

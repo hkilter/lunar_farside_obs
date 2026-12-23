@@ -22,6 +22,7 @@ mod pulsars;
 mod recorder;
 mod ripples;
 mod screens;
+mod seventh;
 mod shell;
 #[cfg(test)]
 mod shots;

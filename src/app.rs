@@ -151,8 +151,8 @@ fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
     saves.into_iter().rev().find_map(|(_, path)| {
         let snap: SaveSnapshot = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
         let chapter = if snap.campaign.chapter_completed[3] { 5 } else { snap.campaign.chapter };
-        let note = if snap.progress.sixth.running() {
-            format!("Chapter 6: {}", story::chapter_name(6))
+        let note = if let Some(late) = snap.progress.late_chapter() {
+            format!("Chapter {late}: {}", story::chapter_name(late))
         } else if snap.progress.message.ending.is_some() {
             "Free observing".into()
         } else {
@@ -560,7 +560,9 @@ impl LunarTerminalApp {
         }
         let played = self.progress.played_sec;
         let second = &mut self.progress.message.second;
-        if self.progress.message.echo_heard && second.due_at.is_none() {
+        // Without an answer it comes after chapter 6: a knock will do instead.
+        let knocked = self.progress.sixth.stage == crate::sixth::Stage::Done;
+        if (self.progress.message.echo_heard || knocked) && second.due_at.is_none() {
             second.due_at = Some(played + message::SECOND_AFTER_SEC);
         }
         if !second.announced && second.due_at.is_some_and(|t| played > t) {
@@ -568,7 +570,7 @@ impl LunarTerminalApp {
             self.progress.message.open_page = message::TAB_SECOND;
             self.switch_mode(InstrumentMode::Decoder);
             self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
-            self.card = Some(story::second_letter_card());
+            self.card = Some(if self.progress.message.echo_heard { story::second_letter_card() } else { story::unasked_letter_card() });
             self.push_log("EVENT [MESSAGE]: THE ANOMALY IS TICKING AGAIN, AND THERE IS MORE UNDER IT. LOCK ON AND RECORD");
             self.autosave();
         }
@@ -778,11 +780,12 @@ impl LunarTerminalApp {
         out.push_str("DAEDALUS-01 // LUNAR FAR-SIDE OBSERVATORY TELEMETRY & MISSION LOG\n");
         out.push_str("====================================================================\n");
         out.push_str(&format!(
-            "MET: {:.1}s | CHAPTER: {}/5 | ANOMALY STAGE: {} | UPLINKS: {}/3\n",
+            "MET: {:.1}s | CHAPTER: {}/5 | ANOMALY STAGE: {} | UPLINKS: {}/{}\n",
             self.truth.mission_time_sec,
             self.campaign.chapter,
             self.anomaly.stage,
             self.comms.uplink_verified_count,
+            self.comms.directives.len(),
         ));
         out.push_str("--------------------------------------------------------------------\n");
         for line in &self.logs {
@@ -1095,6 +1098,7 @@ impl LunarTerminalApp {
             ),
             3 => "TYPE 'REPLY SIGMA-42' TO REPORT WHAT YOU FOUND".into(),
             _ if self.progress.sixth.running() => self.sixth_hint().unwrap_or_default(),
+            _ if self.progress.seventh.chapter().is_some() => self.seventh_hint().unwrap_or_default(),
             _ if self.campaign.campaign_complete => {
                 let second = &self.progress.message.second;
                 if second.announced && (second.received as usize) < self.duet.stream.len() {
@@ -1105,6 +1109,9 @@ impl LunarTerminalApp {
                         "SECOND LETTER: LISTEN TO ONE VOICE AT A TIME, WIDTH {}, THEN PUT THE SOLID LINE AT THE TOP. DO IT FOR BOTH VOICES",
                         self.duet.width
                     );
+                }
+                if let Some(hint) = self.seventh_hint() {
+                    return hint;
                 }
                 let today = self.today();
                 let night = &self.progress.nightly;
@@ -1172,7 +1179,7 @@ impl LunarTerminalApp {
         }
         self.apply_live_feeds();
         self.update_eclipse(dt);
-        if self.progress.eclipse.relay_is_dark() {
+        if self.progress.eclipse.relay_is_dark() || self.is_off(crate::seventh::RELAY) {
             self.truth.l2_relay_elevation_deg = self.truth.l2_relay_elevation_deg.min(-1.0);
         }
         self.apply_real_flares();
@@ -1182,6 +1189,7 @@ impl LunarTerminalApp {
         self.update_rim();
         self.update_incidents(dt);
         self.update_sixth(dt);
+        self.update_seventh();
         self.update_jupiter(dt);
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
@@ -1521,6 +1529,8 @@ impl LunarTerminalApp {
             "COMPARE" => self.open_ripples(),
             "LOG" => self.log_command(&cmd[parts[0].len()..]),
             "LETTERS" => self.open_letters(),
+            "STANDBY" if parts.len() >= 2 => self.standby(&parts[1..].join(" ")),
+            "WAKE" if parts.len() == 2 => self.wake(parts[1]),
             "JUPITER" => self.aim_at_jupiter(),
             "FORECAST" if parts.len() == 2 => {
                 if let Ok(sec) = parts[1].parse::<f32>() {
@@ -1906,6 +1916,7 @@ impl LunarTerminalApp {
                         "SLEWING ARRAY TO RA {:.2} DEG, DEC {:.2} DEG",
                         self.inst.target_ra, self.inst.target_dec
                     ));
+                    self.aim_at_map_star();
                 }
             }
             "BFO" if parts.len() == 2 => {
@@ -2256,6 +2267,7 @@ impl LunarTerminalApp {
     }
 
     fn draw_blind_search_matrix(&mut self, ui: &mut egui::Ui) {
+        self.draw_hum(ui);
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
@@ -2836,10 +2848,12 @@ impl LunarTerminalApp {
 
     fn draw_ground_radar(&mut self, ui: &mut egui::Ui) {
         ui.label(theme::mono("GROUND RADAR", 11.0, AMBER));
-        let level = finds::radar(self.rover.pos_m, &self.progress.finds);
+        let off = self.is_off(crate::seventh::RADAR);
+        let level = if off { 0.0 } else { finds::radar(self.rover.pos_m, &self.progress.finds) };
         ui.add(egui::ProgressBar::new(level).desired_height(10.0).rounding(0.0).fill(if level > 0.75 { AMBER } else { BLUE }));
         let all = self.progress.finds.len() == finds::FINDS.len();
         let text = match level {
+            _ if off => "Switched off. Perdix is following his own tracks.",
             _ if all => "Nothing left to find. Perdix keeps looking.",
             l if l > 0.75 => "Very close.",
             l if l > 0.35 => "Something is out here.",
@@ -4898,6 +4912,47 @@ mod tests {
         app.switch_mode(InstrumentMode::Seismometer);
         shoot("knocking", &mut app);
 
+        // They are counting down, and the station hums
+        use crate::seventh;
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.campaign.campaign_complete = true;
+        app.anomaly.stage = 2;
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        app.progress.message.second.announced = true;
+        app.progress.message.second.read = true;
+        app.progress.message.second.received = app.duet.stream.len() as _;
+        app.progress.message.second.voice = 2;
+        app.progress.message.open_page = message::TAB_SECOND;
+        app.progress.seventh = seventh::Seventh::at(seventh::Stage::Map);
+        app.switch_mode(InstrumentMode::Decoder);
+        shoot("map-lines", &mut app);
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        for line in &seventh::LINES[..2] {
+            let star = pulsars::find(line.star).unwrap();
+            app.execute_command(&format!("SLEW {:.2} {:.2}", star.ra_deg, star.dec_deg));
+            app.execute_command(&format!("FOLD {:.4}", line.period_sec));
+            run_until(&mut app, "a lock", 120.0, |a| a.locked_target() == Some(line.star));
+            app.execute_command("PRINT");
+        }
+        app.card = None;
+        app.archive_tab = ArchiveTab::Strips;
+        app.switch_mode(InstrumentMode::Archive);
+        app.progress.seventh.day = 9;
+        shoot("lean", &mut app);
+        app.progress.seventh.day = seventh::DAY;
+        shoot("straight", &mut app);
+        app.progress.seventh = seventh::Seventh::at(seventh::Stage::Hum);
+        app.last_post();
+        app.execute_command("LETTERS");
+        shoot("last-post", &mut app);
+        app.letter_open += 1;
+        shoot("last-post-wren", &mut app);
+        app.switch_mode(InstrumentMode::BlindSearchMatrix);
+        shoot("hum", &mut app);
+        app.progress.seventh.off = [true, true, true, false];
+        shoot("hum-kettle", &mut app);
+
         // An eclipse, a night's worth of logbook, and post
         let mut app = night_app(3);
         app.tutorial.active = false;
@@ -5349,6 +5404,114 @@ mod tests {
         wait(&mut app, 1.0);
         assert!(app.progress.sixth.due_at.is_some_and(|t| t > app.progress.played_sec + 100.0));
         assert_eq!(app.progress.sixth.stage, Stage::Waiting);
+    }
+
+    #[test]
+    fn test_chapters_seven_and_eight_can_be_played_to_their_end() {
+        use crate::recorder::Mark;
+        use crate::seventh::{Stage, DAY, LINES};
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.campaign.campaign_complete = true;
+        app.anomaly.stage = 2;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.progress.message.received = [9999.0; message::PAGE_COUNT];
+        app.progress.message.ending = Some(Ending::Listen);
+        app.progress.incidents = crate::incidents::Incidents::only_left("none");
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        app.execute_command("STANDBY RELAY");
+        assert!(!app.is_off(crate::seventh::RELAY), "switched off before there was a reason");
+
+        // Nothing was ever sent, and the second letter comes all the same.
+        wait(&mut app, 1.0);
+        assert!(app.progress.message.second.due_at.is_some());
+        app.progress.played_sec += 1000.0;
+        run_until(&mut app, "the second letter", 200.0, |a| a.progress.message.second.announced);
+        assert!(app.card.take().is_some_and(|c| c.title == "It has more to say"));
+        app.progress.message.second.read = true;
+        app.progress.message.second.received = app.duet.stream.len() as _;
+        assert!(app.objectives().iter().any(|o| o.0.contains("KNOCK")));
+
+        // The first answer takes thirteen seconds as ever, and the next one eleven.
+        for (answers, early, late) in [(1, 12.0, 2.0), (2, 10.0, 2.0)] {
+            app.progress.sixth.rest_is_over();
+            run_until(&mut app, "the Earth to rise", 400.0, |a| a.earth_leak() > 0.0);
+            run_until(&mut app, "quiet", 200.0, |a| a.is_quiet() && !a.facility.transmitting);
+            app.card = None;
+            app.execute_command("KNOCK");
+            wait(&mut app, early);
+            assert_eq!(app.progress.sixth.answers, answers - 1, "it came early");
+            wait(&mut app, late);
+            assert_eq!(app.progress.sixth.answers, answers);
+        }
+        run_until(&mut app, "chapter 7", 20.0, |a| a.progress.seventh.stage == Stage::Map);
+        assert!(app.card.take().is_some_and(|c| c.title == "Eleven"));
+        let ctx = theme::context();
+        app.switch_mode(InstrumentMode::Decoder);
+        draw_frames(&mut app, &ctx, 2);
+
+        for (n, line) in LINES.iter().enumerate() {
+            let star = pulsars::find(line.star).unwrap();
+            app.execute_command(&format!("SLEW {:.2} {:.2}", star.ra_deg, star.dec_deg));
+            app.switch_mode(InstrumentMode::VlfRadioArray);
+            // At our own number it stands straight and proves nothing.
+            app.execute_command(&format!("FOLD {:.4}", star.period_sec));
+            run_until(&mut app, "a lock at our number", 120.0, |a| a.locked_target() == Some(line.star));
+            app.execute_command("PRINT");
+            assert_eq!(app.progress.strips.iter().filter(|s| s.mark == Mark::Line).count(), n);
+            app.execute_command(&format!("FOLD {:.4}", line.period_sec));
+            run_until(&mut app, "a lock at theirs", 120.0, |a| a.locked_target() == Some(line.star));
+            app.execute_command("PRINT");
+            assert_eq!(app.progress.strips.iter().filter(|s| s.mark == Mark::Line).count(), n + 1);
+            app.card = None;
+            app.archive_tab = ArchiveTab::Strips;
+            app.switch_mode(InstrumentMode::Archive);
+            for (day, stood) in [(0, n), (DAY - 1, n), (DAY, n + 1)] {
+                app.progress.seventh.day = day;
+                draw_frames(&mut app, &ctx, 1);
+                assert_eq!(app.progress.seventh.stood.len(), stood, "{} on day {day}", line.star);
+            }
+        }
+        assert_eq!(app.progress.seventh.stage, Stage::Dated);
+        assert!(app.card.take().is_some_and(|c| c.title == "It was never their address"));
+
+        // Saved between the chapters, it goes on.
+        let path = temp_file("seventh.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        assert!(newest_save(&[path.clone()]).unwrap().1.contains("Chapter 8: Everything Off"));
+        fs::remove_file(&path).unwrap();
+
+        run_until(&mut app, "Earth", 900.0, |a| a.progress.seventh.stage == Stage::Asked);
+        app.card = None;
+        app.execute_command("DECRYPT");
+        app.execute_command("REPLY LAMBDA-13");
+        run_until(&mut app, "the reply to go", 900.0, |a| a.progress.seventh.stage == Stage::Hum);
+        app.execute_command("STANDBY RELAY");
+        assert!(!app.is_off(crate::seventh::RELAY), "the last post was not read");
+        app.execute_command("LETTERS");
+        for n in 0..2 {
+            app.letter_open = crate::letters::tests::COUNT + n;
+            draw_frames(&mut app, &ctx, 2);
+        }
+        app.execute_command("STANDBY TOASTER");
+        app.switch_mode(InstrumentMode::BlindSearchMatrix);
+        for thing in crate::seventh::THINGS {
+            assert_eq!(app.progress.seventh.stage, Stage::Hum);
+            app.execute_command(&format!("STANDBY {thing}"));
+            draw_frames(&mut app, &ctx, 2);
+        }
+        assert_eq!(app.progress.seventh.stage, Stage::Quiet);
+        app.card = None;
+        wait(&mut app, 0.1);
+        for id in ["date", "hum"] {
+            assert!(has_medal(&app, id), "{id}");
+        }
+        for id in ["address", "held", "humming"] {
+            assert!(has_entry(&app, id), "{id}");
+        }
+        app.execute_command("WAKE ALL");
+        assert_eq!(app.progress.seventh.off, [false; 4]);
     }
 
     #[test]

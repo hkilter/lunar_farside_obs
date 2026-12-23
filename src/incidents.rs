@@ -114,6 +114,9 @@ fn is_near(a: [f32; 2], b: [f32; 2]) -> bool {
 impl LunarTerminalApp {
     /// The masts report in at nightfall.
     pub(crate) fn roll_call(&mut self, one_more: bool) {
+        if self.is_off(crate::seventh::BEACONS) {
+            return;
+        }
         let mut line = String::from("MASTS: NIGHT ROLL CALL.");
         for (n, up) in self.inst.array_nodes_online.iter().enumerate() {
             line += &format!(" NODE {n} {}.", if *up { "OK" } else { "DOWN" });
@@ -140,7 +143,7 @@ impl LunarTerminalApp {
 
     fn may_happen(&self, id: &str) -> bool {
         match id {
-            "kettle" => self.facility.battery_wh > 1200.0,
+            "kettle" => self.facility.battery_wh > 1200.0 && !self.is_off(crate::seventh::KETTLE),
             // On its pad, and only once the player has driven it, or its archive note would give this away.
             "perdix" => {
                 self.rover.pos_m[0].hypot(self.rover.pos_m[1]) < 65.0

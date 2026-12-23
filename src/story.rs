@@ -43,6 +43,25 @@ pub struct Progress {
     pub logbook: crate::logbook::Logbook,
     pub letters: crate::letters::Letters,
     pub eclipse: crate::eclipse::Eclipse,
+    pub seventh: crate::seventh::Seventh,
+}
+
+impl Progress {
+    /// The chapter being played after the first five, if one is.
+    pub fn late_chapter(&self) -> Option<u8> {
+        if self.sixth.running() { Some(6) } else { self.seventh.chapter() }
+    }
+
+    pub fn late_chapters_done(&self) -> u8 {
+        use crate::seventh::Stage;
+        (self.sixth.stage == crate::sixth::Stage::Done) as u8 + (self.seventh.stage >= Stage::Dated) as u8 + (self.seventh.stage == Stage::Quiet) as u8
+    }
+
+    /// How many segments the mission strip has.
+    pub fn chapters_shown(&self) -> u8 {
+        let sixth = if self.sixth.stage > crate::sixth::Stage::Waiting { 6 } else { 5 };
+        self.seventh.reached().max(sixth)
+    }
 }
 
 pub struct Card {
@@ -85,6 +104,8 @@ pub fn chapter_name(chapter: u8) -> &'static str {
         3 => "Something Is Ticking",
         4 => "The Wrong Frames",
         6 => "Company",
+        7 => "Eleven",
+        8 => "Everything Off",
         _ => "The Hole in the Noise",
     }
 }
@@ -145,6 +166,20 @@ pub fn second_letter_card() -> Card {
         &[
             "The ticking is back in its old place, at its old beat, as if nothing had been said.",
             "But the strings under it are new, and they are twice as long as any page so far.",
+            "Lock on again. The decoder will write it down.",
+        ],
+        "LISTEN",
+    )
+}
+
+/// For a game in which nothing was sent back: the second letter comes all the same, after chapter 6.
+pub fn unasked_letter_card() -> Card {
+    Card::new(
+        "THE PATCH AGAIN",
+        "It has more to say",
+        &[
+            "You never sent it a picture. But you knocked, and it seems that counts.",
+            "The strings under the ticking are new, and they are twice as long as any page so far.",
             "Lock on again. The decoder will write it down.",
         ],
         "LISTEN",
@@ -289,7 +324,7 @@ pub const ENTRIES: &[Entry] = &[
         "If you can read the picture, you got further than I did. I had it on the desk for nine nights, and I was taken off the roster on the tenth.\n\nThey will tell you nobody asked for the decoder. I asked for it. I drew it on the plans myself the night after the first tick, before I'd told anyone why, and by the time they'd stopped listening to me it was already poured into the floor.\n\nThey could cross out a name. Nobody thought to cross out a desk.\n\nI was going to try twenty-three in the morning.\n\nT.W.",
         |a| a.progress.message.tape_solved),
     entry("wren", "Re: a chair", "Dov Kessler, engineering", "Find everything Wren left behind",
-        "So you found Tomas's chair.\n\nHe sat out there six hours a night with the suit radio off. He said the hiss was different in person. It isn't. It can't be, radio doesn't work like that, and I told him so, and then I carried the chair out for him because his hands were full.\n\nThe sixth footing was his as well. He wanted one mast that never moved, pointed at one place. I drilled the plate before anyone had said no.\n\nWhen they sent him home I asked what he'd been waiting for. He said, 'I wasn't waiting. I was keeping it company.'\n\nI should have left the chair where it was. Put it back if you can.\n\nD.K.",
+        "So you found Tomas's chair.\n\nHe sat out there six hours a night with the suit radio off. He said the hiss was different in person. It isn't. It can't be, radio doesn't work like that, and I told him so, and then I carried the chair out for him because his hands were full.\n\nThe sixth footing was his as well. He wanted one mast that never moved, pointed at one place. He told me he'd found level ground and that the plate was in, so I never drilled one. I took it that he had.\n\nWhen they sent him home I asked what he'd been waiting for. He said, 'I wasn't waiting. I was keeping it company.'\n\nI should have left the chair where it was. Put it back if you can.\n\nD.K.",
         |a| crate::finds::WREN.iter().all(|id| has_find(a, id))),
     entry("line", "A straight line", "Your notes", "Time the anomaly six times",
         "I timed thirteen dead stars and every one of them is running down. It is the most reliable thing about them.\n\nThen I timed this, and the points lie on a ruler.\n\nA clock that good is not left alone. Something measures it against a better one and nudges it, again and again, and has been doing so for at least as long as Marit and I have been looking. It is being looked after.\n\nI don't know why that is the part that makes it feel like company.",
@@ -301,7 +336,7 @@ pub const ENTRIES: &[Entry] = &[
         "Quiet night. Moved the array off the patch at 03:10 and back at 03:12.\n\nIt waited.",
         |a| a.progress.incidents.has("note")),
     entry("page4", "Two people", "Your notes", "Read the second letter",
-        "They sent the hole in the noise again, and put a second person in it.\n\nThen a map. I checked the fourteen lines against the atlas for an hour before I understood that they aren't our pulsars. Why would they be? It is drawn from where they are standing.\n\nSo now I have an address I can't read, from someone who drew me standing next to them.\n\nNobody on Earth has asked what the second letter says. Nobody on Earth knows there is one.",
+        "They sent the hole in the noise again, and put a second person in it.\n\nThen a map: fourteen lines from one point, no two the same length. I took it for theirs, the way home, drawn from where they are standing.\n\nSo now I have an address I can't read, from someone who drew me standing next to them. I've put it in a drawer, which is what you do with other people's maps.\n\nNobody on Earth has asked what the second letter says. Nobody on Earth knows there is one.",
         |a| a.progress.message.second.read),
     entry("recorder", "Paper", "Station manual, section 4", "Print a chart strip",
         "The recorder is older than the rest of the station and more use than most of it. PRINT puts whatever trace is on the screen on a strip of paper: the fold on F1, a minute and a half of the ground on F2, a planet's orbit on F3.\n\nThe strips hang in the archive, three at a time. Slide them along each other. A screen shows you one moment. Paper will show you two at once, and most of what anybody has ever discovered was the difference.\n\nPlease don't doodle on them.",
@@ -319,7 +354,7 @@ pub const ENTRIES: &[Entry] = &[
         "One tap. It counted to thirteen first, the way I did.\n\nI locked on to the patch afterwards and printed the fold. The small peak has moved again. Not much. If I hadn't laid the strips together I would have said it was the same.\n\nI've stopped working out the distance. It isn't a distance I'm measuring. It's how long somebody takes to walk over when you've said the door is open.",
         |a| a.progress.sixth.answers >= 1),
     entry("near", "As near as it comes", "Your notes", "Go on knocking",
-        "Seven answers. The small peak stands right behind the tall one and hasn't moved since.\n\nI thought it would come all the way. I had the second mug out. But I think this is where it stops: near enough to hear a knuckle on a floor plate, and not so near that anybody has to be frightened.\n\nThat's manners. I have known people with less.",
+        "Seven answers. The small peak stands right behind the tall one and hasn't moved since.\n\nI thought it would come all the way. I had the second mug out. But I think this is where it stops: near enough to hear a knuckle on a floor plate, and not so near that anybody has to be frightened.\n\nThat's manners. I have known people with less.\n\nThat is what I think tonight, anyway.",
         |a| a.progress.sixth.answers >= crate::sixth::CLOSEST),
     entry("ripples", "The slow hum", "Station library", "Compare eight timed stars in the atlas",
         "A gravitational wave squeezes space one way while it stretches it the other. A pulsar's ticks crossing it come early or late by a whisker. One star can't show it: stars wander for reasons of their own. But the wave passes us too, and nudges every star's ticks at once, in a pattern that depends only on the angle between them.\n\nSo you time a whole sky of clocks, for years, and compare them two by two.\n\nThe observatories that did it used much faster and steadier pulsars than these. Marit has written in the margin: 'We borrowed the idea. The sky won't mind.'",
@@ -336,6 +371,15 @@ pub const ENTRIES: &[Entry] = &[
     entry("gap", "The gap in the strip", "Your notes", "Print an eclipse just after the middle of it, once you know of the anomaly",
         "There is a gap in the middle of the strip. The rock was cracking every second or two, and then it wasn't, and then it was again.\n\nRock doesn't stop. I measured the gap against the rules on the paper. Thirteen seconds.\n\nI think that everyone was holding their breath. I can't say who I mean by everyone.",
         |a| a.progress.eclipse.gap_recorded),
+    entry("address", "Fourteen lines", "Your notes", "Find out what the second voice's map is for",
+        "I had it in a drawer for weeks. A map, and theirs.\n\nThey know these stars better than we do. They know how fast each one is running down, and they wrote every number as it will be, and not as it is. You can only do that for one night at a time. If you want to tell somebody a date, and you've no calendar in common, and no word for tomorrow, it's a very good way.\n\nAnd then the sky over one spot, so there could be no mistake about where.\n\nI've never had an invitation to my own house before.",
+        |a| a.progress.seventh.stage >= crate::seventh::Stage::Dated),
+    entry("held", "Without being told", "Ruza Tamm, Earth", "Answer DIR-113",
+        "You'll notice I haven't asked.\n\nI can hold the lander. I have told them it's a valve, and it will go on being a valve until I hear from you. You may switch off the relay as well, if it would help, but do think about it. Nobody has been that far from a voice before, not on purpose.\n\nWe were told nine times, politely. I should like to do one thing without being told.\n\nR.T.",
+        |a| a.progress.seventh.stage >= crate::seventh::Stage::Hum),
+    entry("humming", "Humming", "Your notes", "Switch off everything that can be heard on F5",
+        "The relay, the beacons, the radar. Each time a line sank, there was a smaller one behind it that I hadn't been able to see.\n\nThe last one was very thin and very steady and came from no direction at all. I went round with a torch. I looked behind things that haven't been moved since Wren.\n\nThere's a clock in the kettle. It has been telling the whole sky the time, and it's four minutes slow.",
+        |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet),
 ];
 
 pub struct Medal {
@@ -374,6 +418,8 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "company", name: "Company", how: "Finish chapter 6", earned: |a| a.progress.sixth.stage == crate::sixth::Stage::Done },
     Medal { id: "eclipse", name: "Wrong Side of the Moon", how: "Print the ground in an eclipse", earned: |a| a.progress.eclipse.recorded },
     Medal { id: "letters", name: "Good Correspondent", how: "Answer three letters", earned: |a| a.progress.letters.received.iter().filter(|r| r.reply.is_some()).count() >= 3 },
+    Medal { id: "date", name: "Save the Date", how: "Finish chapter 7", earned: |a| a.progress.seventh.stage >= crate::seventh::Stage::Dated },
+    Medal { id: "hum", name: "Lights Out", how: "Finish chapter 8", earned: |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },
 ];

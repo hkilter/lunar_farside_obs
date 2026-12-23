@@ -579,6 +579,7 @@ impl LunarTerminalApp {
             });
             if s.read {
                 ui.label(prose(DUET_MEANING, 17.0, TEXT));
+                self.draw_map_lines(ui);
                 return;
             }
             ui.label(prose(DUET_CLUE, 14.5, TEXT));

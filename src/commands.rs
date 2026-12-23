@@ -55,6 +55,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("COMPARE", "COMPARE", 0),
     cmd("LOG", "LOG [SOMETHING TO WRITE DOWN]", 0),
     cmd("LETTERS", "LETTERS", 0),
+    cmd("STANDBY", "STANDBY <WHAT TO SWITCH OFF>", 0),
+    cmd("WAKE", "WAKE <WHAT|ALL>", 0),
     cmd("JUPITER", "JUPITER", 0),
     cmd("FORECAST", "FORECAST <SECONDS>", 1),
 ];

@@ -64,6 +64,8 @@ pub struct Sixth {
     /// Mission time of the next answer, if one is coming, and of the last.
     answer_due: Option<f64>,
     answered_at: f64,
+    /// How long that answer takes.
+    answer_after: f64,
     /// Play time before which it stays silent.
     rests_until: f64,
 }
@@ -236,8 +238,10 @@ impl LunarTerminalApp {
             s.answered_at = now;
             s.answers += 1;
             s.rests_until = self.progress.played_sec + REST_SEC;
+            let after = s.answer_after;
             self.audio_bridge.trigger_cue(UiSoundCue::Tap);
             self.push_log("SEISMIC: ONE TAP, ALL THREE VAULTS AT ONCE. NO SOURCE");
+            self.heard_an_answer(after);
         }
     }
 
@@ -249,7 +253,9 @@ impl LunarTerminalApp {
         if s.stage == Stage::Done {
             let rested = self.progress.played_sec >= s.rests_until;
             if rested && s.answer_due.is_none() && self.may_answer() {
-                self.progress.sixth.answer_due = Some(now + ANSWER_SEC);
+                let after = self.answer_sec();
+                self.progress.sixth.answer_after = after;
+                self.progress.sixth.answer_due = Some(now + after);
             }
             self.push_log("YOU KNOCK ON THE FLOOR PLATE, AND LISTEN");
             return;
@@ -415,6 +421,11 @@ pub(crate) mod tests {
         /// Mission time when the player's knock is due.
         pub fn answer_due(&self) -> f64 {
             tap_time(self.round, GAPS.len()) + ANSWER_SEC
+        }
+
+        /// Lets the next knock be answered at once.
+        pub fn rest_is_over(&mut self) {
+            self.rests_until = 0.0;
         }
 
         pub fn at(stage: Stage) -> Self {

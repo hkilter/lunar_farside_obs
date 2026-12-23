@@ -109,6 +109,11 @@ impl LunarTerminalApp {
         once("knocking", p.sixth.stage >= Stage::Knocking, "Something is knocking on all three vaults.");
         once("mast", p.sixth.has_mast(), "The spare mast fits the sixth footing. Six masts now.");
         once("company", p.sixth.stage == Stage::Done, "Laid my strip under Wren's. The echo is closer than it was.");
+        use crate::seventh::Stage as Late;
+        once("eleven", p.seventh.stage >= Late::Eleven, "Knocked, and it was eleven. It has always been thirteen.");
+        once("date", p.seventh.stage >= Late::Dated, "They've said when. Twenty-three days.");
+        once("reply-113", p.seventh.stage >= Late::Hum, "Ruza Tamm is holding the lander, and didn't ask why.");
+        once("hum", p.seventh.stage >= Late::Quiet, "It was the kettle. Nothing on F5 now but sky.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
         once("eclipse-paper", p.eclipse.recorded, "Put an eclipse on paper, from the side that can't see it.");
@@ -139,7 +144,7 @@ impl LunarTerminalApp {
         add("tonight", p.nightly.nights, "Did everything on tonight's list.".into());
         add("answer", p.sixth.answers, "Knocked. It knocked back.".into());
         for (n, subject, reply) in p.letters.for_the_log() {
-            add(&format!("letter {n}"), 1, format!("A letter from Ilse: {subject}."));
+            add(&format!("letter {n}"), 1, format!("A letter from {subject}."));
             if let Some(reply) = reply {
                 add(&format!("reply {n}"), 1, format!("Wrote back. '{reply}'"));
             }

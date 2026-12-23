@@ -75,9 +75,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **Whoever was here before.** Three of Perdix's finds belong to somebody the records leave out.
   One of them goes in the decoder.
 - **Quiet nights.** After chapter 2, keep an eye on the log at night.
-- **A second letter.** If you answered, keep listening.
+- **A second letter.** If you answered, keep listening. If you didn't, it comes after chapter 6.
 - **A sixth chapter.** It begins some minutes after the story has ended, whichever way it ended, in
   old saves too. The station is a little different afterwards, and on a quiet night you can `KNOCK`.
+- **Chapters seven and eight.** Read the second letter, then `KNOCK` on quiet nights and count the
+  seconds until the answer.
 - **Letters from home.** Your sister Ilse writes after chapter 1, and seven times in all. There are
   three things to write back each time, and her next letter remembers which you chose. `LETTERS`
   opens them.
@@ -105,6 +107,8 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - Why Jupiter storms, roughly where its three regions are, and how its day compares with Io's
   month. They run 240 times faster here, they don't follow today's real storms, and Jupiter keeps
   one place in the sky.
+- That pulsars slow down, so that a beat can stand for a date. Real ones slow far too little for it
+  to show in twenty-three days; chapter 7 exaggerates it.
 - The height of the Sun at Daedalus crater, so day and night last two weeks each. `SUN NIGHT` and
   `SUN DAY` are for the impatient.
 - The dates of the total lunar eclipses, up to 2051, that they fall at midnight at Daedalus, and that
@@ -136,7 +140,7 @@ cargo test
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth chapter, find gravitational waves, answer
+forecast a storm on Jupiter, play the sixth, seventh and eighth chapters, find gravitational waves, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

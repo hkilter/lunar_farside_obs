@@ -212,8 +212,13 @@ impl CampaignManager {
              NIGHTLY LISTS     {} finished, best run {}\n\
              {rule}\n\
              BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
-             ORDERS ANSWERED {}/3   FALSE FRAMES QUARANTINED {}   DATA SENT {:.0} MB\n",
-            if progress.sixth.stage == crate::sixth::Stage::Done { ", AND ONE MORE" } else { "" },
+             ORDERS ANSWERED {}/{}   FALSE FRAMES QUARANTINED {}   DATA SENT {:.0} MB\n",
+            match progress.late_chapters_done() {
+                0 => "",
+                1 => ", AND ONE MORE",
+                2 => ", AND TWO MORE",
+                _ => ", AND THREE MORE",
+            },
             progress.played_sec / 60.0,
             progress.message.read.iter().filter(|r| **r).count(),
             cosmo.trough_snr,
@@ -239,6 +244,7 @@ impl CampaignManager {
             facility.radiator_health_pct,
             inst.array_nodes_online.iter().filter(|b| **b).count(),
             comms.uplink_verified_count,
+            comms.directives.len(),
             inspector.quarantined_count,
             facility.transmitted_mb,
         );
