@@ -1,6 +1,7 @@
 //! Small things that happen on quiet nights. Each comes once, sets off no alarm and is never explained.
 
 use crate::app::LunarTerminalApp;
+use crate::audio::UiSoundCue;
 use crate::finds::WREN;
 use crate::theme::scatter;
 use crate::weather::Phase;
@@ -15,7 +16,7 @@ const KETTLE_W: f32 = 60.0;
 /// How far Perdix goes, in metres.
 const TRIP_M: f32 = 110.0;
 /// Seconds between one tap and the next.
-const GAPS: [u32; 5] = [2, 3, 5, 7, 11];
+pub const GAPS: [u32; 5] = [2, 3, 5, 7, 11];
 
 /// In the order they come, as far as the story allows.
 const ALL: [&str; 6] = ["kettle", "rollcall", "perdix", "note", "shift", "knock"];
@@ -46,9 +47,23 @@ struct Knock {
     taps: usize,
 }
 
+/// When tap number `tap` of a round comes, counting from 0.
+pub fn tap_time(start: f64, tap: usize) -> f64 {
+    start + GAPS[..tap].iter().sum::<u32>() as f64
+}
+
+/// Ground motion `age_sec` after a tap.
+pub fn tap_motion(age_sec: f64) -> f32 {
+    if !(0.0..5.0).contains(&age_sec) {
+        return 0.0;
+    }
+    let age = age_sec as f32;
+    0.9 * (-age * 9.0).exp() * (age * 20.0).cos()
+}
+
 impl Knock {
     fn time_of(&self, tap: usize) -> f64 {
-        self.start + GAPS[..tap].iter().sum::<u32>() as f64
+        tap_time(self.start, tap)
     }
 }
 
@@ -72,8 +87,23 @@ impl Incidents {
     /// Ground motion from the last tap, the same at every vault.
     pub fn motion(&self, now: f64) -> f32 {
         let Some(knock) = self.knock.as_ref().filter(|k| k.taps > 0) else { return 0.0 };
-        let age = (now - knock.time_of(knock.taps - 1)) as f32;
-        0.7 * (-age * 9.0).exp() * (age * 40.0).cos()
+        tap_motion(now - knock.time_of(knock.taps - 1))
+    }
+
+    /// How far along the kettle is, 0 when it is off.
+    pub fn kettle(&self) -> f32 {
+        if self.kettle_left_sec > 0.0 { (1.0 - self.kettle_left_sec / KETTLE_SEC).clamp(0.01, 1.0) } else { 0.0 }
+    }
+
+    pub fn is_knocking(&self) -> bool {
+        self.knock.is_some()
+    }
+
+    /// The knocking has become the story's business.
+    pub fn skip_knock(&mut self) {
+        if !self.has("knock") {
+            self.seen.push("knock".into());
+        }
     }
 }
 
@@ -88,7 +118,7 @@ impl LunarTerminalApp {
         for (n, up) in self.inst.array_nodes_online.iter().enumerate() {
             line += &format!(" NODE {n} {}.", if *up { "OK" } else { "DOWN" });
         }
-        if one_more {
+        if one_more || self.progress.sixth.has_mast() {
             line += " NODE 5 OK.";
         }
         self.push_log(&line);
@@ -169,6 +199,7 @@ impl LunarTerminalApp {
         if *left > 0.0 {
             *left -= dt;
             if *left <= 0.0 {
+                self.audio_bridge.trigger_cue(UiSoundCue::Keystroke);
                 self.push_log("POWER: GALLEY CIRCUIT, 3 MIN. OPERATOR PRESENT: YES");
             }
         }
@@ -200,6 +231,7 @@ impl LunarTerminalApp {
             }
         } else if now >= knock.time_of(knock.taps) {
             knock.taps += 1;
+            self.audio_bridge.trigger_cue(UiSoundCue::Tap);
             self.push_log("SEISMIC: ONE TAP, ALL THREE VAULTS AT ONCE. NO SOURCE");
         }
     }

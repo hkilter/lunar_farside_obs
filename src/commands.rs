@@ -50,6 +50,10 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("TIME", "TIME", 0),
     cmd("MASTS", "MASTS <STOW|RAISE>", 0),
     cmd("TONIGHT", "TONIGHT", 0),
+    cmd("PRINT", "PRINT", 0),
+    cmd("KNOCK", "KNOCK", 0),
+    cmd("JUPITER", "JUPITER", 0),
+    cmd("FORECAST", "FORECAST <SECONDS>", 1),
 ];
 
 /// Usage text if a known command was given something other than numbers where it needs them.

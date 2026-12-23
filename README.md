@@ -31,9 +31,9 @@ guide; after that, the goals are listed under the tabs and **HINT** tells you wh
 | F10 | Clock | Clock and star tracker |
 | F11 | Comms | Orders from Earth |
 | F12 | Live | The Sun, Earth and space weather right now |
-| Shift+F1 | Atlas | Thirteen real pulsars to find, lock on to, and time |
+| Shift+F1 | Atlas | Thirteen real pulsars to find, lock on to, and time, and Jupiter's radio storms |
 | Shift+F2 | Decoder | Where messages are folded into pictures |
-| Shift+F3 | Archive | Notes, letters and commendations |
+| Shift+F3 | Archive | Notes, letters, commendations and chart strips |
 
 Every screen can also be opened by clicking its tab. Cmd and + or - (Ctrl on other systems) make
 everything larger or smaller.
@@ -42,7 +42,7 @@ everything larger or smaller.
 
 Everything can also be typed. Tab completes, the arrow keys recall, `HELP` lists them all. Some to
 start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER CLEAN`,
-`SUN NIGHT`, `HINT`, `DEBRIEF`.
+`SUN NIGHT`, `HINT`, `DEBRIEF`, `PRINT`.
 
 ## Beyond the story
 
@@ -52,6 +52,13 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **Pulsar timing.** Lock on to a pulsar and type `TIME` (or press TIME IT in the atlas). Six
   sessions show what the star is doing. It works on the calibration star and the anomaly too.
   The station clock must be close: `CALIBRATE CLOCK`.
+- **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
+  the planet and its moon Io are both in the right place. Slide the ring to where that next
+  happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
+  to record.
+- **The chart recorder.** `PRINT`, or the key beside HINT, puts the trace on the screen on paper: the
+  fold, the last 90 seconds of the ground, a planet's orbit and more. The archive keeps eight
+  strips. Pin up to three and drag them sideways to compare them.
 - **The Earth over the rim.** From chapter 4, the Moon's rocking lifts the Earth's edge over the
   crater rim for about a minute at a time. Its shortwave stations appear in the band and
   everything is noisier. The EARTH reading says when it is due.
@@ -63,6 +70,8 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   One of them goes in the decoder.
 - **Quiet nights.** After chapter 2, keep an eye on the log at night.
 - **A second letter.** If you answered, keep listening.
+- **A sixth chapter.** It begins some minutes after the story has ended, whichever way it ended, in
+  old saves too.
 - **Tonight's list.** After the story there are three small things to observe each day, the same
   for everyone, new at midnight UTC. `TONIGHT` says how. Finishing lists on consecutive days is
   a run.
@@ -75,6 +84,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   pulsar's timing shows. The bursts' arrival here, and how long they take to cross the band, are
   the game's.
 - The shortwave broadcast bands the Earth leaks at.
+- Why Jupiter storms, roughly where its three regions are, and how its day compares with Io's
+  month. They run 240 times faster here, they don't follow today's real storms, and Jupiter keeps
+  one place in the sky.
 - The height of the Sun at Daedalus crater, so day and night last two weeks each. `SUN NIGHT` and
   `SUN DAY` are for the impatient.
 - With **LIVE DATA** switched on: solar images, space weather, earthquakes, spacecraft contacts and
@@ -101,15 +113,16 @@ cargo test
 ```
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
-through a storm, read the second letter and finish a night's list.
+through a storm, read the second letter, finish a night's list,
+forecast a storm on Jupiter and play the sixth chapter.
 
 ## The look
 
-The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Bright writing and traces on the tube glow a little, as phosphor does. The tube warms up when a game starts, blinks between screens, and tears and fills with static in a proton storm or on a dying battery. SCAN LINES and GLOW can be switched off, and STEADY PICTURE stops everything that moves or flickers; the switches are on the title screen and at the bottom of the left panel. What the tube does by itself is in `src/tube.rs`. The colours, fonts and hardware parts are all in `src/theme.rs`, and the pictures the look was drawn from are in `ideas/`.
+The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Bright writing and traces on the tube glow a little, as phosphor does, and the moving traces on Seismic and Polar fade slowly. The TUBE key makes the phosphor green, amber or white. The tube warms up when a game starts, blinks between screens, and tears and fills with static in a proton storm or on a dying battery. SCAN LINES and GLOW can be switched off, and STEADY PICTURE stops everything that moves or flickers; the switches are on the title screen and at the bottom of the left panel. What the tube does by itself is in `src/tube.rs`. The colours, fonts and hardware parts are all in `src/theme.rs`, and the pictures the look was drawn from are in `ideas/`.
 
 The fonts are in `assets/fonts` and are built into the program: Michroma for titles, IBM Plex Mono for instruments and IBM Plex Sans for prose. All three are under the SIL Open Font License; the licence texts are beside them.
 
-The look before this one is kept on the git branch `backup/classic-interface`.
+The look before this one is kept at the git tag `classic-interface`.
 
 To see every screen without opening a window, this writes one picture per screen:
 

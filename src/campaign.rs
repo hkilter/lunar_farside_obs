@@ -196,7 +196,7 @@ impl CampaignManager {
         let report = format!(
             "DAEDALUS-01 OPERATOR'S REPORT\n{rule}\n\
              RANK              {rank}\n\
-             CHAPTERS          {done}/5 COMPLETED\n\
+             CHAPTERS          {done}/5 COMPLETED{}\n\
              TIME AT THE DESK  {:.0} min\n\
              {rule}\n\
              THE SIGNAL        {signal}\n\
@@ -207,11 +207,13 @@ impl CampaignManager {
              PLANETS           {}/{}  {}\n\
              IN THE CRATER     {}/{}  found by Perdix\n\
              BURSTS            {}/{}  recorded\n\
+             JUPITER           {}/{}  storms forecast\n\
              TIMED             {} pulsars, six sessions each\n\
              NIGHTLY LISTS     {} finished, best run {}\n\
              {rule}\n\
              BATTERY {:.0}%   BAY {:.0} K   RADIATORS {:.0}%   MASTS {}/5\n\
              ORDERS ANSWERED {}/3   FALSE FRAMES QUARANTINED {}   DATA SENT {:.0} MB\n",
+            if progress.sixth.stage == crate::sixth::Stage::Done { ", AND ONE MORE" } else { "" },
             progress.played_sec / 60.0,
             progress.message.read.iter().filter(|r| **r).count(),
             cosmo.trough_snr,
@@ -226,6 +228,8 @@ impl CampaignManager {
             FINDS.len(),
             progress.bursts.caught.len(),
             crate::bursts::BURSTS.len(),
+            progress.jupiter.recorded.len(),
+            crate::jupiter::REGIONS.len(),
             progress.timing.stars_finished(),
             progress.nightly.nights,
             progress.nightly.best,

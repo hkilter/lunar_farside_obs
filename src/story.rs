@@ -32,6 +32,11 @@ pub struct Progress {
     pub storm: crate::weather::Storm,
     pub nightly: crate::nightly::Nightly,
     pub incidents: crate::incidents::Incidents,
+    pub jupiter: crate::jupiter::Jupiter,
+    pub strips: Vec<crate::recorder::Strip>,
+    /// Something has been put on paper.
+    pub printed: bool,
+    pub sixth: crate::sixth::Sixth,
     /// The Earth has shown over the rim at least once.
     pub rim_seen: bool,
 }
@@ -75,6 +80,7 @@ pub fn chapter_name(chapter: u8) -> &'static str {
         2 => "Before the Stars",
         3 => "Something Is Ticking",
         4 => "The Wrong Frames",
+        6 => "Company",
         _ => "The Hole in the Noise",
     }
 }
@@ -293,6 +299,18 @@ pub const ENTRIES: &[Entry] = &[
     entry("page4", "Two people", "Your notes", "Read the second letter",
         "They sent the hole in the noise again, and put a second person in it.\n\nThen a map. I checked the fourteen lines against the atlas for an hour before I understood that they aren't our pulsars. Why would they be? It is drawn from where they are standing.\n\nSo now I have an address I can't read, from someone who drew me standing next to them.\n\nNobody on Earth has asked what the second letter says. Nobody on Earth knows there is one.",
         |a| a.progress.message.second.read),
+    entry("recorder", "Paper", "Station manual, section 4", "Print a chart strip",
+        "The recorder is older than the rest of the station and more use than most of it. PRINT puts whatever trace is on the screen on a strip of paper: the fold on F1, a minute and a half of the ground on F2, a planet's orbit on F3.\n\nThe strips hang in the archive, three at a time. Slide them along each other. A screen shows you one moment. Paper will show you two at once, and most of what anybody has ever discovered was the difference.\n\nPlease don't doodle on them.",
+        |a| a.progress.printed),
+    entry("jove", "The farmhand's car", "Station library", "Forecast a radio storm on Jupiter, in the atlas",
+        "Below forty megahertz Jupiter is sometimes the loudest thing in the sky after the Sun. From the ground you can only just hear it, through the hole the Earth's upper air leaves open. From here there is no upper air.\n\nThe storms aren't random. They come when one of three regions faces us and the moon Io is in the right part of its orbit, dragging its current through the field. Anyone with the two angles and a pencil can say when the next one is due.\n\nMarit has written beside this: 'Lovely to have something out there that is only weather.'",
+        |a| !a.progress.jupiter.recorded.is_empty()),
+    entry("sparemast", "Re: one mast, scrapped", "Dov Kessler, engineering", "Answer the knocking",
+        "All right. It wasn't scrap.\n\nTomas asked for six and the budget said five. I built six. I signed the last one out as damaged in transit and put it at the back of the store behind the drill bits, and for one night, before they came for him, it stood on that footing.\n\nI never asked what he heard. He came in at breakfast and washed two cups.\n\nIf you've got as far as looking for it: the bolts are in the left-hand drawer.\n\nD.K.",
+        |a| a.progress.sixth.stage >= crate::sixth::Stage::Footing),
+    entry("company", "Operator present: yes", "Your notes", "Finish chapter 6",
+        "I have stopped logging it as a fault.\n\nIt comes a little closer on the nights I keep the array quiet, and not at all on the nights I don't. I tested that eleven times, like Marit with the light switch, and then I was ashamed of myself and stopped.\n\nWren wrote that he wasn't waiting, he was keeping it company. I had that the wrong way round for a long time.\n\nKettle's on.",
+        |a| a.progress.sixth.stage == crate::sixth::Stage::Done),
 ];
 
 pub struct Medal {
@@ -325,6 +343,9 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "storm", name: "Storm Rider", how: "Hold a lock through a storm", earned: |a| a.progress.storm.ridden },
     Medal { id: "tape", name: "One Step Further", how: "Fold the old tape", earned: |a| a.progress.message.tape_solved },
     Medal { id: "voices", name: "Two Voices", how: "Read the second letter", earned: |a| a.progress.message.second.read },
+    Medal { id: "jove", name: "Weather Forecaster", how: "Forecast a storm on Jupiter", earned: |a| !a.progress.jupiter.recorded.is_empty() },
+    Medal { id: "joves", name: "Io's Timetable", how: "Record all three kinds", earned: |a| a.progress.jupiter.recorded.len() == crate::jupiter::REGIONS.len() },
+    Medal { id: "company", name: "Company", how: "Finish chapter 6", earned: |a| a.progress.sixth.stage == crate::sixth::Stage::Done },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },
 ];

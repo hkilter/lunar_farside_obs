@@ -152,7 +152,8 @@ impl LunarTerminalApp {
     }
 
     /// Everything that happens to the picture between drawing it and putting the glass in front.
-    pub(crate) fn finish_picture(&self, p: &Painter, glass: Rect, from: ShapeIdx) {
+    /// `bare` marks where the empty tube was drawn, and `from` where the picture on it begins.
+    pub(crate) fn finish_picture(&self, p: &Painter, glass: Rect, bare: ShapeIdx, from: ShapeIdx) {
         let moving = !self.inst.crt_steady;
         if moving {
             self.tube.tear(p, glass, from);
@@ -163,6 +164,7 @@ impl LunarTerminalApp {
             self.tube.blink(p, glass);
             self.tube.warm_up(p, glass);
         }
+        theme::recolour(p, bare, self.inst.crt_phosphor);
     }
 }
 

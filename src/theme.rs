@@ -517,6 +517,113 @@ pub fn glow(p: &egui::Painter, from: ShapeIdx, on: bool) {
     });
 }
 
+/// The phosphor in the tube. Screens are drawn in green, and recoloured when they are done.
+#[derive(Clone, Copy, Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Phosphor {
+    #[default]
+    Green,
+    Amber,
+    White,
+}
+
+impl Phosphor {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Green => "GREEN",
+            Self::Amber => "AMBER",
+            Self::White => "WHITE",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Green => Self::Amber,
+            Self::Amber => Self::White,
+            Self::White => Self::Green,
+        }
+    }
+
+    /// What `c` looks like on this tube. Greens take the tube's colour. On an amber tube the amber
+    /// accents turn nearly white, to stand out as they do on green. Everything else stays.
+    pub fn tint(self, c: Color32) -> Color32 {
+        let (r, g, b) = (c.r() as f32, c.g() as f32, c.b() as f32);
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        let strength = (hi - lo) / hi.max(1.0);
+        if self == Self::Green || strength < 0.12 {
+            return c;
+        }
+        let is_green = g >= hi && g - r > 0.25 * (hi - lo) && g - b > 0.15 * (hi - lo);
+        let is_amber = r >= hi && b <= lo && (0.45..0.85).contains(&((g - b) / (hi - lo)));
+        let (fr, fg, fb) = match self {
+            Self::Amber if is_green => (1.0, 1.0 - 0.5 * strength, (1.0 - 1.25 * strength).max(0.05)),
+            Self::Amber if is_amber => (1.0, 1.0 - 0.06 * strength, 1.0 - 0.2 * strength),
+            Self::White if is_green => (1.0 - 0.45 * strength, 1.0 - 0.08 * strength, 1.0),
+            _ => return c,
+        };
+        let part = |f: f32| (hi * f).round() as u8;
+        Color32::from_rgba_premultiplied(part(fr), part(fg), part(fb), c.a())
+    }
+}
+
+/// Changes everything drawn since `from` to the colours of `phosphor`. Photographs stay as they are.
+pub fn recolour(p: &egui::Painter, from: ShapeIdx, phosphor: Phosphor) {
+    if phosphor == Phosphor::Green {
+        return;
+    }
+    p.ctx().graphics_mut(|g| {
+        let list = g.entry(p.layer_id());
+        for k in from.0..list.next_idx().0 {
+            list.mutate_shape(ShapeIdx(k), |clipped| tint_shape(&mut clipped.shape, phosphor));
+        }
+    });
+}
+
+fn tint_shape(shape: &mut Shape, phosphor: Phosphor) {
+    let tint = |c: &mut Color32| *c = phosphor.tint(*c);
+    let tint_line = |c: &mut ColorMode| {
+        if let ColorMode::Solid(c) = c {
+            *c = phosphor.tint(*c);
+        }
+    };
+    match shape {
+        Shape::Vec(shapes) => shapes.iter_mut().for_each(|s| tint_shape(s, phosphor)),
+        Shape::Circle(c) => {
+            tint(&mut c.fill);
+            tint(&mut c.stroke.color);
+        }
+        Shape::Ellipse(e) => {
+            tint(&mut e.fill);
+            tint(&mut e.stroke.color);
+        }
+        Shape::LineSegment { stroke, .. } => tint_line(&mut stroke.color),
+        Shape::Path(path) => {
+            tint(&mut path.fill);
+            tint_line(&mut path.stroke.color);
+        }
+        Shape::Rect(r) if r.fill_texture_id == egui::TextureId::default() => {
+            tint(&mut r.fill);
+            tint(&mut r.stroke.color);
+        }
+        Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => {
+            mesh.vertices.iter_mut().for_each(|v| tint(&mut v.color));
+        }
+        Shape::Text(text) => {
+            tint(&mut text.fallback_color);
+            tint(&mut text.underline.color);
+            if let Some(color) = &mut text.override_text_color {
+                tint(color);
+            } else if let Some(section) = text.galley.job.sections.first() {
+                // Text on the tube is always of one colour.
+                let color = section.format.color;
+                if color != Color32::PLACEHOLDER {
+                    text.override_text_color = Some(phosphor.tint(color));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The chart library rules its charts in the text colour, more or less faded. Nothing else draws
 /// lines in it.
 fn dim_chart_rule(shape: &mut Shape) -> bool {

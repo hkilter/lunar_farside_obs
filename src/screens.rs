@@ -23,7 +23,7 @@ pub(crate) fn split(ui: &mut egui::Ui, panel_w: f32) -> (Rect, egui::Ui) {
     (main, side)
 }
 
-fn big_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
+pub(crate) fn big_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
     let button = egui::Button::new(mono(text, 12.5, if enabled { INK } else { DIM }).strong())
         .fill(if enabled { AMBER } else { RAISED })
         .min_size(Vec2::new(ui.available_width().min(290.0), 28.0));
@@ -149,10 +149,29 @@ impl LunarTerminalApp {
             let (dx, align) = if right { (10.0, Align2::LEFT_CENTER) } else { (-10.0, Align2::RIGHT_CENTER) };
             p.text(c + Vec2::new(dx, -7.0), align, star.name, FontId::monospace(10.0), if found { TEXT } else { DIM });
         }
+        let (ra, dec) = crate::jupiter::AT;
+        let c = at(ra, dec);
+        if mouse.is_some_and(|m| m.distance(c) < 18.0) {
+            self.atlas_pick = ATLAS.len();
+        }
+        let picked = self.atlas_pick >= ATLAS.len();
+        // Jupiter, and Io going round it
+        let storming = crate::jupiter::storm(self.progress.played_sec).is_some();
+        p.circle_filled(c, 5.0, if storming { AMBER } else { DIM });
+        let io = (crate::jupiter::angles(self.progress.played_sec).1 - 90.0).to_radians();
+        p.circle_filled(c + Vec2::new(io.cos() * 9.0, io.sin() * 3.0), 1.3, TEXT);
+        if picked {
+            p.circle_stroke(c, 13.0, Stroke::new(1.3, TEXT));
+        }
+        p.text(c + Vec2::new(if picked { 18.0 } else { 12.0 }, -8.0), Align2::LEFT_CENTER, "JUPITER", FontId::monospace(10.0), if picked { TEXT } else { DIM });
         p.rect_stroke(map, 0.0, Stroke::new(1.0, EDGE));
         corners(&p, map, 10.0, Stroke::new(1.0, AMBER));
 
-        let star = &ATLAS[self.atlas_pick.min(ATLAS.len() - 1)];
+        if picked {
+            egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| self.draw_jupiter(ui));
+            return;
+        }
+        let star = &ATLAS[self.atlas_pick];
         let found = self.progress.pulsars.iter().any(|n| n == star.name);
         let tuned = self.progress.survey.as_deref() == Some(star.name);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| {
@@ -733,7 +752,40 @@ impl LunarTerminalApp {
         let reader = Rect::from_min_max(Pos2::new(list.right() + 14.0, area.top()), Pos2::new(area.right(), list.bottom()));
         let medals = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - medals_h), area.max);
 
+        if self.archive_strips {
+            self.draw_strips(ui, list, reader);
+        } else {
+            self.draw_documents(ui, list, reader);
+        }
+
+        let mut m = ui.new_child(egui::UiBuilder::new().max_rect(medals));
+        m.label(mono(format!("COMMENDATIONS  {}/{}", self.progress.medals.len(), MEDALS.len()), 11.0, AMBER));
+        egui::ScrollArea::vertical().id_salt("medals").auto_shrink(false).show(&mut m, |ui| {
+            let rows = MEDALS.len().div_ceil(6);
+            let (grid, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), rows as f32 * 41.0), egui::Sense::hover());
+            let w = grid.width() / 6.0;
+            for (i, medal) in MEDALS.iter().enumerate() {
+                let have = self.progress.medals.iter().any(|id| id == medal.id);
+                let c = grid.min + Vec2::new((i % 6) as f32 * w, (i / 6) as f32 * 41.0);
+                let p = ui.painter();
+                let o = c + Vec2::new(13.0, 16.0);
+                // A lamp behind a cut-cornered window, lit once the commendation is earned
+                let lamp = Rect::from_center_size(o, Vec2::splat(19.0));
+                if have {
+                    p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), AMBER, Stroke::NONE));
+                    p.rect_filled(Rect::from_center_size(o + Vec2::new(-1.0, 1.0), Vec2::splat(5.0)), 0.0, INK);
+                } else {
+                    p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), Color32::TRANSPARENT, Stroke::new(1.0, EDGE)));
+                }
+                p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, FontId::proportional(13.5), if have { TEXT } else { DIM });
+                p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, FontId::proportional(10.5), DIM);
+            }
+        });
+    }
+
+    fn draw_documents(&mut self, ui: &mut egui::Ui, list: Rect, reader: Rect) {
         let mut l = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        self.draw_archive_switch(&mut l);
         l.label(mono(format!("STATION ARCHIVE  {}/{}", self.progress.entries.len(), ENTRIES.len()), 11.0, AMBER));
         egui::ScrollArea::vertical().id_salt("entries").auto_shrink(false).show(&mut l, |ui| {
             for e in ENTRIES {
@@ -764,27 +816,6 @@ impl LunarTerminalApp {
                 ui.add_space(6.0);
                 ui.label(prose(e.body, 16.5, TEXT));
             });
-        }
-
-        let mut m = ui.new_child(egui::UiBuilder::new().max_rect(medals));
-        m.label(mono(format!("COMMENDATIONS  {}/{}", self.progress.medals.len(), MEDALS.len()), 11.0, AMBER));
-        let w = medals.width() / 6.0;
-        let top = medals.top() + 22.0;
-        for (i, medal) in MEDALS.iter().enumerate() {
-            let have = self.progress.medals.iter().any(|id| id == medal.id);
-            let c = Pos2::new(medals.left() + (i % 6) as f32 * w, top + (i / 6) as f32 * 41.0);
-            let p = ui.painter();
-            let o = c + Vec2::new(13.0, 16.0);
-            // A lamp behind a cut-cornered window, lit once the commendation is earned
-            let lamp = Rect::from_center_size(o, Vec2::splat(19.0));
-            if have {
-                p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), AMBER, Stroke::NONE));
-                p.rect_filled(Rect::from_center_size(o + Vec2::new(-1.0, 1.0), Vec2::splat(5.0)), 0.0, INK);
-            } else {
-                p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), Color32::TRANSPARENT, Stroke::new(1.0, EDGE)));
-            }
-            p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, FontId::proportional(13.5), if have { TEXT } else { DIM });
-            p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, FontId::proportional(10.5), DIM);
         }
     }
 }

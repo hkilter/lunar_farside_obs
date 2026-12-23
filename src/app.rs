@@ -24,7 +24,7 @@ use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
     FacilityState, InstrumentMode, InstrumentState, BAND_MHZ, COSMO_BINS, FFT_SIZE,
-    SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
+    SAMPLE_RATE_MHZ, SCOPE_BRIGHT_LEN, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
     WATERFALL_ROWS,
 };
 use eframe::egui;
@@ -99,6 +99,9 @@ pub struct LunarTerminalApp {
     pub(crate) console_top: f32,
     pub(crate) atlas_pick: usize,
     pub(crate) archive_open: &'static str,
+    /// The archive shows chart strips instead of documents.
+    pub(crate) archive_strips: bool,
+    pub(crate) ground_tape: crate::recorder::GroundTape,
     /// The title screen is showing and the station is paused.
     pub(crate) on_title: bool,
     pub(crate) game_started: bool,
@@ -146,7 +149,9 @@ fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
     saves.into_iter().rev().find_map(|(_, path)| {
         let snap: SaveSnapshot = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
         let chapter = if snap.campaign.chapter_completed[3] { 5 } else { snap.campaign.chapter };
-        let note = if snap.progress.message.ending.is_some() {
+        let note = if snap.progress.sixth.running() {
+            format!("Chapter 6: {}", story::chapter_name(6))
+        } else if snap.progress.message.ending.is_some() {
             "Free observing".into()
         } else {
             format!("Chapter {chapter}: {}", story::chapter_name(chapter))
@@ -281,6 +286,8 @@ impl LunarTerminalApp {
             console_top: 0.0,
             atlas_pick: 0,
             archive_open: "",
+            archive_strips: false,
+            ground_tape: Default::default(),
             on_title: false,
             game_started: true,
             confirm_new: false,
@@ -454,6 +461,7 @@ impl LunarTerminalApp {
         new.inst.crt_scanlines = self.inst.crt_scanlines;
         new.inst.crt_glow = self.inst.crt_glow;
         new.inst.crt_steady = self.inst.crt_steady;
+        new.inst.crt_phosphor = self.inst.crt_phosphor;
         new.last_frame_time = self.last_frame_time;
         new.autosave_path = self.autosave_path.take();
         // Keep the game being replaced, in case this was a mistake.
@@ -483,7 +491,7 @@ impl LunarTerminalApp {
     }
 
     /// Adds the atlas pulsar being surveyed to what the receiver can hear.
-    fn refresh_sources(&mut self) {
+    pub(crate) fn refresh_sources(&mut self) {
         self.truth.sources = UniverseTruth::sources_with(&self.truth.anomaly);
         if let Some(p) = self.progress.survey.as_deref().and_then(pulsars::find) {
             self.truth.sources.push(p.source());
@@ -708,9 +716,13 @@ impl LunarTerminalApp {
                     self.earthquakes.playing = None;
                     self.facility = snap.facility;
                     // Asked for on the title screen, it must hold for the game being loaded.
-                    let steady = self.inst.crt_steady;
+                    let (steady, phosphor) = (self.inst.crt_steady, self.inst.crt_phosphor);
                     self.inst = snap.inst;
                     self.inst.crt_steady |= steady;
+                    if phosphor != Phosphor::default() {
+                        self.inst.crt_phosphor = phosphor;
+                    }
+                    self.ground_tape = Default::default();
                     self.cosmo = snap.cosmo;
                     self.comms = snap.comms;
                     self.campaign = snap.campaign;
@@ -1065,6 +1077,7 @@ impl LunarTerminalApp {
                 a.freq_mhz
             ),
             3 => "TYPE 'REPLY SIGMA-42' TO REPORT WHAT YOU FOUND".into(),
+            _ if self.progress.sixth.running() => self.sixth_hint().unwrap_or_default(),
             _ if self.campaign.campaign_complete => {
                 let second = &self.progress.message.second;
                 if second.announced && (second.received as usize) < self.duet.stream.len() {
@@ -1147,6 +1160,8 @@ impl LunarTerminalApp {
         self.update_storm(dt);
         self.update_rim();
         self.update_incidents(dt);
+        self.update_sixth(dt);
+        self.update_jupiter(dt);
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
 
@@ -1287,7 +1302,17 @@ impl LunarTerminalApp {
                         let duty = (0.12 / smear_factor).min(0.95);
 
                         let phase = phase_at(t_base, src.period_sec);
-                        let pulse_envelope = if phase < duty { smear_factor } else { 0.08 };
+                        // With the sixth mast up, the anomaly's beat has a faint echo.
+                        let echo = self.progress.sixth.has_mast()
+                            && src.is_anomaly()
+                            && (0.0..duty).contains(&(phase - crate::sixth::ECHO_NOW));
+                        let pulse_envelope = if phase < duty {
+                            smear_factor
+                        } else if echo {
+                            0.08 + 0.4 * smear_factor
+                        } else {
+                            0.08
+                        };
 
                         let carrier = (2.0 * PI * freq * (n as f32) / SAMPLE_RATE_MHZ).sin();
                         let wobble = (2.0 * PI * phase_at(sample_t, 4.0)).cos() * 0.15;
@@ -1349,6 +1374,7 @@ impl LunarTerminalApp {
 
         if self.inst.high_voltage_enabled {
             self.progress.bursts.paint_row(&mut current_row, dt);
+            self.progress.jupiter.paint_row(&mut current_row, self.jupiter_beam(), t_base);
         }
         self.waterfall_history.pop_back();
         self.waterfall_history.push_front(current_row);
@@ -1358,7 +1384,7 @@ impl LunarTerminalApp {
         let since_origin = self.truth.since_quake_sec();
         let mut vault0_latest = 0.0_f32;
         let earth_swell = self.earthquakes.step(dt);
-        let tap = self.progress.incidents.motion(t_base);
+        let tap = self.progress.incidents.motion(t_base) + self.progress.sixth.motion(t_base);
 
         for (idx, coords) in Self::VAULT_COORDS_KM.iter().enumerate() {
             let dx = coords[0] - self.truth.active_quake.epicenter_x_km;
@@ -1399,6 +1425,8 @@ impl LunarTerminalApp {
             self.seismic_vaults[idx].pop_front();
             self.seismic_vaults[idx].push_back(val);
         }
+
+        self.ground_tape.push(vault0_latest, dt);
 
         // Scattered sunlight makes daytime photometry noisier.
         let dust_noise = 0.0004
@@ -1462,6 +1490,14 @@ impl LunarTerminalApp {
             "MENU" => self.open_title(),
             "CAPTURE" => self.capture_burst(),
             "TIME" => self.start_timing(),
+            "PRINT" => self.print_strip(),
+            "KNOCK" => self.knock(),
+            "JUPITER" => self.aim_at_jupiter(),
+            "FORECAST" if parts.len() == 2 => {
+                if let Ok(sec) = parts[1].parse::<f32>() {
+                    self.forecast_storm(sec);
+                }
+            }
             "BURSTS" => {
                 let caught = self.progress.bursts.caught.clone();
                 self.push_log(&format!("BURSTS RECORDED: {}/{}", caught.len(), crate::bursts::BURSTS.len()));
@@ -1516,7 +1552,7 @@ impl LunarTerminalApp {
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
-                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | JUPITER | FORECAST <SECONDS>");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
@@ -1973,6 +2009,7 @@ impl LunarTerminalApp {
             ui.allocate_exact_size(desired_size, egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
+        let picture = theme::picture_start(&painter);
         painter.rect_filled(rect, 0.0, WELL);
 
         if response.clicked() || response.dragged() {
@@ -2069,6 +2106,7 @@ impl LunarTerminalApp {
         painter.circle_stroke(act_pos, beam_r, Stroke::new(1.4, beam_color));
         painter.circle_filled(act_pos, 2.0, beam_color);
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
+        theme::recolour(&painter, picture, self.inst.crt_phosphor);
     }
 
     fn draw_waterfall_sized(&self, ui: &mut egui::Ui, height: f32) {
@@ -2152,19 +2190,22 @@ impl LunarTerminalApp {
             grat_stroke,
         );
 
+        let on_scope = |q: &[f32; 2]| Pos2::new(center.x + q[0] * radius, center.y - q[1] * radius);
         let len = self.scope_trail.len();
+        let old = len.saturating_sub(SCOPE_BRIGHT_LEN);
+        if self.inst.crt_glow {
+            // Where the beam was before: slow phosphor, still giving up its light
+            for i in 1..=old.min(len.saturating_sub(1)) {
+                let left = i as f32 / old as f32;
+                let color = light(GREEN, 0.05 + 0.2 * left * left);
+                painter.line_segment([on_scope(&self.scope_trail[i - 1]), on_scope(&self.scope_trail[i])], Stroke::new(1.2, color));
+            }
+        }
         if len >= 2 {
-            for i in 1..len {
-                let age = i as f32 / len as f32;
+            for i in (old + 1)..len {
+                let age = (i - old) as f32 / SCOPE_BRIGHT_LEN as f32;
                 let alpha = (age.powf(2.0 - self.inst.crt_persistence) * 245.0) as u8;
-                let p0 = Pos2::new(
-                    center.x + self.scope_trail[i - 1][0] * radius,
-                    center.y - self.scope_trail[i - 1][1] * radius,
-                );
-                let p1 = Pos2::new(
-                    center.x + self.scope_trail[i][0] * radius,
-                    center.y - self.scope_trail[i][1] * radius,
-                );
+                let (p0, p1) = (on_scope(&self.scope_trail[i - 1]), on_scope(&self.scope_trail[i]));
                 let col = if self.truth.cme_storm_active {
                     Color32::from_rgba_unmultiplied(245, 175, 55, alpha)
                 } else {
@@ -2404,6 +2445,18 @@ impl LunarTerminalApp {
                         .include_y(-1.0)
                         .include_y(1.0)
                         .show(ui, |plot_ui| {
+                            if self.inst.crt_glow {
+                                // The trace runs to the left, and leaves its light behind on the right.
+                                for (n, behind) in [3usize, 6, 10, 15, 21, 28].into_iter().enumerate() {
+                                    let ghost: PlotPoints = self.seismic_vaults[idx]
+                                        .iter()
+                                        .take(SEISMIC_LEN - behind)
+                                        .enumerate()
+                                        .map(|(i, &v)| [(i + behind) as f64, v as f64])
+                                        .collect();
+                                    plot_ui.line(Line::new(ghost).color(light(station_colors[idx], 0.22 * 0.72_f32.powi(n as i32))).width(1.2));
+                                }
+                            }
                             plot_ui.line(Line::new(pts).color(station_colors[idx]).width(1.4));
                         });
                 }
@@ -2416,7 +2469,11 @@ impl LunarTerminalApp {
                         .font(FontId::monospace(10.5))
                         .strong(),
                 );
-                let map_h = (avail_h - 24.0 - 176.0).max(200.0);
+                let knocking = self.progress.sixth.stage == crate::sixth::Stage::Knocking;
+                if knocking && crate::screens::big_button(ui, "KNOCK", true) {
+                    self.execute_command("KNOCK");
+                }
+                let map_h = (avail_h - 24.0 - 176.0 - if knocking { 33.0 } else { 0.0 }).max(200.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(right_w, map_h), egui::Sense::click());
                 let painter = ui.painter_at(rect);
@@ -2698,6 +2755,13 @@ impl LunarTerminalApp {
             );
         }
 
+        if self.progress.sixth.has_mast() {
+            let [x, y] = crate::sixth::footing();
+            let mast = center + Vec2::new(x, -y) * scale;
+            painter.line_segment([center, mast], Stroke::new(1.0, EDGE));
+            painter.circle_stroke(mast, 6.0, Stroke::new(1.4, GREEN));
+            painter.text(mast + Vec2::new(8.0, -5.0), egui::Align2::LEFT_CENTER, "N5", FontId::monospace(10.0), GREEN);
+        }
         for f in finds::FINDS.iter().filter(|f| self.progress.finds.iter().any(|id| id == f.id)) {
             let at = center + Vec2::new(f.at_m[0], -f.at_m[1]) * scale;
             painter.add(egui::Shape::convex_polygon(
@@ -3252,6 +3316,16 @@ impl LunarTerminalApp {
         });
     }
 
+    /// Perdix driving and the kettle, as heard at the desk.
+    fn set_room_sounds(&self, on: bool) {
+        let far = finds::distance(self.rover.pos_m, [0.0, 0.0]);
+        let driving = finds::distance(self.rover.pos_m, self.rover.target_m) > 4.0 && self.rover.battery_pct > 2.0;
+        let motor = if on && driving { 1.0 / (1.0 + far / 150.0) } else { 0.0 };
+        let kettle = if on { self.progress.incidents.kettle() } else { 0.0 };
+        AudioBridge::store_f32(&self.audio_bridge.motor, motor);
+        AudioBridge::store_f32(&self.audio_bridge.kettle, kettle);
+    }
+
     fn draw_frame(&mut self, ctx: &egui::Context) {
         if self.on_title {
             theme::apply(ctx);
@@ -3260,6 +3334,7 @@ impl LunarTerminalApp {
             self.observatory.watch(self.use_live_data, false, self.live_view.tab, 0);
             self.audio_bridge.enabled.store(self.audio_enabled, Ordering::Relaxed);
             self.audio_bridge.mode.store(3, Ordering::Relaxed);
+            self.set_room_sounds(false);
             AudioBridge::store_f32(&self.audio_bridge.volume, self.audio_volume);
             ctx.request_repaint();
             self.draw_title(ctx);
@@ -3289,9 +3364,11 @@ impl LunarTerminalApp {
             return;
         }
         // The station waits while the player reads a card.
-        if !self.draw_card(ctx) {
+        let running = !self.draw_card(ctx);
+        if running {
             self.update_simulation(dt as f32);
         }
+        self.set_room_sounds(running);
         self.update_tube(dt as f32);
 
         theme::apply(ctx);
@@ -3322,6 +3399,7 @@ impl LunarTerminalApp {
 
         let screen = egui::Frame::none().fill(theme::CHASSIS).inner_margin(theme::TUBE_MARGIN);
         egui::CentralPanel::default().frame(screen).show(ctx, |ui| {
+            let bare = theme::picture_start(ui.painter());
             let glass = theme::tube(ui.painter(), ui.max_rect().expand(theme::TUBE_MARGIN));
             let picture = theme::picture_start(ui.painter());
             match self.inst.mode {
@@ -3436,7 +3514,7 @@ impl LunarTerminalApp {
             InstrumentMode::Decoder => self.draw_decoder(ui),
             InstrumentMode::Archive => self.draw_archive(ui),
             }
-            self.finish_picture(ui.painter(), glass, picture);
+            self.finish_picture(ui.painter(), glass, bare, picture);
             theme::tube_front(ui.painter(), glass, self.inst.crt_scanlines);
         });
     }
@@ -4719,6 +4797,53 @@ mod tests {
             shoot(name, &mut app);
         }
 
+        // Other tubes
+        app.tube = Tube::default();
+        for phosphor in [Phosphor::Amber, Phosphor::White] {
+            app.inst.crt_phosphor = phosphor;
+            for (name, mode) in [("radio", InstrumentMode::VlfRadioArray), ("seismic", InstrumentMode::Seismometer), ("atlas", InstrumentMode::PulsarAtlas)] {
+                app.switch_mode(mode);
+                shoot(&format!("{}-{name}", phosphor.name().to_lowercase()), &mut app);
+            }
+        }
+
+        // Jupiter in a storm, and strips laid side by side
+        let mut app = night_app(3);
+        app.tutorial.active = false;
+        app.execute_command("JUPITER");
+        app.progress.played_sec = crate::jupiter::tests::storms(3000.0).iter().find(|s| s.0 > 60.0 && s.1 > 12.0).unwrap().0 - 30.0;
+        wait(&mut app, 38.0);
+        app.card = None;
+        shoot("jupiter", &mut app);
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        shoot("jupiter-radio", &mut app);
+
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.anomaly.stage = 2;
+        app.campaign.campaign_complete = true;
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Footing);
+        app.rover.pos_m = crate::sixth::footing();
+        app.rover.target_m = crate::sixth::footing();
+        for _ in 0..(25 * 30) {
+            app.update_simulation(1.0 / 30.0);
+            app.card = None;
+        }
+        app.aim_at_anomaly();
+        wait(&mut app, 60.0);
+        app.card = None;
+        app.execute_command("PRINT");
+        app.switch_mode(InstrumentMode::Seismometer);
+        app.execute_command("PRINT");
+        app.progress.strips.last_mut().unwrap().pinned = true;
+        shoot("sixth-seismic", &mut app);
+        app.archive_strips = true;
+        app.switch_mode(InstrumentMode::Archive);
+        shoot("strips", &mut app);
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Knocking);
+        app.switch_mode(InstrumentMode::Seismometer);
+        shoot("knocking", &mut app);
+
         let mut app = night_app(5);
         app.tutorial.active = false;
         app.progress.message.received = [9999.0; message::PAGE_COUNT];
@@ -4943,6 +5068,259 @@ mod tests {
         inst.remove("crt_glow").unwrap();
         inst.remove("crt_steady").unwrap();
         assert_eq!(load(&json, false), (true, false));
+    }
+
+    #[test]
+    fn test_a_storm_on_jupiter_counts_only_when_it_was_forecast() {
+        use crate::jupiter::{storm, tests::storms, REGIONS};
+        let mut app = night_app(2);
+        let all = storms(3000.0);
+        // Two storms long enough to hear, with time to turn the array before the first
+        let good: Vec<_> = all.iter().filter(|(start, length, _)| *start > 60.0 && *length > 12.0).take(2).copied().collect();
+        app.execute_command("JUPITER");
+        assert!(app.inst.mode == InstrumentMode::PulsarAtlas);
+        app.progress.played_sec = good[0].0 - 45.0;
+        wait(&mut app, 44.0);
+        let calm = app.waterfall_history.iter().map(|row| row[92]).fold(f32::MIN, f32::max);
+        wait(&mut app, 12.0);
+        assert!(storm(app.progress.played_sec).is_some());
+        let loud = app.waterfall_history.iter().map(|row| row[92]).fold(f32::MIN, f32::max);
+        assert!(loud > calm + 4.0, "nothing to see: {calm} then {loud}");
+        assert_eq!(log_count(&app, "NOBODY FORECAST IT"), 1);
+        assert!(app.progress.jupiter.recorded.is_empty());
+
+        // A wrong forecast lapses, and one too soon is refused.
+        app.progress.played_sec = good[1].0 - 100.0;
+        app.execute_command("FORECAST 5");
+        assert!(app.progress.jupiter.forecast.is_none());
+        app.execute_command("FORECAST 30");
+        wait(&mut app, 45.0);
+        assert_eq!(log_count(&app, "NO STORM BEGAN"), 1);
+
+        let left = good[1].0 - app.progress.played_sec;
+        app.execute_command(&format!("FORECAST {:.0}", left + 6.0));
+        app.card = None;
+        wait(&mut app, left as f32 + 9.0);
+        app.update_jupiter(-1.0);
+        assert_eq!(app.progress.jupiter.recorded, [REGIONS[good[1].2].name]);
+        assert!(app.card.take().is_some_and(|c| c.title == REGIONS[good[1].2].name));
+        assert!(has_medal(&app, "jove") && has_entry(&app, "jove"));
+        let ctx = theme::context();
+        draw_frames(&mut app, &ctx, 2);
+        // A pulsar picked afterwards gets its own page back.
+        app.execute_command("SURVEY B1919+21");
+        draw_frames(&mut app, &ctx, 2);
+        assert_eq!(app.atlas_pick, 0);
+    }
+
+    #[test]
+    fn test_print_puts_every_trace_on_paper_and_keeps_the_pinned_ones() {
+        use crate::recorder::KEEP;
+        let mut app = quiet_app("knock");
+        app.progress.message.read[0] = true;
+        run_until(&mut app, "the last tap", 45.0, |a| log_count(a, "ONE TAP") == 6);
+        wait(&mut app, 1.0);
+        app.switch_mode(InstrumentMode::Seismometer);
+        app.execute_command("PRINT");
+        // The gaps can be measured on the strip.
+        let trace = app.progress.strips[0].trace();
+        let rest = trace[0];
+        for before_last in [28, 26, 23, 18, 11, 0] {
+            let at = trace.len() - 11 - before_last * 10;
+            let peak = trace[at - 3..(at + 4).min(trace.len())].iter().fold(0.0_f32, |m, v| m.max(v - rest));
+            assert!(peak > 0.25, "no tap {before_last} s before the last: {peak}");
+        }
+        app.progress.strips[0].pinned = true;
+
+        for mode in [
+            InstrumentMode::VlfRadioArray,
+            InstrumentMode::TransitPhotometer,
+            InstrumentMode::PolarizationScope,
+            InstrumentMode::Cosmology21Cm,
+            InstrumentMode::PulsarAtlas,
+        ] {
+            app.switch_mode(mode);
+            let before = app.progress.strips.len();
+            app.execute_command("PRINT");
+            assert_eq!(app.progress.strips.len(), before + 1);
+        }
+        app.switch_mode(InstrumentMode::FrameInspector);
+        app.execute_command("PRINT");
+        assert_eq!(log_count(&app, "NOTHING ON THIS SCREEN"), 1);
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        for _ in 0..KEEP {
+            app.execute_command("PRINT");
+        }
+        assert_eq!(app.progress.strips.len(), KEEP);
+        assert!(app.progress.strips[0].pinned && app.progress.strips[0].title == "VAULT NORTH");
+        wait(&mut app, 0.1);
+        assert!(has_entry(&app, "recorder"));
+        app.archive_strips = true;
+        app.switch_mode(InstrumentMode::Archive);
+        draw_frames(&mut app, &theme::context(), 2);
+    }
+
+    #[test]
+    fn test_chapter_six_can_be_played_to_its_end() {
+        use crate::recorder::Mark;
+        use crate::sixth::Stage;
+        let mut app = offline_app_with(random_anomaly(3));
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        app.campaign.chapter = 5;
+        app.campaign.chapter_completed = [true; 4];
+        app.progress.cards_seen = 5;
+        app.anomaly.stage = 2;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.progress.message.received = [9999.0; message::PAGE_COUNT];
+        app.choose_ending(Ending::Listen);
+        app.card = None;
+        wait(&mut app, 5.0);
+        assert_eq!(app.progress.sixth.stage, Stage::Waiting, "it came at once");
+        app.progress.played_sec += 420.0;
+        let stage = |s: Stage| move |a: &LunarTerminalApp| a.progress.sixth.stage == s;
+        run_until(&mut app, "the knocking", 200.0, stage(Stage::Knocking));
+        assert!(app.card.take().is_some_and(|c| c.title == "Company"));
+        assert!(app.objectives()[0].0.contains("KNOCK"));
+        let ctx = theme::context();
+        app.switch_mode(InstrumentMode::Seismometer);
+        draw_frames(&mut app, &ctx, 2);
+
+        // Knocking at the wrong time only starts it again, and it repeats by itself.
+        run_until(&mut app, "six taps", 60.0, |a| log_count(a, "ONE TAP") == 6);
+        app.execute_command("KNOCK");
+        assert_eq!((app.progress.sixth.stage, app.progress.sixth.misses), (Stage::Knocking, 1));
+        run_until(&mut app, "two more rounds", 200.0, |a| log_count(a, "ONE TAP") == 18);
+
+        // Saved in the middle, it goes on.
+        let path = temp_file("sixth.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        assert!(newest_save(&[path.clone()]).unwrap().1.contains("Chapter 6: Company"));
+        fs::remove_file(&path).unwrap();
+        let due = app.progress.sixth.answer_due();
+        run_until(&mut app, "the right moment", 60.0, |a| a.truth.mission_time_sec >= due - 0.5);
+        app.execute_command("KNOCK");
+        assert_eq!(app.progress.sixth.stage, Stage::Footing);
+        assert_eq!(log_count(&app, "NODE 5 OK"), 1);
+        app.card = None;
+
+        app.execute_command("ROVER GOTO 110 -500");
+        for _ in 0..(90 * 30) {
+            app.update_simulation(1.0 / 30.0);
+            // The footing itself may be a new find, with a card of its own.
+            if app.progress.sixth.stage == Stage::Footing {
+                app.card = None;
+            }
+        }
+        assert_eq!(app.progress.sixth.stage, Stage::Print);
+        assert!(app.card.take().is_some_and(|c| c.title == "It fits"));
+        assert_eq!(app.progress.strips.last().unwrap().mark, Mark::Wren);
+        app.switch_mode(InstrumentMode::RoverTelemetry);
+        draw_frames(&mut app, &ctx, 2);
+
+        // Only a fold of the patch will do.
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        app.execute_command("PRINT");
+        assert_eq!(app.progress.sixth.stage, Stage::Print);
+        app.aim_at_anomaly();
+        run_until(&mut app, "the patch", 240.0, |a| a.locked_target() == Some(crate::timing::ANOMALY));
+        wait(&mut app, 20.0);
+        assert!(app.fold.is_locked(), "the echo broke the lock");
+        app.execute_command("PRINT");
+        assert_eq!(app.progress.sixth.stage, Stage::Compare);
+
+        // The echo is on the paper, where it should be.
+        let strip = app.progress.strips.last().unwrap().clone();
+        let (trace, turn) = (strip.trace(), 128);
+        let near = |at: f32| (0..8).map(|k| trace[((at * turn as f32) as usize + k + turn - 4) % turn]).sum::<f32>() / 8.0;
+        let (echo, empty) = (near(strip.tall_peak() + crate::sixth::ECHO_NOW), near(strip.tall_peak() + 0.6));
+        assert!(echo > empty + 0.15, "echo {echo}, nothing {empty}");
+
+        app.archive_strips = true;
+        app.switch_mode(InstrumentMode::Archive);
+        draw_frames(&mut app, &ctx, 3);
+        assert_eq!(app.progress.sixth.stage, Stage::Compare, "it lined itself up");
+        let peak = |a: &LunarTerminalApp, mark| a.progress.strips.iter().find(|s| s.mark == mark).unwrap().tall_peak();
+        let by = (peak(&app, Mark::Tonight) - peak(&app, Mark::Wren)) / 2.0;
+        app.progress.strips.iter_mut().find(|s| s.mark == Mark::Wren).unwrap().shift += by;
+        draw_frames(&mut app, &ctx, 1);
+        assert_eq!(app.progress.sixth.stage, Stage::Done);
+        wait(&mut app, 0.1);
+        assert!(has_medal(&app, "company") && has_entry(&app, "company") && has_entry(&app, "sparemast"));
+        assert!(app.objectives().len() > 1, "free observing did not come back");
+        app.roll_call(false);
+        assert_eq!(log_count(&app, "NODE 4 OK. NODE 5 OK"), 2);
+    }
+
+    #[test]
+    fn test_chapter_six_waits_for_the_second_letter_after_an_answer() {
+        use crate::sixth::Stage;
+        let mut app = night_app(5);
+        app.campaign.campaign_complete = true;
+        app.progress.message.ending = Some(Ending::Answer);
+        app.progress.played_sec = 5000.0;
+        wait(&mut app, 1.0);
+        assert!(app.progress.sixth.due_at.is_none());
+        app.progress.message.second.read = true;
+        wait(&mut app, 1.0);
+        assert!(app.progress.sixth.due_at.is_some_and(|t| t > app.progress.played_sec + 100.0));
+        assert_eq!(app.progress.sixth.stage, Stage::Waiting);
+    }
+
+    #[test]
+    fn test_the_tube_can_be_another_colour() {
+        let mut app = offline_app();
+        app.tutorial.active = false;
+        let ctx = theme::context();
+        let greens = |app: &mut LunarTerminalApp| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                ..Default::default()
+            };
+            app.card = None;
+            let out = ctx.run(input, |ctx| app.draw_frame(ctx));
+            let waterfall = Rect::from_min_max(Pos2::new(400.0, 200.0), Pos2::new(700.0, 500.0));
+            out.shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if waterfall.contains_rect(r.rect) && r.fill.g() > r.fill.r() && r.fill.g() > r.fill.b()))
+                .count()
+        };
+        greens(&mut app);
+        assert!(greens(&mut app) > 1000);
+        for phosphor in [Phosphor::Amber, Phosphor::White] {
+            app.inst.crt_phosphor = phosphor;
+            assert_eq!(greens(&mut app), 0, "{phosphor:?}");
+        }
+        // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
+        let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
+        json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
+        for field in ["jupiter", "strips", "sixth", "printed"] {
+            json["progress"].as_object_mut().unwrap().remove(field).unwrap();
+        }
+        let path = temp_file("phosphor.json");
+        fs::write(&path, json.to_string()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        assert_eq!(log_count(&app, "RESTORED"), 1);
+        assert_eq!(app.inst.crt_phosphor, Phosphor::White);
+    }
+
+    #[test]
+    fn test_perdix_and_the_kettle_can_be_heard() {
+        let mut app = quiet_app("kettle");
+        let level = |a: &LunarTerminalApp| {
+            a.set_room_sounds(true);
+            (AudioBridge::load_f32(&a.audio_bridge.motor), AudioBridge::load_f32(&a.audio_bridge.kettle))
+        };
+        assert_eq!(level(&app), (0.0, 0.0));
+        wait(&mut app, 90.0);
+        assert!((0.3..0.7).contains(&level(&app).1));
+        app.execute_command("ROVER GOTO 500 0");
+        let near = level(&app).0;
+        wait(&mut app, 10.0);
+        assert!(level(&app).0 > 0.0 && level(&app).0 < near);
+        app.set_room_sounds(false);
+        assert_eq!(AudioBridge::load_f32(&app.audio_bridge.motor), 0.0);
     }
 
     #[test]

@@ -193,7 +193,9 @@ impl LunarTerminalApp {
                 resp.clicked()
             };
             if self.game_started {
-                let note = if self.progress.message.ending.is_some() {
+                let note = if self.progress.sixth.running() {
+                    format!("Chapter 6: {}", chapter_name(6))
+                } else if self.progress.message.ending.is_some() {
                     "Free observing".to_string()
                 } else {
                     format!("Chapter {}: {}", self.campaign.chapter, chapter_name(self.campaign.chapter))
@@ -241,6 +243,11 @@ impl LunarTerminalApp {
                         switch(ui, &mut self.inst.crt_scanlines, "SCAN LINES");
                         ui.add_space(8.0);
                         switch(ui, &mut self.inst.crt_glow, "GLOW");
+                        ui.add_space(8.0);
+                        let phosphor = &mut self.inst.crt_phosphor;
+                        if key(ui, &format!("TUBE: {}", phosphor.name()), Cap::Dark).clicked() {
+                            *phosphor = phosphor.next();
+                        }
                     });
                     switch(ui, &mut self.inst.crt_steady, "STEADY PICTURE, NO FLICKER OR STATIC");
                 });

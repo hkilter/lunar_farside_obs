@@ -91,6 +91,12 @@ impl LunarTerminalApp {
                     ui.add_space(4.0);
                     switch(ui, &mut self.inst.crt_steady, "STEADY PICTURE").on_hover_text("No flicker, tearing or static, whatever happens to the station");
                 });
+                ui.horizontal(|ui| {
+                    let phosphor = &mut self.inst.crt_phosphor;
+                    if key(ui, &format!("TUBE: {}", phosphor.name()), Cap::Dark).on_hover_text("The colour of the picture tube").clicked() {
+                        *phosphor = phosphor.next();
+                    }
+                });
                 ui.add_space(6.0);
                 ui.allocate_space(Vec2::new(1.0, 1.0));
             });

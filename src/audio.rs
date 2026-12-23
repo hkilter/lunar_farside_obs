@@ -10,6 +10,10 @@ pub enum UiSoundCue {
     AlertChime = 3,
     ConfirmAck = 4,
     Discovery = 5,
+    /// A knock on rock, heard through the floor.
+    Tap = 6,
+    /// The chart recorder.
+    Printer = 7,
 }
 
 /// Lock-free atomic state shared with the real-time cpal audio callback thread
@@ -24,6 +28,10 @@ pub struct AudioBridge {
     pub pulse_amp: AtomicU32,
     pub seismic_amp: AtomicU32,
     pub photo_flux: AtomicU32,
+    /// Perdix's motors, 0 to 1.
+    pub motor: AtomicU32,
+    /// How close the kettle is to boiling, 0 when it is off.
+    pub kettle: AtomicU32,
     pub ui_cue_trigger: AtomicU32,
 }
 
@@ -40,6 +48,8 @@ impl AudioBridge {
             pulse_amp: AtomicU32::new(0.0_f32.to_bits()),
             seismic_amp: AtomicU32::new(0.0_f32.to_bits()),
             photo_flux: AtomicU32::new(1.0_f32.to_bits()),
+            motor: AtomicU32::new(0.0_f32.to_bits()),
+            kettle: AtomicU32::new(0.0_f32.to_bits()),
             ui_cue_trigger: AtomicU32::new(0),
         })
     }
@@ -54,6 +64,35 @@ impl AudioBridge {
 
     pub fn load_f32(atom: &AtomicU32) -> f32 {
         f32::from_bits(atom.load(Ordering::Relaxed))
+    }
+}
+
+/// What can be heard of the station itself, under everything else.
+#[derive(Default)]
+struct Room {
+    motor: f32,
+    kettle: f32,
+    hum: f32,
+    gear: f32,
+    slow: f32,
+    /// The hiss with its top taken off, for water.
+    water: f32,
+}
+
+impl Room {
+    fn sample(&mut self, white: f32, motor: f32, kettle: f32, dt: f32) -> f32 {
+        // Levels are eased, so nothing clicks.
+        let ease = (dt * 6.0).min(1.0);
+        self.motor += (motor - self.motor) * ease;
+        self.kettle += (kettle - self.kettle) * ease;
+        self.hum = (self.hum + 41.0 * dt).fract();
+        self.gear = (self.gear + 118.0 * dt).fract();
+        self.slow = (self.slow + 1.7 * dt).fract();
+        let wave = |phase: f32| (phase * 2.0 * PI).sin();
+        let motor = self.motor * (0.10 * wave(self.hum) + 0.035 * wave(self.gear) * (1.0 + 0.4 * wave(self.slow)));
+        self.water += (white - self.water) * (dt * 2400.0).min(1.0);
+        let boil = self.kettle * self.kettle;
+        motor + self.water * boil * 0.22 * (1.0 + 0.3 * wave(self.slow * 5.0))
     }
 }
 
@@ -73,6 +112,7 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
 
     let mut active_cue: u32 = 0;
     let mut cue_timer: f32 = 0.0;
+    let mut room = Room::default();
 
     let err_fn = |err| eprintln!("CPAL STREAM ERR: {}", err);
 
@@ -90,6 +130,8 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                 let pulse_amp = AudioBridge::load_f32(&bridge.pulse_amp);
                 let seis_amp = AudioBridge::load_f32(&bridge.seismic_amp);
                 let photo_flux = AudioBridge::load_f32(&bridge.photo_flux);
+                let motor = AudioBridge::load_f32(&bridge.motor);
+                let kettle = AudioBridge::load_f32(&bridge.kettle);
 
                 let incoming_cue = bridge.ui_cue_trigger.swap(0, Ordering::Relaxed);
                 if incoming_cue != 0 {
@@ -227,11 +269,31 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
                                     active_cue = 0;
                                 }
                             }
+                            6 => {
+                                // Knuckles on rock: a low thud with a little grit at the front
+                                if cue_timer < 0.45 {
+                                    let sweep_hz = 48.0 + 40.0 * (-cue_timer * 30.0).exp();
+                                    phase_ui = (phase_ui + sweep_hz * dt_s).fract();
+                                    ui_sample = (phase_ui * 2.0 * PI).sin() * (-cue_timer * 11.0).exp() * 0.9
+                                        + white * (-cue_timer * 160.0).exp() * 0.25;
+                                } else {
+                                    active_cue = 0;
+                                }
+                            }
+                            7 => {
+                                // A pen chattering across paper, and the tear at the end
+                                if cue_timer < 0.75 {
+                                    let chatter = if (cue_timer * 34.0).fract() < 0.4 { 0.16 } else { 0.03 };
+                                    ui_sample = white * if cue_timer < 0.6 { chatter } else { 0.28 * (0.75 - cue_timer) / 0.15 };
+                                } else {
+                                    active_cue = 0;
+                                }
+                            }
                             _ => active_cue = 0,
                         }
                     }
 
-                    let out = ((sci_sample + ui_sample) * vol).clamp(-0.95, 0.95);
+                    let out = ((sci_sample + ui_sample + room.sample(white, motor, kettle, dt_s)) * vol).clamp(-0.95, 0.95);
                     for s in frame.iter_mut() {
                         *s = out;
                     }
@@ -249,4 +311,25 @@ pub fn spawn_audio_stream(bridge: Arc<AudioBridge>) -> Option<cpal::Stream> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_room_is_silent_until_something_runs_and_never_loud() {
+        const DT: f32 = 1.0 / 48_000.0;
+        let loudest = |room: &mut Room, motor: f32, kettle: f32| {
+            (0..48_000u32).map(|n| room.sample(crate::theme::scatter(n) * 2.0 - 1.0, motor, kettle, DT).abs()).fold(0.0, f32::max)
+        };
+        let mut room = Room::default();
+        assert_eq!(loudest(&mut room, 0.0, 0.0), 0.0);
+        for (motor, kettle) in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let level = loudest(&mut room, motor, kettle);
+            assert!((0.02..0.45).contains(&level), "{motor} {kettle}: {level}");
+        }
+        loudest(&mut room, 0.0, 0.0);
+        assert!(loudest(&mut room, 0.0, 0.0) < 0.01, "it went on after stopping");
+    }
 }

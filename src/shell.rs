@@ -50,6 +50,9 @@ impl LunarTerminalApp {
     pub fn objectives(&self) -> Vec<(String, bool)> {
         let replied = |i: usize| self.comms.directives[i].replied;
         let item = |t: &str, done| (t.to_string(), done);
+        if self.progress.sixth.running() {
+            return self.sixth_objectives();
+        }
         if self.campaign.campaign_complete {
             let p = &self.progress;
             let today = self.today();
@@ -258,7 +261,7 @@ impl LunarTerminalApp {
             let storm = &self.progress.storm;
             let (phase, left, stowed) = (storm.phase, storm.left_sec.max(0.0), storm.stowed);
             let stormy = phase != Phase::Clear || stowed;
-            let keys_w = if stormy { 190.0 } else { 62.0 };
+            let keys_w = if stormy { 252.0 } else { 124.0 };
             // The mission is shown on a strip of liquid crystal: dark letters on grey-green
             let lcd = Rect::from_min_max(full.min + Vec2::new(0.0, 1.0), Pos2::new(full.right() - keys_w, full.bottom() - 1.0));
             let (paper, ink) = (Color32::from_rgb(168, 180, 146), Color32::from_rgb(30, 40, 26));
@@ -271,7 +274,8 @@ impl LunarTerminalApp {
                 let chapter = self.campaign.chapter;
                 // One segment for each chapter
                 ui.spacing_mut().item_spacing.x = 3.0;
-                for c in 1..=5u8 {
+                let sixth = self.progress.sixth.running();
+                for c in 1..=(if self.progress.sixth.stage > crate::sixth::Stage::Waiting { 6 } else { 5u8 }) {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(7.0, 12.0), egui::Sense::hover());
                     let lamp = rect.shrink2(Vec2::new(0.0, 1.0));
                     if done || c <= chapter {
@@ -282,7 +286,9 @@ impl LunarTerminalApp {
                 }
                 ui.spacing_mut().item_spacing.x = 7.0;
                 ui.add_space(4.0);
-                let title = if done { "FREE OBSERVING".to_string() } else { format!("{chapter:02} {}", chapter_name(chapter).to_uppercase()) };
+                let title = if sixth {
+                    format!("06 {}", chapter_name(6).to_uppercase())
+                } else if done { "FREE OBSERVING".to_string() } else { format!("{chapter:02} {}", chapter_name(chapter).to_uppercase()) };
                 ui.label(display(title, 9.5, ink));
                 ui.add_space(8.0);
                 for (text, ok) in self.objectives() {
@@ -307,6 +313,9 @@ impl LunarTerminalApp {
             if key(&mut ui_keys, "HINT", Cap::Light).clicked() {
                 self.execute_command("HINT");
             }
+            if key(&mut ui_keys, "PRINT", Cap::Light).on_hover_text("Puts the trace on this screen on paper").clicked() {
+                self.execute_command("PRINT");
+            }
             if stormy && key(&mut ui_keys, if stowed { "RAISE MASTS" } else { "STOW MASTS" }, Cap::Orange).clicked() {
                 self.execute_command(if stowed { "MASTS RAISE" } else { "MASTS STOW" });
             }
@@ -326,6 +335,7 @@ impl LunarTerminalApp {
                 let split = full.right() - orders_w;
                 // The log is a second, smaller tube
                 let tube = Rect::from_min_max(full.min, Pos2::new(split - 14.0, full.bottom()));
+                let picture = picture_start(ui.painter());
                 inset(ui.painter(), tube, 6.0, WELL);
                 let left = tube.shrink2(Vec2::new(12.0, 8.0));
                 let right = Rect::from_min_max(Pos2::new(split, full.top()), full.max);
@@ -343,6 +353,7 @@ impl LunarTerminalApp {
                         }
                     });
                 self.draw_command_line(&mut l);
+                recolour(ui.painter(), picture, self.inst.crt_phosphor);
 
                 let mut r = ui.new_child(egui::UiBuilder::new().max_rect(right));
                 r.horizontal(|ui| {
@@ -533,7 +544,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "TONIGHT:"]) {
+    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM

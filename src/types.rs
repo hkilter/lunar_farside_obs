@@ -7,7 +7,9 @@ pub const BAND_MHZ: f32 = 30.0;
 /// Showing a band needs twice its width in samples (Nyquist).
 pub const SAMPLE_RATE_MHZ: f32 = 2.0 * BAND_MHZ;
 pub const FOLD_BINS: usize = 64;
-pub const SCOPE_TRAIL_LEN: usize = 160;
+pub const SCOPE_TRAIL_LEN: usize = 480;
+/// The newest part of the trail, drawn bright. The rest is afterglow.
+pub const SCOPE_BRIGHT_LEN: usize = 160;
 pub const SEARCH_DM_BINS: usize = 32;
 pub const SEARCH_P_BINS: usize = 32;
 pub const UV_GRID_SIZE: usize = 32;
@@ -127,6 +129,9 @@ pub struct InstrumentState {
     /// Keeps the picture still: no tearing, static, blinking or warming up.
     #[serde(default)]
     pub crt_steady: bool,
+    /// What colour the tube glows.
+    #[serde(default)]
+    pub crt_phosphor: crate::theme::Phosphor,
     pub crt_persistence: f32,
     pub array_nodes_online: [bool; 5],
     pub array_node_health: [f32; 5],
@@ -165,6 +170,7 @@ impl InstrumentState {
             crt_scanlines: true,
             crt_glow: true,
             crt_steady: false,
+            crt_phosphor: Default::default(),
             crt_persistence: 0.88,
             array_nodes_online: [true; 5],
             array_node_health: [100.0, 100.0, 74.0, 100.0, 88.0],
