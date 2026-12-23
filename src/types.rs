@@ -121,6 +121,12 @@ pub struct InstrumentState {
     pub high_voltage_enabled: bool,
     pub beamwidth_deg: f32,
     pub crt_scanlines: bool,
+    /// Bright things on the tube spill a little light.
+    #[serde(default = "on")]
+    pub crt_glow: bool,
+    /// Keeps the picture still: no tearing, static, blinking or warming up.
+    #[serde(default)]
+    pub crt_steady: bool,
     pub crt_persistence: f32,
     pub array_nodes_online: [bool; 5],
     pub array_node_health: [f32; 5],
@@ -130,6 +136,11 @@ pub struct InstrumentState {
     pub tracker_bias_dec_deg: f32,
     pub rb_clock_drift_us: f32,
     pub rb_clock_rate_us_s: f32,
+}
+
+/// For settings missing from older saves.
+fn on() -> bool {
+    true
 }
 
 impl InstrumentState {
@@ -152,6 +163,8 @@ impl InstrumentState {
             high_voltage_enabled: true,
             beamwidth_deg: 12.0,
             crt_scanlines: true,
+            crt_glow: true,
+            crt_steady: false,
             crt_persistence: 0.88,
             array_nodes_online: [true; 5],
             array_node_health: [100.0, 100.0, 74.0, 100.0, 88.0],

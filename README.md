@@ -61,6 +61,7 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   X-class flare on the real Sun brings one.
 - **Whoever was here before.** Three of Perdix's finds belong to somebody the records leave out.
   One of them goes in the decoder.
+- **Quiet nights.** After chapter 2, keep an eye on the log at night.
 - **A second letter.** If you answered, keep listening.
 - **Tonight's list.** After the story there are three small things to observe each day, the same
   for everyone, new at midnight UTC. `TONIGHT` says how. Finishing lists on consecutive days is
@@ -104,7 +105,7 @@ through a storm, read the second letter and finish a night's list.
 
 ## The look
 
-The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Scan lines on the tube can be turned off on the title screen. The colours, fonts and hardware parts are all in `src/theme.rs`, and the pictures the look was drawn from are in `ideas/`.
+The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Bright writing and traces on the tube glow a little, as phosphor does. The tube warms up when a game starts, blinks between screens, and tears and fills with static in a proton storm or on a dying battery. SCAN LINES and GLOW can be switched off, and STEADY PICTURE stops everything that moves or flickers; the switches are on the title screen and at the bottom of the left panel. What the tube does by itself is in `src/tube.rs`. The colours, fonts and hardware parts are all in `src/theme.rs`, and the pictures the look was drawn from are in `ideas/`.
 
 The fonts are in `assets/fonts` and are built into the program: Michroma for titles, IBM Plex Mono for instruments and IBM Plex Sans for prose. All three are under the SIL Open Font License; the licence texts are beside them.
 

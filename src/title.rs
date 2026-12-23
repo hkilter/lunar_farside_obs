@@ -237,7 +237,12 @@ impl LunarTerminalApp {
                         plain_fader(ui, &mut self.audio_volume, 150.0);
                     });
                     switch(ui, &mut self.use_live_data, "LIVE DATA FROM NASA, NOAA AND USGS");
-                    switch(ui, &mut self.inst.crt_scanlines, "SCAN LINES ON THE GLASS");
+                    ui.horizontal(|ui| {
+                        switch(ui, &mut self.inst.crt_scanlines, "SCAN LINES");
+                        ui.add_space(8.0);
+                        switch(ui, &mut self.inst.crt_glow, "GLOW");
+                    });
+                    switch(ui, &mut self.inst.crt_steady, "STEADY PICTURE, NO FLICKER OR STATIC");
                 });
             ui.add_space(4.0);
             ui.label(RichText::new("ESC OPENS THIS MENU AT ANY TIME").font(FontId::monospace(10.0)).color(Color32::from_rgb(150, 146, 138)));
@@ -250,11 +255,13 @@ impl LunarTerminalApp {
             Some(1) => {
                 if let Some((path, _)) = self.saved_game.clone() {
                     self.load_state_json(&path);
+                    self.tube.switch_on();
                     self.leave_title();
                 }
             }
             Some(2) => {
                 self.new_game();
+                self.tube.switch_on();
                 self.leave_title();
             }
             Some(_) => {

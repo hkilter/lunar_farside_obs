@@ -31,6 +31,7 @@ pub struct Progress {
     pub timing: crate::timing::TimingLog,
     pub storm: crate::weather::Storm,
     pub nightly: crate::nightly::Nightly,
+    pub incidents: crate::incidents::Incidents,
     /// The Earth has shown over the rim at least once.
     pub rim_seen: bool,
 }
@@ -286,6 +287,9 @@ pub const ENTRIES: &[Entry] = &[
     entry("planet", "The planet that comes and goes", "Station library", "Time the calibration pulsar six times",
         "A pulsar is such a good clock that a planet shows. As the planet goes round, the star is pulled a little toward us and a little away, and its ticks come early and then late.\n\nThe first planets ever found beyond the Sun were found exactly so, in 1992, around a pulsar called B1257+12. Three of them, one hardly heavier than the Moon.\n\nYour calibration star has a swing too. It has been called a planet, then called noise, then called a planet again. The swing is real. What it means has outlasted two generations of the people arguing about it.",
         |a| a.progress.timing.finished(crate::timing::REFERENCE)),
+    entry("quietnight", "Quiet night", "Your notes", "You haven't written this one yet",
+        "Quiet night. Moved the array off the patch at 03:10 and back at 03:12.\n\nIt waited.",
+        |a| a.progress.incidents.has("note")),
     entry("page4", "Two people", "Your notes", "Read the second letter",
         "They sent the hole in the noise again, and put a second person in it.\n\nThen a map. I checked the fourteen lines against the atlas for an hour before I understood that they aren't our pulsars. Why would they be? It is drawn from where they are standing.\n\nSo now I have an address I can't read, from someone who drew me standing next to them.\n\nNobody on Earth has asked what the second letter says. Nobody on Earth knows there is one.",
         |a| a.progress.message.second.read),

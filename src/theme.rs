@@ -2,8 +2,10 @@
 //! and a green picture tube set into it. Colours and widgets shared by every screen.
 
 use eframe::egui::{
-    self, style::HandleShape, Color32, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect, RichText, Rounding,
-    Stroke, TextStyle, Vec2,
+    self,
+    epaint::{ColorMode, RectShape},
+    layers::ShapeIdx, style::HandleShape, Color32, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect, RichText, Rounding,
+    Shape, Stroke, TextStyle, Vec2,
 };
 
 // ---- On the glass: phosphor colours -------------------------------------------------
@@ -473,6 +475,134 @@ pub fn tube(p: &egui::Painter, outer: Rect) -> Rect {
     let glass = recess.shrink(7.0);
     p.rect_filled(glass, 9.0, WELL);
     glass
+}
+
+/// Marks where the picture begins in the paint list. Pass it to `glow` once the picture is drawn.
+pub fn picture_start(p: &egui::Painter) -> ShapeIdx {
+    p.ctx().graphics_mut(|g| g.entry(p.layer_id()).next_idx())
+}
+
+/// Light spilling from the phosphor: a soft halo around everything written or traced on the glass
+/// since `from`. Pictures and filled panels are left alone. The rules of charts are dimmed, so
+/// that the data is the brightest thing on them, whether the glow is `on` or not.
+pub fn glow(p: &egui::Painter, from: ShapeIdx, on: bool) {
+    p.ctx().graphics_mut(|g| {
+        let list = g.entry(p.layer_id());
+        // Lit squares sit edge to edge, so their light goes on top once they are all drawn.
+        let mut squares = Vec::new();
+        for k in from.0..list.next_idx().0 {
+            list.mutate_shape(ShapeIdx(k), |clipped| {
+                if dim_chart_rule(&mut clipped.shape) || !on {
+                    return;
+                }
+                if let Shape::Rect(r) = &clipped.shape {
+                    if is_lit_square(r) {
+                        let reach = r.rect.width() * 0.45;
+                        let halo = RectShape::filled(r.rect.expand(reach), 0.0, light(r.fill, 0.16)).with_blur_width(reach * 2.0);
+                        squares.push((clipped.clip_rect, halo));
+                    }
+                    return;
+                }
+                let mut halo = Vec::new();
+                add_halo(&clipped.shape, &mut halo);
+                if !halo.is_empty() {
+                    halo.push(std::mem::replace(&mut clipped.shape, Shape::Noop));
+                    clipped.shape = Shape::Vec(halo);
+                }
+            });
+        }
+        for (clip, halo) in squares {
+            list.add(clip, halo.into());
+        }
+    });
+}
+
+/// The chart library rules its charts in the text colour, more or less faded. Nothing else draws
+/// lines in it.
+fn dim_chart_rule(shape: &mut Shape) -> bool {
+    let Shape::LineSegment { stroke, .. } = shape else { return false };
+    let ColorMode::Solid(color) = &mut stroke.color else { return false };
+    let faded = TEXT.gamma_multiply(color.a() as f32 / 255.0);
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+    let is_rule = near(color.r(), faded.r()) && near(color.g(), faded.g()) && near(color.b(), faded.b());
+    if is_rule {
+        *color = color.gamma_multiply(0.5);
+    }
+    is_rule
+}
+
+/// A cell of a picture in the decoder.
+fn is_lit_square(r: &RectShape) -> bool {
+    let size = r.rect.size();
+    [GREEN, AMBER, BLUE, TEXT].contains(&r.fill) && size.x < 24.0 && (size.x - size.y).abs() < 0.1
+}
+
+/// `color` as light added to what is behind it: with no alpha of its own, it covers nothing.
+/// Only a phosphor driven hard spills light, so grid lines and dim lettering stay crisp.
+pub fn light(color: Color32, strength: f32) -> Color32 {
+    let brightest = color.r().max(color.g()).max(color.b()) as f32;
+    let strength = strength * ((brightest - 130.0) / 125.0).clamp(0.0, 1.0);
+    let c = |v: u8| (v as f32 * strength).round() as u8;
+    Color32::from_rgba_premultiplied(c(color.r()), c(color.g()), c(color.b()), 0)
+}
+
+fn add_halo(shape: &Shape, halo: &mut Vec<Shape>) {
+    /// How much wider than the line each layer is, and how bright.
+    const SPREAD: [(f32, f32); 3] = [(2.5, 0.15), (5.5, 0.08), (10.0, 0.045)];
+    /// Distance of each ring of copies of the text, and how bright one copy is.
+    const RINGS: [(f32, f32); 2] = [(2.0, 0.02), (4.0, 0.018)];
+    const COPIES: usize = 8;
+    match shape {
+        Shape::Vec(shapes) => shapes.iter().for_each(|s| add_halo(s, halo)),
+        Shape::Text(text) => {
+            let color = text.override_text_color.or(text.galley.job.sections.first().map(|s| s.format.color));
+            let color = color.filter(|c| *c != Color32::PLACEHOLDER).unwrap_or(text.fallback_color);
+            if light(color, 1.0) == Color32::TRANSPARENT {
+                return;
+            }
+            for (ring, (distance, strength)) in RINGS.into_iter().enumerate() {
+                for k in 0..COPIES {
+                    let angle = (k as f32 + ring as f32 * 0.5) / COPIES as f32 * std::f32::consts::TAU;
+                    let mut copy = text.clone();
+                    copy.pos += Vec2::angled(angle) * distance;
+                    copy.override_text_color = Some(light(color, strength * text.opacity_factor));
+                    copy.opacity_factor = 1.0;
+                    halo.push(copy.into());
+                }
+            }
+        }
+        Shape::LineSegment { points, stroke } => {
+            if let ColorMode::Solid(color) = stroke.color {
+                for (wider, strength) in SPREAD {
+                    halo.push(Shape::line_segment(*points, Stroke::new(stroke.width + wider, light(color, strength))));
+                }
+            }
+        }
+        Shape::Path(path) => {
+            if let (ColorMode::Solid(color), true) = (&path.stroke.color, path.stroke.width > 0.0) {
+                for (wider, strength) in SPREAD {
+                    let mut copy = path.clone();
+                    copy.fill = Color32::TRANSPARENT;
+                    copy.stroke = Stroke::new(path.stroke.width + wider, light(*color, strength)).into();
+                    halo.push(copy.into());
+                }
+            }
+        }
+        Shape::Circle(c) => {
+            for (wider, strength) in SPREAD {
+                let mut copy = *c;
+                copy.fill = light(c.fill, strength);
+                copy.radius += if c.fill == Color32::TRANSPARENT { 0.0 } else { wider / 2.0 };
+                copy.stroke = if c.stroke.is_empty() {
+                    Stroke::NONE
+                } else {
+                    Stroke::new(c.stroke.width + wider, light(c.stroke.color, strength))
+                };
+                halo.push(copy.into());
+            }
+        }
+        _ => {}
+    }
 }
 
 /// What lies in front of the picture: scan lines, the dark at the edges, a little of the room reflected.

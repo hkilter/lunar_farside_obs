@@ -19,6 +19,7 @@ use crate::story::{self, Card, Progress, ENTRIES, MEDALS};
 use crate::finds;
 use crate::instruments::TROUGH_SIGMA;
 use crate::theme::{self, *};
+use crate::tube::Tube;
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
@@ -117,6 +118,7 @@ pub struct LunarTerminalApp {
     /// Whether the Sun was up last frame, to announce sunrise and sunset.
     was_day: Option<bool>,
     debrief_path: PathBuf,
+    pub(crate) tube: Tube,
 }
 
 /// Steady power from the isotope generator, day and night.
@@ -295,6 +297,7 @@ impl LunarTerminalApp {
             low_power_alert_active: false,
             was_day: None,
             debrief_path: "daedalus_debrief.txt".into(),
+            tube: Tube::default(),
         }
     }
 
@@ -313,6 +316,7 @@ impl LunarTerminalApp {
     pub(crate) fn switch_mode(&mut self, mode: InstrumentMode) {
         if self.inst.mode != mode {
             self.inst.mode = mode;
+            self.tube.change_screen();
             self.audio_bridge.trigger_cue(UiSoundCue::ModeSwitch);
         }
     }
@@ -430,6 +434,9 @@ impl LunarTerminalApp {
             } else {
                 "SUNSET AT DAEDALUS: NO SOLAR POWER, BUT THE SKY IS COLD AND RADIO-QUIET. SWITCH OFF WHAT YOU DON'T NEED"
             });
+            if !day {
+                self.roll_call(false);
+            }
         }
     }
 
@@ -445,6 +452,8 @@ impl LunarTerminalApp {
         new.audio_volume = self.audio_volume;
         new.use_live_data = self.use_live_data;
         new.inst.crt_scanlines = self.inst.crt_scanlines;
+        new.inst.crt_glow = self.inst.crt_glow;
+        new.inst.crt_steady = self.inst.crt_steady;
         new.last_frame_time = self.last_frame_time;
         new.autosave_path = self.autosave_path.take();
         // Keep the game being replaced, in case this was a mistake.
@@ -698,7 +707,10 @@ impl LunarTerminalApp {
                     self.was_day = None;
                     self.earthquakes.playing = None;
                     self.facility = snap.facility;
+                    // Asked for on the title screen, it must hold for the game being loaded.
+                    let steady = self.inst.crt_steady;
                     self.inst = snap.inst;
+                    self.inst.crt_steady |= steady;
                     self.cosmo = snap.cosmo;
                     self.comms = snap.comms;
                     self.campaign = snap.campaign;
@@ -778,6 +790,7 @@ impl LunarTerminalApp {
         if self.facility.transmitting {
             load += 145.0;
         }
+        load += self.progress.incidents.load_w();
         self.facility.load_w = load;
         self.facility.net_power_w = self.facility.generation_w - self.facility.load_w;
 
@@ -1133,6 +1146,7 @@ impl LunarTerminalApp {
         self.announce_earthquakes();
         self.update_storm(dt);
         self.update_rim();
+        self.update_incidents(dt);
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
 
@@ -1344,6 +1358,7 @@ impl LunarTerminalApp {
         let since_origin = self.truth.since_quake_sec();
         let mut vault0_latest = 0.0_f32;
         let earth_swell = self.earthquakes.step(dt);
+        let tap = self.progress.incidents.motion(t_base);
 
         for (idx, coords) in Self::VAULT_COORDS_KM.iter().enumerate() {
             let dx = coords[0] - self.truth.active_quake.epicenter_x_km;
@@ -1377,7 +1392,7 @@ impl LunarTerminalApp {
             };
 
             let seis_noise = Normal::new(0.0, 0.014).unwrap().sample(&mut self.rng);
-            let val = p_wave + s_wave + earth_swell + seis_noise;
+            let val = p_wave + s_wave + earth_swell + tap + seis_noise;
             if idx == 0 {
                 vault0_latest = val;
             }
@@ -3277,6 +3292,7 @@ impl LunarTerminalApp {
         if !self.draw_card(ctx) {
             self.update_simulation(dt as f32);
         }
+        self.update_tube(dt as f32);
 
         theme::apply(ctx);
         self.draw_notices(ctx, dt as f32);
@@ -3307,6 +3323,7 @@ impl LunarTerminalApp {
         let screen = egui::Frame::none().fill(theme::CHASSIS).inner_margin(theme::TUBE_MARGIN);
         egui::CentralPanel::default().frame(screen).show(ctx, |ui| {
             let glass = theme::tube(ui.painter(), ui.max_rect().expand(theme::TUBE_MARGIN));
+            let picture = theme::picture_start(ui.painter());
             match self.inst.mode {
             InstrumentMode::VlfRadioArray => {
                 let total_w = ui.available_width();
@@ -3419,6 +3436,7 @@ impl LunarTerminalApp {
             InstrumentMode::Decoder => self.draw_decoder(ui),
             InstrumentMode::Archive => self.draw_archive(ui),
             }
+            self.finish_picture(ui.painter(), glass, picture);
             theme::tube_front(ui.painter(), glass, self.inst.crt_scanlines);
         });
     }
@@ -3426,6 +3444,7 @@ impl LunarTerminalApp {
 
 #[cfg(test)]
 mod tests {
+    use crate::incidents::Incidents;
     use super::*;
 
     /// A realistic start time: the app seeds mission time from the Unix clock.
@@ -4201,6 +4220,7 @@ mod tests {
         app.game_started = false;
         click_on(&mut app, &ctx, "NEW GAME");
         assert!(app.game_started && !app.on_title);
+        assert!(!app.tube.is_warm(), "a new game starts with a cold tube");
         app.use_live_data = false;
         app.debrief_path = temp_file("click-debrief.txt");
         click_on(&mut app, &ctx, "TAKE THE CHAIR");
@@ -4645,6 +4665,7 @@ mod tests {
             if !only.is_empty() && !only.split(',').any(|n| n == name) {
                 return;
             }
+            app.tube.settle();
             let ctx = theme::context();
             let mut renderer = crate::shots::Renderer::default();
             let mut picture = None;
@@ -4691,6 +4712,13 @@ mod tests {
             shoot(name, &mut app);
         }
 
+        // The tube warming up, in a storm, and on a dying battery
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        for (name, on_for, trouble) in [("warming-line", 0.6, 0.0), ("warming-open", 0.95, 0.0), ("trouble-storm", 9.0, 1.0), ("trouble-battery", 9.0, 0.5)] {
+            app.tube = Tube::at(on_for, trouble);
+            shoot(name, &mut app);
+        }
+
         let mut app = night_app(5);
         app.tutorial.active = false;
         app.progress.message.received = [9999.0; message::PAGE_COUNT];
@@ -4701,6 +4729,220 @@ mod tests {
         wait(&mut app, 2.0);
         app.card = None;
         shoot("decoder", &mut app);
+    }
+
+    fn log_count(app: &LunarTerminalApp, text: &str) -> usize {
+        app.logs.iter().filter(|l| l.contains(text)).count()
+    }
+
+    /// A quiet night in the last chapter, with `id` the only incident still to come.
+    fn quiet_app(id: &str) -> LunarTerminalApp {
+        let mut app = night_app(5);
+        app.progress.incidents = Incidents::only_left(id);
+        app
+    }
+
+    #[test]
+    fn test_incidents_come_only_on_quiet_nights_and_one_at_a_time() {
+        let begun = |app: &LunarTerminalApp| app.progress.incidents.seen.len();
+        let mut app = night_app(5);
+        app.progress.incidents = Incidents::none_yet_but_due();
+        wait(&mut app, 1.0);
+        assert_eq!(app.progress.incidents.seen, ["kettle"]);
+        wait(&mut app, 60.0);
+        assert_eq!(begun(&app), 1);
+
+        let mut app = night_app(2);
+        app.progress.incidents = Incidents::none_yet_but_due();
+        wait(&mut app, 1.0);
+        assert_eq!(begun(&app), 0, "too early in the story");
+
+        let mut app = night_app(5);
+        app.truth.mission_time_sec = noon_and_midnight().0;
+        app.progress.incidents = Incidents::none_yet_but_due();
+        wait(&mut app, 1.0);
+        assert_eq!(begun(&app), 0, "by day");
+
+        let mut app = night_app(5);
+        app.progress.incidents = Incidents::none_yet_but_due();
+        app.progress.storm.phase = crate::weather::Phase::Raging;
+        app.progress.storm.left_sec = 20.0;
+        wait(&mut app, 1.0);
+        assert_eq!(begun(&app), 0, "in a storm");
+    }
+
+    #[test]
+    fn test_the_masts_count_one_too_many_once() {
+        let mut app = quiet_app("rollcall");
+        app.inst.array_nodes_online[2] = false;
+        wait(&mut app, 5.0);
+        assert_eq!(log_count(&app, "NODE 1 OK. NODE 2 DOWN. NODE 3 OK. NODE 4 OK. NODE 5 OK."), 1);
+        app.roll_call(false);
+        assert_eq!(log_count(&app, "NODE 5"), 1);
+        assert_eq!(log_count(&app, "ROLL CALL"), 2);
+    }
+
+    #[test]
+    fn test_somebody_makes_tea() {
+        let mut app = quiet_app("kettle");
+        app.progress.incidents.seen.clear();
+        let before = {
+            let mut calm = night_app(5);
+            wait(&mut calm, 1.0);
+            calm.facility.load_w
+        };
+        wait(&mut app, 1.0);
+        assert_eq!(app.facility.load_w, before + 60.0);
+        run_until(&mut app, "the kettle", 200.0, |a| log_count(a, "GALLEY CIRCUIT") == 1);
+        wait(&mut app, 0.1);
+        assert_eq!(app.facility.load_w, before);
+    }
+
+    #[test]
+    fn test_perdix_goes_out_and_comes_back_unless_it_is_needed() {
+        let ready = || {
+            let mut app = quiet_app("perdix");
+            app.progress.entries.push("perdix".into());
+            wait(&mut app, 0.5);
+            assert_ne!(app.rover.target_m, [40.0, -40.0], "it did not leave");
+            app
+        };
+        let mut app = ready();
+        run_until(&mut app, "the trip", 30.0, |a| log_count(a, "REASON FOR TRIP: ASKED") == 1);
+        assert_eq!(app.rover.target_m, [40.0, -40.0]);
+        assert!(app.progress.finds.is_empty(), "it drove over something");
+
+        let mut app = ready();
+        app.execute_command("ROVER GOTO 100 100");
+        wait(&mut app, 20.0);
+        assert_eq!(app.rover.target_m, [100.0, 100.0]);
+        assert_eq!(log_count(&app, "REASON FOR TRIP"), 0);
+
+        // Saved halfway, it still finds its way home.
+        let app = ready();
+        let path = temp_file("trip.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        let mut loaded = night_app(5);
+        loaded.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        loaded.truth.mission_time_sec = noon_and_midnight().1;
+        run_until(&mut loaded, "the trip", 30.0, |a| log_count(a, "REASON FOR TRIP: ASKED") == 1);
+    }
+
+    #[test]
+    fn test_notes_and_shifts_wait_for_the_story() {
+        let mut app = quiet_app("note");
+        app.anomaly.stage = 0;
+        wait(&mut app, 1.0);
+        assert!(!has_entry(&app, "quietnight"));
+        app.anomaly.stage = 1;
+        app.progress.incidents = Incidents::only_left("note");
+        wait(&mut app, 1.0);
+        assert!(has_entry(&app, "quietnight"));
+
+        let mut app = quiet_app("shift");
+        wait(&mut app, 1.0);
+        assert_eq!(log_count(&app, "WREN"), 0);
+        app.progress.finds.push("chair".into());
+        app.progress.incidents = Incidents::only_left("shift");
+        wait(&mut app, 1.0);
+        assert_eq!(log_count(&app, "T. WREN SIGNED OFF"), 1);
+    }
+
+    #[test]
+    fn test_the_knocking_counts_in_primes() {
+        let mut app = quiet_app("knock");
+        wait(&mut app, 1.0);
+        assert_eq!(log_count(&app, "ONE TAP"), 0);
+        app.progress.message.read[0] = true;
+        app.progress.incidents = Incidents::only_left("knock");
+        run_until(&mut app, "a tap", 5.0, |a| log_count(a, "ONE TAP") == 1);
+        wait(&mut app, 0.2);
+        for vault in &app.seismic_vaults {
+            let peak = vault.iter().rev().take(8).fold(0.0_f32, |m, v| m.max(v.abs()));
+            assert!(peak > 0.25, "the tap is not on the trace: {peak}");
+        }
+        wait(&mut app, 40.0);
+        let times: Vec<i32> = app
+            .logs
+            .iter()
+            .filter(|l| l.contains("ONE TAP"))
+            .map(|l| l[1..9].split(':').fold(0, |t, part| t * 60 + part.parse::<i32>().unwrap()))
+            .collect();
+        let gaps: Vec<i32> = times.windows(2).map(|w| (w[1] - w[0]).rem_euclid(86_400)).collect();
+        assert_eq!(gaps, [2, 3, 5, 7, 11]);
+    }
+
+    #[test]
+    fn test_the_picture_suffers_with_the_station() {
+        let mut app = offline_app();
+        let settle = |app: &mut LunarTerminalApp| (0..90).for_each(|_| app.update_tube(1.0 / 30.0));
+        app.update_tube(-1.0);
+        settle(&mut app);
+        assert_eq!(app.tube.trouble(), 0.0);
+        app.progress.storm.phase = crate::weather::Phase::Raging;
+        settle(&mut app);
+        assert_eq!(app.tube.trouble(), 1.0);
+        app.progress.storm.stowed = true;
+        settle(&mut app);
+        assert!((0.1..0.4).contains(&app.tube.trouble()), "stowed masts should mean a better picture");
+        app.progress.storm = Default::default();
+        settle(&mut app);
+        assert_eq!(app.tube.trouble(), 0.0);
+        app.facility.battery_wh = 100.0;
+        app.facility.net_power_w = -200.0;
+        settle(&mut app);
+        assert!(app.tube.trouble() > 0.4);
+        app.facility.net_power_w = 200.0;
+        settle(&mut app);
+        assert_eq!(app.tube.trouble(), 0.0, "a charging battery is not trouble");
+    }
+
+    #[test]
+    fn test_a_steady_picture_is_the_same_whatever_the_tube_does() {
+        let mut app = offline_app();
+        let ctx = theme::context();
+        let shapes = |app: &mut LunarTerminalApp, tube: Tube| {
+            app.tube = tube;
+            app.last_frame_time = 0.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                time: Some(1.0),
+                ..Default::default()
+            };
+            app.card = Some(story::echo_card());
+            ctx.run(input, |ctx| app.draw_frame(ctx)).shapes.len()
+        };
+        shapes(&mut app, Tube::default());
+        let calm = shapes(&mut app, Tube::default());
+        assert!(shapes(&mut app, Tube::at(9.0, 1.0)) > calm + 100);
+        app.inst.crt_steady = true;
+        assert_eq!(shapes(&mut app, Tube::at(9.0, 1.0)), calm);
+        assert_eq!(shapes(&mut app, Tube::at(0.5, 0.0)), calm);
+    }
+
+    #[test]
+    fn test_picture_settings_survive_and_older_saves_load() {
+        let mut app = offline_app();
+        app.inst.crt_glow = false;
+        let mut json: serde_json::Value = serde_json::from_str(&app.state_json().unwrap()).unwrap();
+        let path = temp_file("picture.json");
+        let load = |json: &serde_json::Value, steady: bool| {
+            fs::write(&path, json.to_string()).unwrap();
+            let mut loaded = offline_app();
+            loaded.inst.crt_steady = steady;
+            loaded.inst.target_ra = 1.0;
+            loaded.load_state_json(path.to_str().unwrap());
+            fs::remove_file(&path).unwrap();
+            assert_eq!(loaded.inst.target_ra, app.inst.target_ra, "the save did not load");
+            (loaded.inst.crt_glow, loaded.inst.crt_steady)
+        };
+        assert_eq!(load(&json, false), (false, false));
+        assert_eq!(load(&json, true), (false, true), "a steady picture asked for on the title screen was lost");
+        let inst = json["inst"].as_object_mut().unwrap();
+        inst.remove("crt_glow").unwrap();
+        inst.remove("crt_steady").unwrap();
+        assert_eq!(load(&json, false), (true, false));
     }
 
     #[test]

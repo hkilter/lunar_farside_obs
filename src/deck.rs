@@ -79,12 +79,17 @@ impl LunarTerminalApp {
                         self.execute_command("TX");
                     }
                 });
-                engraved(ui, "SOUND");
+                engraved(ui, "SOUND AND PICTURE");
                 ui.horizontal(|ui| {
                     switch(ui, &mut self.audio_enabled, "");
                     plain_fader(ui, &mut self.audio_volume, 96.0);
                     ui.add_space(4.0);
                     switch(ui, &mut self.inst.crt_scanlines, "SCAN LINES");
+                });
+                ui.horizontal(|ui| {
+                    switch(ui, &mut self.inst.crt_glow, "GLOW");
+                    ui.add_space(4.0);
+                    switch(ui, &mut self.inst.crt_steady, "STEADY PICTURE").on_hover_text("No flicker, tearing or static, whatever happens to the station");
                 });
                 ui.add_space(6.0);
                 ui.allocate_space(Vec2::new(1.0, 1.0));
