@@ -184,7 +184,8 @@ impl LunarTerminalApp {
         if ui.put(place, egui::Button::new(label)).on_hover_text("Compare every pair of stars timed to the end").clicked() {
             self.atlas_pick = ripples::PAGE;
         }
-        if together {
+        // Asked again, because the click above may just have changed it
+        if self.atlas_pick == ripples::PAGE {
             egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| self.draw_ripples(ui));
             return;
         }

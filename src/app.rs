@@ -4262,10 +4262,15 @@ mod tests {
 
     /// Draws the app and clicks the first text that matches, as a player would.
     fn click_on(app: &mut LunarTerminalApp, ctx: &egui::Context, label: &str) {
-        fn texts(shape: &egui::Shape, out: &mut Vec<(String, Pos2)>) {
+        click_by(app, ctx, label, |r| r.center());
+    }
+
+    /// Clicks at a place worked out from where `label` is written.
+    fn click_by(app: &mut LunarTerminalApp, ctx: &egui::Context, label: &str, place: fn(Rect) -> Pos2) {
+        fn texts(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
             match shape {
                 egui::Shape::Text(t) => {
-                    out.push((t.galley.text().to_string(), t.visual_bounding_rect().center()))
+                    out.push((t.galley.text().to_string(), t.visual_bounding_rect()))
                 }
                 egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
                 _ => {}
@@ -4284,11 +4289,12 @@ mod tests {
         };
         frame(vec![]);
         let found = frame(vec![]);
-        let pos = found
+        let written = found
             .iter()
             .find(|(t, _)| t.split_whitespace().collect::<Vec<_>>().join(" ") == label)
             .unwrap_or_else(|| panic!("no '{label}' on screen"))
             .1;
+        let pos = place(written);
         let press = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -5379,6 +5385,27 @@ mod tests {
             app.progress.timing.points.insert(crate::timing::ANOMALY.into(), vec![0.0; crate::timing::POINTS]);
             wait(&mut app, 0.1);
             assert!(has_entry(&app, "unmoved"));
+        }
+    }
+
+    #[test]
+    fn test_every_page_of_the_atlas_opens_with_a_click_from_every_other() {
+        let mut app = night_app(3);
+        wait(&mut app, 1.0);
+        app.tutorial.active = false;
+        app.card = None;
+        app.switch_mode(InstrumentMode::PulsarAtlas);
+        let ctx = theme::context();
+        let (star, jupiter, together) = (4, pulsars::ATLAS.len(), crate::ripples::PAGE);
+        for page in [together, star, together, jupiter, star, jupiter, together] {
+            if page == together {
+                click_on(&mut app, &ctx, "ALL TOGETHER 0/8");
+            } else {
+                // The mark is a little below and to the left of its name.
+                let name = if page == star { pulsars::ATLAS[star].name } else { "JUPITER" };
+                click_by(&mut app, &ctx, name, |r| r.left_center() + Vec2::new(-11.0, 7.0));
+            }
+            assert_eq!(app.atlas_pick, page);
         }
     }
 
