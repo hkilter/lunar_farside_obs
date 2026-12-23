@@ -1,0 +1,373 @@
+//! Letters from the operator's sister, and the three things there are to write back each time.
+//! Later letters remember what was said.
+
+use crate::app::LunarTerminalApp;
+use crate::audio::UiSoundCue;
+use crate::message::Ending;
+use crate::screens::ArchiveTab;
+use crate::theme::*;
+use crate::types::InstrumentMode;
+use crate::weather::Phase;
+use eframe::egui::{self, Rect, Vec2};
+use serde::{Deserialize, Serialize};
+
+/// Seconds of play between the reason for a letter and the letter.
+const POST_SEC: f64 = 45.0;
+/// From a reply to the next letter, and from a letter that gets no reply.
+const AFTER_REPLY_SEC: f64 = 150.0;
+const NO_REPLY_SEC: f64 = 600.0;
+
+struct Letter {
+    subject: &'static str,
+    due: fn(&LunarTerminalApp) -> bool,
+    replies: [&'static str; 3],
+    /// Shown under it, when it is about something the player can do.
+    note: &'static str,
+}
+
+const LETTERS: [Letter; 7] = [
+    Letter {
+        subject: "Is this on",
+        due: |a| a.campaign.chapter_completed[0],
+        replies: [
+            "It hisses, all night. After a day you stop hearing it, like the sea.",
+            "It sounds like nothing. That's what the place is for.",
+            "Mostly it sounds like the kettle.",
+        ],
+        note: "",
+    },
+    Letter {
+        subject: "Dad and the dent",
+        due: |a| a.campaign.chapter_completed[1],
+        replies: [
+            "Tell him it's the oldest thing I've ever looked at. It was dark, and then there were stars, and that's the dark part.",
+            "Tell him it's a good dent.",
+            "Tell him I miss him. The dent can wait.",
+        ],
+        note: "",
+    },
+    Letter {
+        subject: "The greenhouse",
+        due: |a| a.anomaly.stage >= 1,
+        replies: [
+            "There's something ticking. I'm not supposed to tell you. It doesn't frighten me.",
+            "I can't say. If I could, you'd like it.",
+            "I'm fine. The nights are long, that's all.",
+        ],
+        note: "",
+    },
+    Letter {
+        subject: "A game for not sleeping",
+        due: |a| a.progress.message.read[0],
+        replies: [
+            "Yes. Straight away.",
+            "I'd listen for a while first.",
+            "I'd go and fetch everybody.",
+        ],
+        note: "",
+    },
+    Letter {
+        subject: "The plant is asking",
+        due: |a| a.progress.message.ending.is_some(),
+        replies: [
+            "When there's somebody patient to take the chair.",
+            "Not yet. I'd be leaving somebody on their own.",
+            "Soon. Keep the plant alive.",
+        ],
+        note: "",
+    },
+    Letter {
+        subject: "Folding chairs",
+        due: |a| a.progress.message.ending.is_some(),
+        replies: [
+            "Nothing. I'm on the other side. I'll be the only person who can't see it.",
+            "I'll hear it. When the light goes, the ground ticks.",
+            "Tell Pia to wave. I'll put the kettle on at the same moment.",
+        ],
+        note: "SUN ECLIPSE brings the next eclipse round.",
+    },
+    Letter {
+        subject: "Whoever's in",
+        due: |a| a.progress.eclipse.seen > a.progress.letters.eclipses_then,
+        replies: [
+            "I felt it. Tell her thank you.",
+            "Come and see for yourself, one day. There's a second mug.",
+            "Tell her to knock, and then count to thirteen.",
+        ],
+        note: "",
+    },
+];
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Received {
+    pub read: bool,
+    pub reply: Option<u8>,
+    /// It came long after it was written.
+    pub late: bool,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Letters {
+    pub received: Vec<Received>,
+    /// Play time when the next one had its reason, and when the last one was read or answered.
+    due_since: Option<f64>,
+    last_at: f64,
+    /// Eclipses already seen when the invitation came.
+    eclipses_then: u32,
+}
+
+impl Letters {
+    pub fn unread(&self) -> bool {
+        self.received.iter().any(|r| !r.read)
+    }
+
+    fn reply_to(&self, n: usize) -> Option<u8> {
+        self.received.get(n).and_then(|r| r.reply)
+    }
+
+    /// Number, subject and reply of each letter so far.
+    pub fn for_the_log(&self) -> impl Iterator<Item = (usize, &'static str, Option<&'static str>)> + '_ {
+        self.received
+            .iter()
+            .zip(&LETTERS)
+            .enumerate()
+            .map(|(n, (r, l))| (n, l.subject, r.reply.and_then(|k| l.replies.get(k as usize).copied())))
+    }
+}
+
+/// What letter `n` says, given what has been written back so far.
+fn body(a: &LunarTerminalApp, n: usize) -> String {
+    let before = |k: usize| a.progress.letters.reply_to(k);
+    // One of four openings: for each reply to the letter before, and for none
+    let pick = |k: usize, by: [&'static str; 3], none: &'static str| before(k).and_then(|r| by.get(r as usize).copied()).unwrap_or(none);
+    match n {
+        0 => "They gave me an address that is mostly numbers, and said letters go up when the satellite does. So: hello. Is this on?\n\nI've moved into your flat, as agreed. The plant by the window is alive. The other plant we don't discuss.\n\nPia turned seven, and you missed it by four days. She told her class that you live on the back of the Moon, and they didn't believe her. So she has a question, and she wants the answer in writing. What does it sound like up there?\n\nIlse".into(),
+        1 => format!(
+            "{}\n\nIt was on the news that the far side had found something from before there were stars. They showed a line with a dent in it. Dad rang to ask whether it was a good dent, and I said I'd find out.\n\nHe's very proud. He'd like to know what of.\n\nIlse",
+            pick(
+                0,
+                [
+                    "Pia held a shell to her ear all through dinner. She says she can hear you.",
+                    "Pia wrote NOTHING in her book, in capitals, and it came home from school with a question mark on it. She says her teacher has obviously never been anywhere.",
+                    "Pia has told everyone that you look after the kettle, and the telescope looks after itself.",
+                ],
+                "You didn't answer the last one. I told Pia the satellite ate it. She's cross with the satellite.",
+            )
+        ),
+        2 => format!(
+            "{}\n\nI can tell when you're leaving something out. You did it the summer you broke the greenhouse. You were so polite for a week that Mum took your temperature.\n\nYou've gone polite again. Is there something up there? If you can't say, you can say that you can't say.\n\nIlse",
+            pick(
+                1,
+                [
+                    "Dad has explained the dark to the man at the garage, the dentist, and the dentist's next patient. He's got it nearly right.",
+                    "Dad says 'good dent' about everything now. Mainly the car.",
+                    "Dad read your letter standing up. Then he went to look for something in the shed, and was gone an hour.",
+                ],
+                "Dad has decided by himself that it was a good dent. He'd still like to hear it from you.",
+            )
+        ),
+        3 => format!(
+            "{}\n\nPia can't sleep, so we've made up a game. One of us knocks on the wall between our rooms, and the other one knocks back. That's all. That's the whole game. She's usually asleep by the fourth.\n\nLast night I lay there afterwards with my hand on the wall, and I thought: what if I didn't know who it was? If something knocked, and you had no idea who, would you knock back?\n\nIlse",
+            pick(
+                2,
+                [
+                    "I haven't told anyone, and I'd like that noted. I've been going about for days like somebody carrying a very full bowl of soup. Pia asked me why I was tapping on the table.",
+                    "'If I could, you'd like it.' I've been living off that for a week.",
+                    "You said you were fine, so I rang the office, and a very polite man told me you were fine. So now I'm worried.",
+                ],
+                "You haven't written. A very polite man at the office says that you're busy. He said it as if it were good news.",
+            )
+        ),
+        4 => format!(
+            "{}\n\n{}\n\nWhen are you coming home? I'm not asking for Dad. I'm asking because of the plant.\n\nIlse",
+            match a.progress.message.ending {
+                Some(Ending::Share) => "You told EVERYONE. It was on every channel there is. We all went and stood in the car park behind the supermarket, because it's dark there, and looked at a piece of sky with nothing in it. Then somebody started counting out loud. Two, three, five, seven. It was Pia. I didn't know she knew them. By thirteen there were strangers doing it too.",
+                Some(Ending::Listen) => "You're in the newsletter! Page four, 'Equipment fault, Node 2'. Dad has cut it out. I read it twice. I know what you look like when you've decided to leave something alone. You looked like that all through my wedding. So I'll leave it alone too.",
+                _ => "Nothing's been on the news. But your last few letters came through all at once, and under them there was a line of static that the office says is nothing. Pia held it up to the window. She says it's a picture, if you fold it right. I said it was a smudge. It isn't a smudge, is it?",
+            },
+            pick(
+                3,
+                [
+                    "You said you'd knock back straight away. I've thought about that more than you'd expect.",
+                    "You said you'd listen for a while first. I've thought about that more than you'd expect.",
+                    "You said you'd go and fetch everybody. I've thought about that more than you'd expect.",
+                ],
+                "You never told me whether you'd knock back. I've decided that was an answer.",
+            )
+        ),
+        5 => format!(
+            "{}\n\nThere's an eclipse coming. A proper one, the whole Moon. Pia has worked out that it's our shadow that does it, everybody's, all of us at once, and that it will go right over you. She wants to stand on a box so that hers gets there first. Dad's bringing the folding chairs.\n\nWhat will you see?\n\nIlse",
+            pick(
+                4,
+                [
+                    "I've written 'somebody patient' on the fridge, in case one comes by.",
+                    "'Somebody.' You wrote 'somebody'. I read it to Dad, and he put the kettle on and didn't say anything, which is how you know.",
+                    "I told the plant 'soon'. It has put out a new leaf. It's the kind of plant that holds you to things.",
+                ],
+                "You didn't say when. That's all right. The plant can wait, and so can I.",
+            )
+        ),
+        _ => format!(
+            "{}\n\nIt went the colour of a flowerpot. The whole street was out. For about a minute nobody said anything at all, not even Dad.\n\nThen Pia got down off her box and knocked on it. I asked her who that was for. She said, 'Whoever's in.'\n\n{}\n\nIlse",
+            pick(
+                5,
+                [
+                    "You said you'd be the only one who couldn't see it, so we described it to you. Out loud, in the direction of the Moon.",
+                    "You said the ground would tick, so Pia lay down on the lawn with her ear to it. She says it was the wrong ground.",
+                    "She waved. We put the kettle on when you said. I don't know which of us that was for.",
+                ],
+                "I don't know if you got my last one. We went out and looked anyway.",
+            ),
+            if a.progress.eclipse.recorded {
+                "The copy of your strip came, the one with the ground on it. It's on the wall by her bed. She has drawn a ring round the tick that she says is hers."
+            } else {
+                "She'd like to know whether you felt it."
+            }
+        ),
+    }
+}
+
+impl LunarTerminalApp {
+    pub(crate) fn update_letters(&mut self) {
+        let n = self.progress.letters.received.len();
+        let Some(next) = LETTERS.get(n) else { return };
+        if !(next.due)(self) {
+            return;
+        }
+        let now = self.progress.played_sec;
+        let due_since = *self.progress.letters.due_since.get_or_insert(now);
+        let rested = match self.progress.letters.received.last() {
+            None => true,
+            // They don't pile up.
+            Some(last) => last.read && now > self.progress.letters.last_at + if last.reply.is_some() { AFTER_REPLY_SEC } else { NO_REPLY_SEC },
+        };
+        let can_arrive = self.truth.l2_relay_elevation_deg > 4.0
+            && self.card.is_none()
+            && self.progress.storm.phase == Phase::Clear
+            && !self.progress.eclipse.running();
+        if now < due_since + POST_SEC || !rested || !can_arrive {
+            return;
+        }
+        let late = n < 4 && self.progress.message.ending.is_some();
+        let l = &mut self.progress.letters;
+        l.received.push(Received { late, ..Default::default() });
+        l.due_since = None;
+        l.eclipses_then = self.progress.eclipse.seen;
+        // Not out of the hands of somebody reading another.
+        if self.inst.mode != InstrumentMode::Archive || self.archive_tab != ArchiveTab::Letters {
+            self.letter_open = n;
+        }
+        self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+        self.notify("A LETTER FROM HOME", "Ilse has written. It is in the archive", BLUE);
+        if late && n == 0 {
+            self.push_log("COMMS [PERSONAL]: YOUR MAIL HAS BEEN SITTING AT THE OFFICE. IT COMES IN ORDER, A LITTLE AT A TIME");
+        }
+        self.push_log("COMMS [PERSONAL]: A LETTER FROM YOUR SISTER. TYPE 'LETTERS' TO READ IT");
+    }
+
+    pub(crate) fn open_letters(&mut self) {
+        self.open_archive(ArchiveTab::Letters);
+    }
+
+    fn reply_to_letter(&mut self, n: usize, reply: u8) {
+        self.progress.letters.received[n].reply = Some(reply);
+        self.progress.letters.last_at = self.progress.played_sec;
+        self.audio_bridge.trigger_cue(UiSoundCue::Keystroke);
+        self.push_log("COMMS [PERSONAL]: YOUR LETTER GOES WITH THE NEXT RELAY PASS");
+    }
+
+    pub(crate) fn draw_letters(&mut self, ui: &mut egui::Ui, list: Rect, page: Rect) {
+        let mut l = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        self.draw_archive_switch(&mut l);
+        l.label(mono("LETTERS FROM ILSE", 11.0, AMBER));
+        let count = self.progress.letters.received.len();
+        if count == 0 {
+            l.label(prose("Nothing yet. Post comes up with the relay.", 14.0, TEXT));
+        }
+        self.letter_open = self.letter_open.min(count.saturating_sub(1));
+        for (n, r) in self.progress.letters.received.iter().enumerate().take(LETTERS.len()) {
+            let text = mono(format!("{} {}", if r.read { " " } else { "●" }, LETTERS[n].subject), 12.0, if r.read { TEXT } else { AMBER });
+            if l.selectable_label(self.letter_open == n, text).clicked() {
+                self.letter_open = n;
+            }
+        }
+
+        let mut r = reading_desk(ui, page);
+        let n = self.letter_open;
+        if count == 0 || n >= LETTERS.len() {
+            return;
+        }
+        if !std::mem::replace(&mut self.progress.letters.received[n].read, true) {
+            // The time there is to answer starts now.
+            self.progress.letters.last_at = self.progress.played_sec;
+        }
+        let letter = self.progress.letters.received[n].clone();
+        let mut chosen = None;
+        // The replies stay in sight however long the letter is.
+        egui::TopBottomPanel::bottom("letter_reply").frame(egui::Frame::none().inner_margin(1.0)).show_separator_line(false).show_inside(&mut r, |ui| {
+            let width = ui.available_width().min(640.0);
+            ui.add_space(8.0);
+            match letter.reply {
+                Some(k) => {
+                    ui.label(mono("YOU WROTE BACK", 10.5, DIM));
+                    ui.label(prose(LETTERS[n].replies.get(k as usize).copied().unwrap_or(""), 16.5, AMBER));
+                }
+                None if n + 1 < count => {
+                    ui.label(mono("YOU DIDN'T ANSWER THIS ONE", 10.5, DIM));
+                }
+                None => {
+                    ui.label(mono("WRITE BACK", 10.5, DIM));
+                    for (k, text) in LETTERS[n].replies.iter().enumerate() {
+                        let picked = ui
+                            .scope(|ui| {
+                                ui.set_max_width(width);
+                                ui.add(egui::Button::new(prose(*text, 15.0, TEXT)).wrap().min_size(Vec2::new(width, 28.0)))
+                            })
+                            .inner;
+                        if picked.clicked() {
+                            chosen = Some(k as u8);
+                        }
+                    }
+                }
+            }
+        });
+        egui::ScrollArea::vertical().id_salt(("letter", n)).auto_shrink(false).show(&mut r, |ui| {
+            ui.set_max_width(ui.available_width().min(640.0));
+            ui.label(mono(if letter.late { "Your sister, Earth. Held at the office for some weeks" } else { "Your sister, Earth" }, 11.0, DIM));
+            ui.label(prose(LETTERS[n].subject, 27.0, TEXT));
+            ui.add_space(6.0);
+            ui.label(prose(body(self, n), 16.5, TEXT));
+            if !LETTERS[n].note.is_empty() {
+                ui.label(mono(LETTERS[n].note, 11.0, BLUE));
+            }
+        });
+        if let Some(k) = chosen {
+            self.reply_to_letter(n, k);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub const COUNT: usize = LETTERS.len();
+
+    pub fn first_reply(n: usize) -> &'static str {
+        LETTERS[n].replies[0]
+    }
+
+    /// Every opening each letter can have.
+    pub fn all_versions(a: &mut LunarTerminalApp) -> Vec<String> {
+        let mut out = Vec::new();
+        for n in 0..COUNT {
+            for reply in [None, Some(0), Some(1), Some(2), Some(9)] {
+                a.progress.letters.received = vec![Received { read: true, reply, late: false }; COUNT];
+                out.push(body(a, n));
+            }
+        }
+        out
+    }
+}

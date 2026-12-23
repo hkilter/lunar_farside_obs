@@ -171,7 +171,9 @@ impl LunarTerminalApp {
                         .on_hover_text("ROVER CLEAN repairs wear. Retract them in meteor showers");
                     let wait = self.truth.relay_rise_in_sec();
                     let el = self.truth.l2_relay_elevation_deg;
-                    let (text, level, color) = if el > 0.0 {
+                    let (text, level, color) = if self.progress.eclipse.relay_is_dark() {
+                        ("NO SUNLIGHT".to_string(), 0.0, RED)
+                    } else if el > 0.0 {
                         ("IN VIEW".to_string(), el / 45.0, GREEN)
                     } else {
                         (format!("UP IN {wait:.0}s"), 1.0 - wait / 143.0, DIM)
@@ -241,7 +243,7 @@ impl LunarTerminalApp {
                         p.text(face.left_top() + Vec2::new(7.0, 5.0), Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink.gamma_multiply(0.6));
                         p.text(face.center_bottom() - Vec2::new(0.0, 6.0), Align2::CENTER_BOTTOM, wide(name), display_font(8.5), ink);
                         let alert = match mode {
-                            InstrumentMode::Archive => !self.progress.unread.is_empty(),
+                            InstrumentMode::Archive => !self.progress.unread.is_empty() || self.progress.letters.unread(),
                             InstrumentMode::CommsUplink => self.comms.directives.iter().any(|d| d.received && !d.decrypted),
                             InstrumentMode::Decoder => {
                                 let m = &self.progress.message;
@@ -311,6 +313,10 @@ impl LunarTerminalApp {
                         Phase::Raging => format!(" STORM: {left:.0}s LEFT, MASTS WEARING "),
                         Phase::Clear => " MASTS STOWED: THE ARRAY IS DEAF ".into(),
                     };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(mono(text, 11.0, paper).background_color(ink));
+                    });
+                } else if let Some(text) = self.progress.eclipse.banner() {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(mono(text, 11.0, paper).background_color(ink));
                     });
@@ -552,7 +558,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:"]) {
+    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM

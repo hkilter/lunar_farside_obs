@@ -187,6 +187,7 @@ impl LunarTerminalApp {
         let busy = self.card.is_some()
             || self.progress.storm.phase != Phase::Clear
             || self.earth_leak() > 0.0
+            || self.progress.eclipse.running()
             || self.progress.incidents.is_knocking();
         if now < due || busy {
             return;

@@ -131,6 +131,7 @@ impl LunarTerminalApp {
             && !self.truth.is_day()
             && self.progress.storm.phase == Phase::Clear
             && self.earth_leak() == 0.0
+            && !self.progress.eclipse.running()
             && !self.anomaly.brownout_alert_active
             && i.kettle_left_sec <= 0.0
             && i.trip.is_none()

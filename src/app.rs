@@ -99,8 +99,8 @@ pub struct LunarTerminalApp {
     pub(crate) console_top: f32,
     pub(crate) atlas_pick: usize,
     pub(crate) archive_open: &'static str,
-    /// The archive shows chart strips instead of documents.
-    pub(crate) archive_strips: bool,
+    pub(crate) archive_tab: crate::screens::ArchiveTab,
+    pub(crate) letter_open: usize,
     pub(crate) ground_tape: crate::recorder::GroundTape,
     /// The title screen is showing and the station is paused.
     pub(crate) on_title: bool,
@@ -295,7 +295,8 @@ impl LunarTerminalApp {
             console_top: 0.0,
             atlas_pick: 0,
             archive_open: "",
-            archive_strips: false,
+            archive_tab: Default::default(),
+            letter_open: 0,
             ground_tape: Default::default(),
             on_title: false,
             game_started: true,
@@ -625,6 +626,8 @@ impl LunarTerminalApp {
         self.update_bursts(dt);
         self.update_timing(dt);
         self.update_nightly();
+        self.update_letters();
+        self.update_logbook(dt);
         self.progress.heard_earthquake |= self.earthquakes.playing.is_some();
         self.progress.slept_through_night |= !self.truth.is_day();
 
@@ -743,6 +746,7 @@ impl LunarTerminalApp {
                     self.rover = snap.rover;
                     self.tutorial = snap.tutorial;
                     self.progress = snap.progress;
+                    self.letter_open = self.progress.letters.received.len().saturating_sub(1);
                     self.message_pages = message::pages(message_seed(&self.truth.anomaly));
                     self.duet = message::duet(message_seed(&self.truth.anomaly));
                     self.leak_was_on = false;
@@ -1052,6 +1056,9 @@ impl LunarTerminalApp {
     }
 
     fn hint(&self) -> String {
+        if let Some(hint) = self.eclipse_hint() {
+            return hint;
+        }
         let a = &self.truth.anomaly;
         match self.campaign.chapter {
             1 => "TYPE 'GUIDE' FOR STEP-BY-STEP HELP WITH THIS CHAPTER".into(),
@@ -1164,6 +1171,10 @@ impl LunarTerminalApp {
             self.truth.micrometeorite_flux = 0.0;
         }
         self.apply_live_feeds();
+        self.update_eclipse(dt);
+        if self.progress.eclipse.relay_is_dark() {
+            self.truth.l2_relay_elevation_deg = self.truth.l2_relay_elevation_deg.min(-1.0);
+        }
         self.apply_real_flares();
         self.apply_day_and_night();
         self.announce_earthquakes();
@@ -1396,6 +1407,8 @@ impl LunarTerminalApp {
         let earth_swell = self.earthquakes.step(dt);
         let tap = self.progress.incidents.motion(t_base) + self.progress.sixth.motion(t_base);
 
+        let holds_still = self.anomaly.stage >= 1;
+
         for (idx, coords) in Self::VAULT_COORDS_KM.iter().enumerate() {
             let dx = coords[0] - self.truth.active_quake.epicenter_x_km;
             let dy = coords[1] - self.truth.active_quake.epicenter_y_km;
@@ -1428,7 +1441,10 @@ impl LunarTerminalApp {
             };
 
             let seis_noise = Normal::new(0.0, 0.014).unwrap().sample(&mut self.rng);
-            let val = p_wave + s_wave + earth_swell + tap + seis_noise;
+            let cracks = self.progress.eclipse.motion(idx, holds_still);
+            // Moonquakes stop too, in the middle of an eclipse.
+            let quake = if self.progress.eclipse.is_still(holds_still) { 0.0 } else { p_wave + s_wave };
+            let val = quake + earth_swell + tap + cracks + seis_noise;
             if idx == 0 {
                 vault0_latest = val;
             }
@@ -1503,6 +1519,8 @@ impl LunarTerminalApp {
             "PRINT" => self.print_strip(),
             "KNOCK" => self.knock(),
             "COMPARE" => self.open_ripples(),
+            "LOG" => self.log_command(&cmd[parts[0].len()..]),
+            "LETTERS" => self.open_letters(),
             "JUPITER" => self.aim_at_jupiter(),
             "FORECAST" if parts.len() == 2 => {
                 if let Ok(sec) = parts[1].parse::<f32>() {
@@ -1561,21 +1579,26 @@ impl LunarTerminalApp {
                 self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION | STUCK? TYPE 'HINT'");
                 self.push_log("SCREENS: F1-F12, SHIFT+F1 ATLAS, SHIFT+F2 DECODER, SHIFT+F3 ARCHIVE, ESC MENU | SURVEY <PULSAR> | MEASURE | DEBRIEF");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
-                self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
+                self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT|ECLIPSE> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
-                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | COMPARE | JUPITER | FORECAST <SECONDS>");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | COMPARE | JUPITER | FORECAST <SECONDS>");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
+                    "ECLIPSE" => {
+                        self.practise_eclipse();
+                        return;
+                    }
                     "REAL" => None,
                     "DAY" => Some(true),
                     "NIGHT" => Some(false),
                     _ => {
-                        self.push_log("ERR: USE SUN REAL|DAY|NIGHT");
+                        self.push_log("ERR: USE SUN REAL|DAY|NIGHT|ECLIPSE");
                         return;
                     }
                 };
                 self.truth.set_sun(unix_now(), want_day);
+                self.progress.eclipse.call_off();
                 self.push_log(&format!(
                     "SUN: {} — {}",
                     if self.truth.sun_simulated {
@@ -1674,8 +1697,10 @@ impl LunarTerminalApp {
                 self.load_state_json(path);
             }
             "EXPORT" => {
-                let path = parts.get(1).copied().unwrap_or("daedalus_mission_log.txt");
-                self.export_mission_log(path);
+                match parts.get(1).copied() {
+                    Some(word) if word.eq_ignore_ascii_case("LOGBOOK") => self.export_logbook(crate::logbook::FILE),
+                    path => self.export_mission_log(path.unwrap_or("daedalus_mission_log.txt")),
+                }
             }
             "ROVER" if parts.len() >= 2 => match parts[1].to_uppercase().as_str() {
                 "GOTO" if parts.len() == 4 => {
@@ -3534,6 +3559,7 @@ impl LunarTerminalApp {
 #[cfg(test)]
 mod tests {
     use crate::incidents::Incidents;
+    use crate::screens::ArchiveTab;
     use super::*;
 
     /// A realistic start time: the app seeds mission time from the Unix clock.
@@ -4854,7 +4880,7 @@ mod tests {
         app.execute_command("PRINT");
         app.progress.strips.last_mut().unwrap().pinned = true;
         shoot("sixth-seismic", &mut app);
-        app.archive_strips = true;
+        app.archive_tab = ArchiveTab::Strips;
         app.switch_mode(InstrumentMode::Archive);
         shoot("strips", &mut app);
         app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
@@ -4871,6 +4897,36 @@ mod tests {
         app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Knocking);
         app.switch_mode(InstrumentMode::Seismometer);
         shoot("knocking", &mut app);
+
+        // An eclipse, a night's worth of logbook, and post
+        let mut app = night_app(3);
+        app.tutorial.active = false;
+        app.anomaly.stage = 1;
+        app.card = None;
+        app.execute_command("SUN ECLIPSE");
+        shoot("eclipse-card", &mut app);
+        app.card = None;
+        app.switch_mode(InstrumentMode::Seismometer);
+        wait(&mut app, 72.0);
+        shoot("eclipse", &mut app);
+        wait(&mut app, 78.0);
+        app.execute_command("PRINT");
+        app.progress.strips.last_mut().unwrap().pinned = true;
+        app.progress.pulsars = vec!["B1919+21".into(), "B0833-45".into()];
+        app.progress.finds = vec!["mug".into(), "chair".into()];
+        wait(&mut app, 2.0);
+        app.execute_command("LOG Thirteen seconds. I counted it twice, and then I went and put the kettle on, because what else do you do.");
+        app.card = None;
+        app.notices.clear();
+        app.execute_command("LOG");
+        shoot("logbook", &mut app);
+        app.archive_tab = ArchiveTab::Strips;
+        shoot("eclipse-strip", &mut app);
+        let post: Vec<_> = [Some(0), Some(1), None].into_iter().map(|reply| crate::letters::Received { read: true, reply, late: false }).collect();
+        app.progress.letters.received = post;
+        app.letter_open = 2;
+        app.execute_command("LETTERS");
+        shoot("letters", &mut app);
 
         let mut app = night_app(5);
         app.tutorial.active = false;
@@ -5183,7 +5239,7 @@ mod tests {
         assert!(app.progress.strips[0].pinned && app.progress.strips[0].title == "VAULT NORTH");
         wait(&mut app, 0.1);
         assert!(has_entry(&app, "recorder"));
-        app.archive_strips = true;
+        app.archive_tab = ArchiveTab::Strips;
         app.switch_mode(InstrumentMode::Archive);
         draw_frames(&mut app, &theme::context(), 2);
     }
@@ -5264,7 +5320,7 @@ mod tests {
         let (echo, empty) = (near(strip.tall_peak() + crate::sixth::ECHO_NOW), near(strip.tall_peak() + 0.6));
         assert!(echo > empty + 0.15, "echo {echo}, nothing {empty}");
 
-        app.archive_strips = true;
+        app.archive_tab = ArchiveTab::Strips;
         app.switch_mode(InstrumentMode::Archive);
         draw_frames(&mut app, &ctx, 3);
         assert_eq!(app.progress.sixth.stage, Stage::Compare, "it lined itself up");
@@ -5455,6 +5511,189 @@ mod tests {
         assert_eq!(stage_in(path.to_str().unwrap()), Stage::Done);
         fs::remove_file(&path).unwrap();
         assert_eq!(stage_in("/nowhere.json"), Stage::Waiting);
+    }
+
+    fn has_line(app: &LunarTerminalApp, text: &str) -> bool {
+        app.progress.logbook.lines.iter().any(|l| l.text.contains(text))
+    }
+
+    #[test]
+    fn test_letters_come_one_at_a_time_and_remember_the_replies() {
+        use crate::letters::tests::{all_versions, first_reply, COUNT};
+        let mut app = offline_app();
+        let ctx = theme::context();
+        let count = |a: &LunarTerminalApp| a.progress.letters.received.len();
+        wait(&mut app, 60.0);
+        assert_eq!(count(&app), 0, "a letter before chapter 1 was done");
+        app.campaign.chapter_completed[0] = true;
+        app.campaign.chapter = 2;
+        app.progress.cards_seen = 2;
+        app.card = None;
+        run_until(&mut app, "the first letter", 400.0, |a| a.progress.letters.received.len() == 1);
+        assert!(app.progress.letters.unread() && app.truth.l2_relay_elevation_deg > 0.0);
+        app.card = None;
+        // The next has its reason, but waits until this one is read.
+        app.campaign.chapter_completed[1] = true;
+        app.progress.played_sec += 2000.0;
+        for _ in 0..(150 * 30) {
+            app.update_simulation(1.0 / 30.0);
+            app.card = None;
+        }
+        assert_eq!(count(&app), 1);
+        app.execute_command("LETTERS");
+        click_on(&mut app, &ctx, first_reply(0));
+        assert!(!app.progress.letters.unread());
+        assert_eq!(app.progress.letters.received[0].reply, Some(0));
+        wait(&mut app, 2.0);
+        assert!(has_line(&app, "Wrote back. 'It hisses"));
+
+        // The rest, in a story that has ended. Every other one goes unanswered.
+        app.anomaly.stage = 2;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.progress.message.ending = Some(Ending::Share);
+        app.progress.eclipse.seen = 1;
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        for n in 1..COUNT {
+            if n == COUNT - 1 {
+                wait(&mut app, 1.0);
+                assert_eq!(count(&app), n, "the last letter came before the eclipse it is about");
+                app.progress.eclipse.seen += 1;
+            }
+            // Its reason is noticed, and then the time passes.
+            wait(&mut app, 0.1);
+            app.progress.played_sec += 650.0;
+            let mut left = 400 * 30;
+            while count(&app) == n && left > 0 {
+                app.update_simulation(1.0 / 30.0);
+                app.card = None;
+                left -= 1;
+            }
+            assert_eq!(count(&app), n + 1, "letter {n} never came");
+            app.letter_open = n;
+            app.switch_mode(InstrumentMode::Archive);
+            draw_frames(&mut app, &ctx, 2);
+            if n % 2 == 0 {
+                click_on(&mut app, &ctx, first_reply(n));
+                assert_eq!(app.progress.letters.received[n].reply, Some(0));
+            }
+        }
+        wait(&mut app, 1.0);
+        assert!(has_medal(&app, "letters"));
+
+        let letters = all_versions(&mut app);
+        assert!(letters.iter().all(|l| l.ends_with("Ilse") && !l.contains("{}")));
+        // Each reply changes the next letter, and one nobody wrote is taken as none.
+        for n in 1..COUNT {
+            let v = &letters[n * 5..n * 5 + 5];
+            assert!((0..4).all(|i| (0..i).all(|j| v[i] != v[j])), "letter {n}");
+            assert_eq!(v[0], v[4]);
+        }
+    }
+
+    #[test]
+    fn test_the_logbook_writes_each_thing_once_and_keeps_the_players_words() {
+        let mut app = night_app(3);
+        wait(&mut app, 2.0);
+        assert!(has_line(&app, "Took over from Marit") && has_line(&app, "Hydrogen"));
+        assert!(!has_line(&app, "ticks every"));
+        app.progress.pulsars.push("B1919+21".into());
+        app.execute_command("log  Marit was right about the Hiss.");
+        app.progress.storm.count = 1;
+        app.progress.storm.phase = crate::weather::Phase::Raging;
+        app.progress.storm.left_sec = 20.0;
+        app.progress.storm.next_at = 1e9;
+        wait(&mut app, 1.5);
+        assert!(!has_line(&app, "Proton storm"), "written before it was over");
+        wait(&mut app, 30.0);
+        for once in ["Found pulsar B1919+21.", "Proton storm.", "Marit was right about the Hiss."] {
+            assert_eq!(app.progress.logbook.lines.iter().filter(|l| l.text.contains(once)).count(), 1, "{once}");
+        }
+
+        // Written out, and carried over by a save
+        let (txt, json) = (temp_file("logbook.txt"), temp_file("logbook.json"));
+        app.export_logbook(txt.to_str().unwrap());
+        let text = fs::read_to_string(&txt).unwrap();
+        assert!(text.contains("WATCH 1") && text.contains("* Marit was right"));
+        let lines = app.progress.logbook.lines.len();
+        fs::write(&json, app.state_json().unwrap()).unwrap();
+        app.load_state_json(json.to_str().unwrap());
+        wait(&mut app, 3.0);
+        assert_eq!(app.progress.logbook.lines.len(), lines);
+
+        // A game from before there was one gets a single line, not everything at once.
+        let mut old: serde_json::Value = serde_json::from_str(&fs::read_to_string(&json).unwrap()).unwrap();
+        for new in ["logbook", "letters", "eclipse"] {
+            assert!(old["progress"].as_object_mut().unwrap().remove(new).is_some());
+        }
+        old["progress"]["played_sec"] = 3000.0.into();
+        fs::write(&json, old.to_string()).unwrap();
+        app.load_state_json(json.to_str().unwrap());
+        wait(&mut app, 3.0);
+        assert_eq!(app.progress.logbook.lines.len(), 1);
+        assert!(has_line(&app, "1 pulsars") || has_line(&app, "1 pulsar,"));
+        fs::remove_file(&txt).unwrap();
+        fs::remove_file(&json).unwrap();
+
+        app.execute_command("LOG");
+        let ctx = theme::context();
+        click_on(&mut app, &ctx, "WRITE A LINE");
+        assert_eq!(app.cmd_input, "LOG ");
+    }
+
+    #[test]
+    fn test_an_eclipse_silences_the_relay_and_cracks_the_ground() {
+        let mut app = offline_app();
+        app.execute_command("SUN ECLIPSE");
+        assert!(!app.progress.eclipse.running(), "it came in the guided chapter");
+        app.campaign.chapter_completed[0] = true;
+        app.campaign.chapter = 2;
+        app.progress.cards_seen = 2;
+        app.anomaly.stage = 1;
+        app.execute_command("SUN ECLIPSE");
+        assert!(app.card.take().is_some_and(|c| c.kicker == "ECLIPSE"));
+        assert!(!app.truth.is_day() && app.truth.sun_simulated);
+        app.switch_mode(InstrumentMode::Seismometer);
+        // Too early for the paper
+        wait(&mut app, 20.0);
+        app.execute_command("PRINT");
+        assert!(!app.progress.eclipse.recorded);
+        wait(&mut app, 25.0);
+        app.execute_command("REPLY ALPHA-09");
+        for _ in 0..(120 * 30) {
+            app.update_simulation(1.0 / 30.0);
+            assert!(app.truth.l2_relay_elevation_deg <= 0.0, "the relay is up without sunlight");
+        }
+        assert!(app.comms.pending_uplink_reply.is_some());
+        let ctx = theme::context();
+        draw_frames(&mut app, &ctx, 2);
+        click_on(&mut app, &ctx, "PRINT");
+        assert!(app.progress.eclipse.recorded && app.progress.eclipse.gap_recorded);
+        // The gap can be seen on the paper: twelve seconds with nothing in them.
+        let trace = app.progress.strips.last().unwrap().trace();
+        let rest = trace.iter().sum::<f32>() / trace.len() as f32;
+        let longest = trace.split(|v| (v - rest).abs() > 0.08).map(|s| s.len()).max().unwrap();
+        assert!((115..=150).contains(&longest), "{longest} tenths of a second");
+        wait(&mut app, 120.0);
+        assert!(!app.progress.eclipse.running());
+        assert_eq!(app.progress.eclipse.seen, 1);
+        assert!(has_medal(&app, "eclipse") && has_entry(&app, "gap") && has_line(&app, "Put an eclipse on paper"));
+        run_until(&mut app, "the reply to go out", 300.0, |a| a.comms.pending_uplink_reply.is_none());
+
+        // Moving the Sun, or loading a game, ends one.
+        app.execute_command("SUN ECLIPSE");
+        app.execute_command("SUN REAL");
+        assert!(!app.progress.eclipse.running());
+
+        // A real one begins by itself, once.
+        app.truth.mission_time_sec = crate::eclipse::next_total(UNIX_START).unwrap() as f64;
+        app.truth.sun_lead_sec = 0.0;
+        app.truth.sun_simulated = false;
+        app.card = None;
+        wait(&mut app, 1.0);
+        assert!(app.progress.eclipse.running());
+        wait(&mut app, 270.0);
+        assert_eq!(app.progress.eclipse.seen, 2);
+        assert!(!app.progress.eclipse.running());
     }
 
     #[test]

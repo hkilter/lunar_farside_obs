@@ -3,6 +3,7 @@
 
 use crate::app::LunarTerminalApp;
 use crate::audio::UiSoundCue;
+use crate::screens::ArchiveTab;
 use crate::theme::*;
 use crate::types::InstrumentMode;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
@@ -214,6 +215,7 @@ impl LunarTerminalApp {
         if tonight {
             self.strips_ready();
         }
+        self.note_eclipse_on_paper();
     }
 
     /// Adds a strip, throwing out the oldest that isn't pinned if there are too many.
@@ -233,12 +235,18 @@ impl LunarTerminalApp {
         self.progress.printed = true;
     }
 
-    /// The two halves of the archive.
+    /// The parts of the archive.
     pub(crate) fn draw_archive_switch(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            for (strips, label) in [(false, "DOCUMENTS".to_string()), (true, format!("CHART STRIPS {}", self.progress.strips.len()))] {
-                if ui.selectable_label(self.archive_strips == strips, mono(label, 11.0, TEXT)).clicked() {
-                    self.archive_strips = strips;
+        let post = if self.progress.letters.unread() { AMBER } else { TEXT };
+        ui.horizontal_wrapped(|ui| {
+            for (tab, label, color) in [
+                (ArchiveTab::Documents, "DOCUMENTS".to_string(), TEXT),
+                (ArchiveTab::Strips, format!("CHART STRIPS {}", self.progress.strips.len()), TEXT),
+                (ArchiveTab::Logbook, "LOGBOOK".into(), TEXT),
+                (ArchiveTab::Letters, format!("LETTERS {}", self.progress.letters.received.len()), post),
+            ] {
+                if ui.selectable_label(self.archive_tab == tab, mono(label, 11.0, color)).clicked() {
+                    self.archive_tab = tab;
                 }
             }
         });

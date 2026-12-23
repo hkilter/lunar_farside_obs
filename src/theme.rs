@@ -778,6 +778,13 @@ pub fn corners(p: &egui::Painter, rect: Rect, len: f32, stroke: Stroke) {
     }
 }
 
+/// A framed place to read something long. Returns the inside of it.
+pub fn reading_desk(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
+    ui.painter().rect(rect, 0.0, WELL, Stroke::new(1.0, EDGE));
+    corners(ui.painter(), rect, 12.0, Stroke::new(1.0, AMBER));
+    ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(28.0, 20.0))))
+}
+
 /// A box with one corner cut off, as stamped panels have.
 pub fn notched(rect: Rect, cut: f32) -> Vec<Pos2> {
     vec![

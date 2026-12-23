@@ -11,7 +11,7 @@ use crate::ripples;
 use crate::story::{ENTRIES, MEDALS};
 use crate::theme::*;
 use crate::transit::{Verdict, STARS};
-use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Rounding, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, Vec2};
 use egui_plot::{HLine, Line, Plot, PlotPoints, Points};
 
 /// Splits the screen into a main area and a panel of the given width on the right.
@@ -54,6 +54,16 @@ fn rows_agree(ui: &mut egui::Ui, fit: f32) {
         ui.label(mono("ROWS AGREE", 10.5, DIM));
         ui.add(egui::ProgressBar::new(fit).desired_width(130.0).desired_height(8.0).rounding(0.0).fill(if fit > 0.97 { GREEN } else { EDGE }));
     });
+}
+
+/// What the archive is showing.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum ArchiveTab {
+    #[default]
+    Documents,
+    Strips,
+    Logbook,
+    Letters,
 }
 
 impl LunarTerminalApp {
@@ -769,17 +779,22 @@ impl LunarTerminalApp {
     pub(crate) fn draw_archive(&mut self, ui: &mut egui::Ui) {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, egui::Sense::hover());
-        let medals_h = 189.0;
+        // Long things to read get the whole height.
+        let medals_h = if matches!(self.archive_tab, ArchiveTab::Logbook | ArchiveTab::Letters) { -10.0 } else { 189.0 };
         let list = Rect::from_min_size(area.min, Vec2::new(290.0, area.height() - medals_h - 10.0));
         let reader = Rect::from_min_max(Pos2::new(list.right() + 14.0, area.top()), Pos2::new(area.right(), list.bottom()));
         let medals = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - medals_h), area.max);
 
-        if self.archive_strips {
-            self.draw_strips(ui, list, reader);
-        } else {
-            self.draw_documents(ui, list, reader);
+        match self.archive_tab {
+            ArchiveTab::Documents => self.draw_documents(ui, list, reader),
+            ArchiveTab::Strips => self.draw_strips(ui, list, reader),
+            ArchiveTab::Logbook => self.draw_logbook(ui, list, reader),
+            ArchiveTab::Letters => self.draw_letters(ui, list, reader),
         }
 
+        if medals_h < 0.0 {
+            return;
+        }
         let mut m = ui.new_child(egui::UiBuilder::new().max_rect(medals));
         m.label(mono(format!("COMMENDATIONS  {}/{}", self.progress.medals.len(), MEDALS.len()), 11.0, AMBER));
         egui::ScrollArea::vertical().id_salt("medals").auto_shrink(false).show(&mut m, |ui| {
@@ -826,10 +841,7 @@ impl LunarTerminalApp {
         let open = self.archive_open;
         self.progress.unread.retain(|id| id != open);
 
-        ui.painter().rect(reader, Rounding::ZERO, WELL, Stroke::new(1.0, EDGE));
-        corners(ui.painter(), reader, 12.0, Stroke::new(1.0, AMBER));
-        let inner = reader.shrink2(Vec2::new(28.0, 20.0));
-        let mut r = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        let mut r = reading_desk(ui, reader);
         if let Some(e) = ENTRIES.iter().find(|e| e.id == open && self.progress.entries.iter().any(|id| id == e.id)) {
             egui::ScrollArea::vertical().id_salt("reader").auto_shrink(false).show(&mut r, |ui| {
                 ui.set_max_width(ui.available_width().min(620.0));

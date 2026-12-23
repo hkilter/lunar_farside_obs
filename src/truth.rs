@@ -203,6 +203,13 @@ impl UniverseTruth {
         self.update_sun();
     }
 
+    /// Puts the Sun where it will be at `then`, for practice.
+    pub fn move_sun_to(&mut self, then: f64) {
+        self.sun_lead_sec = then - self.mission_time_sec;
+        self.sun_simulated = true;
+        self.update_sun();
+    }
+
     fn update_sun(&mut self) {
         self.sun_deg = daedalus_sun_deg(self.sun_time());
         // The panels turn to face the Sun, so they reach full power soon after sunrise.

@@ -40,6 +40,9 @@ pub struct Progress {
     pub ripples: crate::ripples::Ripples,
     /// The Earth has shown over the rim at least once.
     pub rim_seen: bool,
+    pub logbook: crate::logbook::Logbook,
+    pub letters: crate::letters::Letters,
+    pub eclipse: crate::eclipse::Eclipse,
 }
 
 pub struct Card {
@@ -324,6 +327,15 @@ pub const ENTRIES: &[Entry] = &[
     entry("unmoved", "The one that holds still", "Your notes", "Compare the stars, and time the anomaly",
         "I put the patch in with the others, to see how it rides the waves.\n\nIt doesn't. Every star in the sky shivers as the ripple goes by, and the patch ticks on like a ruler.\n\nA good clock couldn't do that. The best clock there could be would still shiver, because the ripple is in the space between. Somebody is correcting for it before it leaves. And the correction is different for every place you might listen from.\n\nSo they aren't only keeping the time. They're keeping it for here.",
         |a| a.progress.ripples.claimed && a.progress.timing.finished(crate::timing::ANOMALY)),
+    entry("almanac", "When the near side goes dark", "Station manual, section 8", "Finish chapter 2",
+        "At least twice a year the Moon passes through some part of the Earth's shadow, and now and then it goes all the way in. It happens only at full Moon, which here is midnight. You will see nothing.\n\nYou will notice, all the same. The relay runs on sunlight and shuts itself down until it gets some. Messages wait.\n\nThe near side goes from the heat of noon to deep cold in about an hour. The vaults may pick up the rock complaining. Nobody has yet put this on paper.\n\nTotal eclipses can be years apart. For practice, SUN ECLIPSE moves the Sun to the next one.",
+        |a| a.campaign.chapter_completed[1]),
+    entry("eclipse", "The far side of an eclipse", "Your notes", "Print the ground while an eclipse is total",
+        "Half of the Earth was looking at the Moon, and I was the one person standing on the wrong side of it.\n\nThe relay went first. I hadn't noticed how much I count on it until there was nothing to count on. Then the ground began to tick, like a car that has just been parked.\n\nEverybody I know was looking straight at me, with three thousand kilometres of rock in between. I put my hand on the floor plate. It seemed polite.",
+        |a| a.progress.eclipse.recorded),
+    entry("gap", "The gap in the strip", "Your notes", "Print an eclipse just after the middle of it, once you know of the anomaly",
+        "There is a gap in the middle of the strip. The rock was cracking every second or two, and then it wasn't, and then it was again.\n\nRock doesn't stop. I measured the gap against the rules on the paper. Thirteen seconds.\n\nI think that everyone was holding their breath. I can't say who I mean by everyone.",
+        |a| a.progress.eclipse.gap_recorded),
 ];
 
 pub struct Medal {
@@ -360,6 +372,8 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "joves", name: "Io's Timetable", how: "Record all three kinds", earned: |a| a.progress.jupiter.recorded.len() == crate::jupiter::REGIONS.len() },
     Medal { id: "ripples", name: "Slow Ripples", how: "Compare eight timed stars", earned: |a| a.progress.ripples.claimed },
     Medal { id: "company", name: "Company", how: "Finish chapter 6", earned: |a| a.progress.sixth.stage == crate::sixth::Stage::Done },
+    Medal { id: "eclipse", name: "Wrong Side of the Moon", how: "Print the ground in an eclipse", earned: |a| a.progress.eclipse.recorded },
+    Medal { id: "letters", name: "Good Correspondent", how: "Answer three letters", earned: |a| a.progress.letters.received.iter().filter(|r| r.reply.is_some()).count() >= 3 },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },
 ];

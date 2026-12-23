@@ -5,6 +5,9 @@ people can reach. Something out there is keeping very good time.
 
 A desktop game in Rust (egui), about an hour long, with real astronomy in it.
 
+`STORY.md` is a short story that goes through the whole game, with the steps at the end. It gives
+everything away.
+
 ## Start
 
 ```
@@ -33,7 +36,7 @@ guide; after that, the goals are listed under the tabs and **HINT** tells you wh
 | F12 | Live | The Sun, Earth and space weather right now |
 | Shift+F1 | Atlas | Thirteen real pulsars to find, lock on to, and time, and Jupiter's radio storms |
 | Shift+F2 | Decoder | Where messages are folded into pictures |
-| Shift+F3 | Archive | Notes, letters, commendations and chart strips |
+| Shift+F3 | Archive | Notes, commendations, chart strips, the logbook, and letters from home |
 
 Every screen can also be opened by clicking its tab. Cmd and + or - (Ctrl on other systems) make
 everything larger or smaller.
@@ -75,6 +78,15 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **A second letter.** If you answered, keep listening.
 - **A sixth chapter.** It begins some minutes after the story has ended, whichever way it ended, in
   old saves too. The station is a little different afterwards, and on a quiet night you can `KNOCK`.
+- **Letters from home.** Your sister Ilse writes after chapter 1, and seven times in all. There are
+  three things to write back each time, and her next letter remembers which you chose. `LETTERS`
+  opens them.
+- **The logbook.** It writes a line whenever something happens. Add your own with `LOG` and some
+  words, and read it with `LOG` alone. `EXPORT LOGBOOK` copies it out to a file.
+- **An eclipse.** From the far side you can't see one, but the relay loses its sunlight and the
+  ground cracks as the near side cools. `SUN ECLIPSE` moves the Sun to the next real total eclipse;
+  a real one begins by itself if you are playing at the time. `PRINT` the ground on F2 while it is
+  total.
 - **Tonight's list.** After the story there are three small things to observe each day, the same
   for everyone, new at midnight UTC. `TONIGHT` says how. Finishing lists on consecutive days is
   a run.
@@ -95,6 +107,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   one place in the sky.
 - The height of the Sun at Daedalus crater, so day and night last two weeks each. `SUN NIGHT` and
   `SUN DAY` are for the impatient.
+- The dates of the total lunar eclipses, up to 2051, that they fall at midnight at Daedalus, and that
+  a satellite there loses its sunlight. An eclipse takes four minutes here instead of hours. Whether
+  the cracking could be felt through the whole Moon is the game's guess.
 - With **LIVE DATA** switched on: solar images, space weather, earthquakes, spacecraft contacts and
   satellite positions.
 
@@ -110,7 +125,8 @@ game is sent. The game is complete without it.
 
 Saves and reports are written to the folder you start the game from: `daedalus_autosave.json`,
 `daedalus_autosave_previous.json` (the game before the last **New game**; `LOAD PREVIOUS` brings it back), `daedalus_state.json`
-(the SAVE button), `daedalus_debrief.txt` and `daedalus_mission_log.txt`.
+(the SAVE button), `daedalus_debrief.txt`, `daedalus_mission_log.txt` and
+`daedalus_logbook.txt`.
 
 ## Tests
 
@@ -120,7 +136,8 @@ cargo test
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth chapter and find gravitational waves.
+forecast a storm on Jupiter, play the sixth chapter, find gravitational waves, answer
+every kind of letter and sit through an eclipse.
 
 ## The look
 
