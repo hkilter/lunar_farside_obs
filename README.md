@@ -3,7 +3,7 @@
 You are the new operator of Daedalus-01, a radio observatory on the far side of the Moon, the quietest place
 people can reach. Something out there is keeping very good time.
 
-A desktop game in Rust (egui), about an hour long, with real astronomy in it.
+A desktop game in Rust (egui), about two hours long, with real astronomy in it.
 
 `STORY.md` is a short story that goes through the whole game, with the steps at the end. It gives
 everything away.

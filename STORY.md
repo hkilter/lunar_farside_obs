@@ -226,6 +226,215 @@ always thirteen.
 
 ---
 
+It was eleven.
+
+I thought I'd miscounted, so I knocked again. Eleven. I did it the next evening with the stopwatch from
+the first-aid box, and it was eleven then too. I went to bed quite pleased with myself. When the wait
+gets shorter, somebody is getting nearer.
+
+It was the middle of the night before I sat up. Something that was only getting nearer would have gone
+through twelve.
+
+So they were counting again, and this time they were counting down. You only do that if there's
+something at the bottom.
+
+I got out the page from the second voice. Fourteen lines from one point. I'd called it a map, and
+theirs, and put it in a drawer, which is what you do with other people's maps. Now I looked at it
+properly. Along every line there were small marks, long and short. Ones and zeros. Each line was a star
+that ticks, and the marks were how fast, counted in the beat of cold hydrogen, which is the only ruler
+we both own.
+
+I had timed enough of them by then to know three by their walk. The shortest of those was B0950+08,
+which is in a great hurry for its age. `SLEW 148.29 7.93`, then `FOLD 0.2532`, with their number and not
+ours, and wait.
+
+The bump came up, and it leaned. Every row sat a little to one side of the row before, like
+handwriting.
+
+Their number was off. It was off by almost nothing, but these were people who had kept a clock perfect
+for years, and I didn't think they'd been careless. I had Marit's log open beside me again. *Pulsars
+slow down. Every one of them, always.* Then the number isn't only a name. It's a date. On an old map
+every star would be ticking too fast.
+
+These were all too slow.
+
+I pinned the fold up in the archive and turned the date forward, a day at a time, until the leaning
+line stood up straight. I did the next star, and the next. Three of them were in the atlas, and the
+other eleven I had to go and find. It took me most of a week. Fourteen stars, and every one of them
+stood up straight on the same night, and the night hadn't happened yet.
+
+There was a short bar under the point where the lines met, and I'd taken it for a smudge. It was the
+ground. On that night, at that hour, those fourteen would be over my horizon, and the ones they had
+left out would be under it. There is one place with that sky.
+
+It had never been a map of where they lived. It was my address, with a time on it.
+
+`LOG They've said when.`
+
+---
+
+By the time I told Ruza, it was seven.
+
+I had to tell her, because of the lander. It was due that same week, with somebody to take the chair,
+and a lander comes down like a dropped piano. I wrote and asked her not to send it yet. I gave her the
+date, and said I couldn't say why.
+
+The answer needed `DECRYPT`. She hadn't asked why. She could hold the lander. She could also let me
+switch off the relay, if it would help, but it would be twenty-three days without a voice from home,
+and did I understand that if I broke my leg nobody would know? *We were told nine times, politely*, she
+wrote. *I should like to do one thing without being told.*
+
+I sent `REPLY LAMBDA-13`. Then there was one last post.
+
+Pia wanted to know how you leave a light on for somebody if you haven't any windows. *You switch
+everything off*, I wrote. *Up here it comes to the same thing.*
+
+And Dov had found Tomas Wren. He hadn't been lost. He was eighty-one and living beside an estuary, and
+nobody had thought to ask him anything. He had written me two pages. The first one said: *They'll have
+told you I sat out there with my radio off because I was odd. A suit radio hisses. I thought, if I can
+hear it, so can they.*
+
+I put the second page away for later. It was the only post I was going to have.
+
+Then I opened F5 and went round the house. `STANDBY RELAY`, and that was Earth gone. `STANDBY BEACONS`,
+and the masts stopped saying their names. `STANDBY RADAR`. Perdix would have to find his way by his own
+tracks, but nothing up here ever rubs them out. Each time, a line sank out of the spectrum, and each
+time there was a smaller one behind it that I hadn't been able to see.
+
+The last was very thin and very steady and came from no direction at all. I hunted it for two evenings.
+It was the kettle. There's a clock in it.
+
+`STANDBY KETTLE`. I drank cold water, and felt noble about it for nearly a day.
+
+After that there was nothing on F5 but sky. We'd come to the quietest place there is, and then we'd sat
+in it, one after another, humming.
+
+---
+
+Five.
+
+You find out how much of a day was other people. I read Ilse's old letters in order, and then in the
+wrong order. In the evenings I put my dead star on for company, `SLEW 53.24 54.57` and `FOLD 0.7145`,
+and let the bump stand there while I ate.
+
+On the ninth evening it went out.
+
+It didn't fade. It went, and some of the hiss went with it, and a little later both came back.
+Something had walked between us.
+
+Every mast has its own strip, and no two had lost the star at quite the same moment. I pressed `PRINT`
+and pinned all six up in the archive and slid them into order. Node 2 had lost it first, out on the
+north-west arm. Then the middle of the station. Then Node 5, last of all. A shadow had gone over us
+from corner to corner, a good deal slower than anything that's falling ought to go. The masts at the
+edge had lost the star for a moment and the ones in the middle for longer, and when I drew that out on
+squared paper I got a circle.
+
+A round hole in the noise. I'd had that picture on my wall for months. I had thought it was a picture
+of us.
+
+And on the last strip, Node 5's, the star was gone longest. It looked as if somebody had stopped there
+to see what was on the ground.
+
+I decided that this was later, and read Wren's second page.
+
+*You'll have found my mast. I cut the bolts for it, and I'm still proud of them. I didn't cut the
+plate. It was there when I went looking for level ground, under a finger's depth of dust, and you'll
+know by now how long dust takes. I put it in my report. It came back marked DEBRIS, and not long after
+that so did I. I left my chart underneath because that is where one leaves a key. I counted the holes
+along the short side once, and got seventeen. I never troubled to count the long side. You may laugh.*
+
+I didn't laugh. I was working out the dust. It comes down at about a millimetre in a thousand years.
+
+We hadn't been found. We had looked for the one place where you could be quiet, and somebody had looked
+for it before us, for the same reason, and sat here, and gone out. They'd left the step. We had come
+along and put up a house around it, and never noticed. And when they came home and there was a light
+on, they could have walked straight in. They had stood outside, all this time, and knocked.
+
+I thought that was the best manners I had ever heard of. Then I thought of what was standing on the
+step.
+
+It was my sixth mast. Without it I'd never hear the echo again, and I wouldn't know how near they were,
+or whether they had thought better of it. But you don't leave a ladder across somebody's front door.
+`ROVER GOTO 110 -500`. `ROVER LIFT`. Perdix went out with his radar off, along his own old tracks, and
+took it on his back. Then he went over the plate twice with his brush. I hadn't asked him to. I don't
+know that there's a command for it.
+
+---
+
+Three. On the last day, two.
+
+I'd wondered what one tidies, for that. I washed both mugs. I put the lamp on low, opened F2, turned
+the dish to the patch and let it hiss. Everything else in the place was off. I could hear my own
+sleeves.
+
+At the hour on the map, the hiss stopped.
+
+I told Pia that after a day you don't hear it. You hear it go. There was no sky on any screen, not a
+crackle, only a round quiet place with the whole of me inside it. On F2 the three traces moved
+together, once, very gently, the way a bed does when somebody sits down on the end of it.
+
+Then there was one tap.
+
+I had my hand out to type `KNOCK`. It was habit by then. But they had counted all the way down, and
+there's nothing under two. One isn't on the list. One is only somebody at a door.
+
+So I waited, and they waited. I counted to thirteen and nothing came. I had learned that when there's a
+wait it's meant for me, and I sat there with my knuckles on the floor plate and couldn't think what it
+was for. In the end I typed `HINT`. I'm still not ashamed of it.
+
+*Who knocks from the inside?*
+
+I got up, and straightened my collar, and typed `OPEN`.
+
+---
+
+I can't say. If I could, you'd like it.
+
+I can say that I switched the kettle back on, and that it's a noisy kettle, and that nobody minded. I
+can say it's possible to sit with somebody for six hours without a word, and that Wren was right, and
+it isn't waiting.
+
+In the morning the hiss was back. I sent Perdix on his round. The plate was clean, and there wasn't a
+mark in the dust near it but his. Out at `-60 520` the folding chair had been moved. It had only gone a
+little to one side, as you'd shift your own chair to make room for another.
+
+`LOG Company.`
+
+I woke the relay, and twenty-three days of post came in all at once. The one on top was from Ruza. It
+said, *Well? Who was it?*
+
+I thought about that for about as long as it takes to drink a cup of tea.
+
+*Somebody patient*, I wrote.
+
+---
+
+The lander came in the spring, and it was Marit who got out of it. She had asked them to send her back.
+She'd only had to ask once.
+
+I'd left her a handover note. It says to turn on the libration compensation first thing and not argue
+with it. It says that the wait is the part meant for you. It says two mugs.
+
+There are three. Marit counted them, and looked at me, and I looked at the kettle. She took off her
+gloves and filled it.
+
+---
+
+I have my flat back, and both plants. Nobody had told Pia that the other one was dead, so she had gone
+on watering it, and it has a leaf.
+
+They're staying until the end of the week. The city makes a racket all night long, everybody at once,
+and I'd thought I would mind it. I lay there and listened, and after a while I stopped hearing it, like
+the sea.
+
+Then there was a knock, on the bedroom wall, low down. Just one.
+
+I know how to wait. I've had a lot of practice, and I've been told I'm good at it.
+
+I knocked back straight away.
+
+---
+
 ## The steps, without the story
 
 `HINT` tells you the next one at any time. The anomaly's place, frequency and beat are different in
@@ -240,7 +449,14 @@ every game.
 | 5 | Decoder: AIM AND TUNE, and hold. Page 1: width 23. Page 2: width 37, solid line to the top. Page 3: width 43, swap ones and zeros, solid line to the top. Then choose |
 | After an answer | Wait for the reply, and about four minutes more for the second letter. AIM AND TUNE. Width 31, solid line to the top, for each voice |
 | 6 | It begins some minutes later, whichever ending you chose. `KNOCK` 13 seconds after the last of six taps. `ROVER GOTO 110 -500` and wait 20 seconds. Archive, CHART STRIPS: AIM AT THE PATCH, and when it is locked PRINT THE FOLD. Drag one strip until the tall peaks line up |
+| 7 | Read the second letter first; after the other two endings it comes when chapter 6 is done. On a quiet night `KNOCK`, and again some minutes later: the second answer takes 11 seconds. Decoder, SECOND VOICE: AIM AT IT for the first star, or `SLEW 148.29 7.93` and `FOLD 0.2532`. When F1 says LOCKED, `PRINT`. Archive, CHART STRIPS: turn the DATE forward to day 23, when the leaning line stands straight. The same for `SLEW 334.95 47.91`, `FOLD 0.5387` and for `SLEW 290.44 21.88`, `FOLD 1.3379` |
+| 8 | Wait a minute for Earth. `DECRYPT`, `REPLY LAMBDA-13`. Read the last two `LETTERS`. With F5 open: `STANDBY RELAY`, `STANDBY BEACONS`, `STANDBY RADAR`, `STANDBY KETTLE`, until no line is left |
+| 9 | `SLEW 53.24 54.57`, `FOLD 0.7145`, and wait for the star to go out and come back. `PRINT`. Archive, CHART STRIPS: put the six strips in the order they lost it, Node 2 first and Node 5 last. Read Wren's second page in `LETTERS`. `ROVER GOTO 110 -500`, and when it is there `ROVER LIFT` |
+| 10 | Aim at the patch, open F2, and wait for the hiss to stop. After the single tap, do not `KNOCK`. Type `OPEN` |
+| The morning after | `WAKE ALL`, and wait for the relay. `LETTERS`, and write back to Ruza |
 | Any time after chapter 1 | `LETTERS` for the post. `SUN ECLIPSE`, then `PRINT` on F2 about a minute and a half after it becomes total |
 
 The other two endings, KEEP LISTENING and TELL EVERYONE, change Ilse's letters and the last card, but
-chapter 6 comes after them too.
+chapters 6 to 10 come after them too.
+
+There are no `LETTERS` between `STANDBY RELAY` in chapter 8 and the morning after `OPEN`.
