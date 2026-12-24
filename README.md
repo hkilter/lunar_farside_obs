@@ -157,3 +157,7 @@ The look before this one is kept at the git tag `classic-interface`.
 To see every screen without opening a window, this writes one picture per screen:
 
     SHOTS_DIR=/some/folder cargo test screens_to_pictures -- --ignored
+
+## Licence
+
+The code and the story are under the MIT licence, in `LICENSE`. The fonts have their own, as above.

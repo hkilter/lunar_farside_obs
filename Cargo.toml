@@ -2,6 +2,7 @@
 name = "lunar_farside_obs"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 
 [dependencies]
 cpal = "0.15"
