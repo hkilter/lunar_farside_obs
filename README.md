@@ -14,6 +14,9 @@ everything away.
 
 ## Start
 
+The [releases page](https://github.com/hkilter/lunar_farside_obs/releases) has the game for Mac,
+Windows and Linux, with nothing to install. Or, with Rust:
+
 ```
 cargo run --release
 ```
@@ -147,7 +150,13 @@ game is sent. The game is complete without it.
 Saves and reports are written to the folder you start the game from: `daedalus_autosave.json`,
 `daedalus_autosave_previous.json` (the game before the last **New game**; `LOAD PREVIOUS` brings it back), `daedalus_state.json`
 (the SAVE button), `daedalus_debrief.txt`, `daedalus_mission_log.txt` and
-`daedalus_logbook.txt`.
+`daedalus_logbook.txt`. The Mac app keeps them in `~/Library/Application Support/A Hole in the Noise`.
+
+## Making a release
+
+Set the version in `Cargo.toml`, commit, and push a tag with the same number, such as `v0.1.0`. GitHub
+tests the game, builds it for all three systems and publishes the files. Pushing to a branch called
+`build` does the same without publishing.
 
 ## Tests
 
