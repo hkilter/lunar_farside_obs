@@ -104,9 +104,16 @@ struct Post {
     subject: &'static str,
     body: &'static str,
     replies: &'static [&'static str],
+    /// What the logbook calls the sender.
+    who: &'static str,
 }
 
-const LAST_POST: [Post; 2] = [
+/// How many come together before the relay goes off. The others wait for chapters 9 and 10.
+const TOGETHER: usize = 2;
+const WREN: usize = 2;
+const RUZA: usize = 3;
+
+const LAST_POST: [Post; 4] = [
     Post {
         from: "Your sister, Earth",
         subject: "How to leave a light on",
@@ -116,12 +123,28 @@ const LAST_POST: [Post; 2] = [
             "You put out a second mug.",
             "You sit still, and you don't make them ask twice.",
         ],
+        who: "Ilse",
     },
     Post {
         from: "Dov Kessler, engineering, with a page enclosed",
         subject: "He wasn't lost",
         body: "I found Tomas. He hadn't been lost. He's eighty-one and lives beside an estuary, and in all this time nobody had thought to ask him anything. He wrote you two pages at the kitchen table while I did the washing up. I've put the second in its own envelope. He says that you'll know when.\n\nD.K.\n\n\nThey'll have told you I sat out there with my radio off because I was odd.\n\nA suit radio hisses. I thought, if I can hear it, so can they.\n\nT.W.",
         replies: &[],
+        who: "Dov, with a page of Wren's",
+    },
+    Post {
+        from: "Tomas Wren, in an envelope of its own",
+        subject: "The second page",
+        body: "You'll have found my mast. I cut the bolts for it, and I'm still proud of them.\n\nI didn't cut the plate. It was there when I went looking for level ground, under a finger's depth of dust, and you'll know by now how long dust takes. I put it in my report. It came back marked DEBRIS, and not long after that so did I.\n\nI left my chart underneath because that is where one leaves a key.\n\nI counted the holes along the short side once, and got seventeen. I never troubled to count the long side. You may laugh.\n\nT.W.\n\n\nYou don't laugh. You are thinking of what is standing on that plate now.",
+        replies: &[],
+        who: "Tomas Wren",
+    },
+    Post {
+        from: "Ruza Tamm, Earth. On top of twenty-three days of post",
+        subject: "Well?",
+        body: "Well? Who was it?\n\nR.T.",
+        replies: &["Somebody patient.", "I can't say. If I could, you'd like it.", "Whoever's step it is. They wiped their feet."],
+        who: "Ruza Tamm",
     },
 ];
 
@@ -160,6 +183,14 @@ impl Letters {
         self.posts.iter().any(|r| !r.read)
     }
 
+    pub fn second_page_read(&self) -> bool {
+        self.posts.get(WREN).is_some_and(|r| r.read)
+    }
+
+    pub fn ruza_answered(&self) -> bool {
+        self.posts.get(RUZA).is_some_and(|r| r.reply.is_some())
+    }
+
     /// Letters are numbered in order, with the last post after all of them.
     fn get_mut(&mut self, n: usize) -> Option<&mut Received> {
         if n < LETTERS.len() { self.received.get_mut(n) } else { self.posts.get_mut(n - LETTERS.len()) }
@@ -172,8 +203,7 @@ impl Letters {
     /// Number, sender and subject, and reply of each letter so far.
     pub fn for_the_log(&self) -> impl Iterator<Item = (usize, String, Option<&'static str>)> + '_ {
         let posts = self.posts.iter().zip(&LAST_POST).enumerate().map(|(k, (r, p))| {
-            let who = if k == 0 { "Ilse" } else { "Dov, with a page of Wren's" };
-            (LETTERS.len() + k, format!("{who}: {}", p.subject), r.reply.and_then(|i| p.replies.get(i as usize).copied()))
+            (LETTERS.len() + k, format!("{}: {}", p.who, p.subject), r.reply.and_then(|i| p.replies.get(i as usize).copied()))
         });
         self.received
             .iter()
@@ -316,11 +346,32 @@ impl LunarTerminalApp {
 
     /// Everything that is coming before the relay is switched off.
     pub(crate) fn last_post(&mut self) {
-        self.progress.letters.posts = vec![Received::default(); LAST_POST.len()];
+        self.progress.letters.posts = vec![Received::default(); TOGETHER];
         self.letter_open = LETTERS.len();
         self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
         self.notify("THE LAST POST", "Two letters. They are in the archive", BLUE);
         self.push_log("COMMS [PERSONAL]: THE LAST POST IS IN, TWO LETTERS. TYPE 'LETTERS' TO READ THEM");
+    }
+
+    /// Puts number `k` of `LAST_POST` on the desk, after those before it.
+    fn deliver(&mut self, k: usize) {
+        let posts = &mut self.progress.letters.posts;
+        posts.resize(k, Received { read: true, ..Default::default() });
+        posts.push(Received::default());
+        self.letter_open = LETTERS.len() + k;
+        self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+    }
+
+    /// Wren's second page, which has been here all the time.
+    pub(crate) fn second_envelope(&mut self) {
+        self.deliver(WREN);
+        self.push_log("DESK: WREN'S SECOND ENVELOPE. TYPE 'LETTERS' TO OPEN IT");
+    }
+
+    pub(crate) fn post_after_the_silence(&mut self) {
+        self.deliver(RUZA);
+        self.notify("THE POST", "Twenty-three days of it. The one on top is from Ruza Tamm", BLUE);
+        self.push_log("COMMS [PERSONAL]: TWENTY-THREE DAYS OF POST. THE ONE ON TOP IS FROM RUZA TAMM. TYPE 'LETTERS'");
     }
 
     pub(crate) fn open_letters(&mut self) {

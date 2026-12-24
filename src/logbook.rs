@@ -114,6 +114,12 @@ impl LunarTerminalApp {
         once("date", p.seventh.stage >= Late::Dated, "They've said when. Twenty-three days.");
         once("reply-113", p.seventh.stage >= Late::Hum, "Ruza Tamm is holding the lander, and didn't ask why.");
         once("hum", p.seventh.stage >= Late::Quiet, "It was the kettle. Nothing on F5 now but sky.");
+        use crate::ninth::Stage as Last;
+        once("shadow", p.ninth.stage >= Last::Passed, "The calibration star went out, and came back. Something walked between us.");
+        once("round", p.ninth.stage >= Last::Letter, "Six strips in order. It was round.");
+        once("lifted", p.ninth.stage >= Last::Last, "Took the sixth mast off the plate. Perdix swept it.");
+        once("opened", p.ninth.stage >= Last::Morning, "Company.");
+        once("ruza", p.ninth.stage >= Last::Spring, "Told Ruza Tamm who it was.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
         once("eclipse-paper", p.eclipse.recorded, "Put an eclipse on paper, from the side that can't see it.");

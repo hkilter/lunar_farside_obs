@@ -44,23 +44,27 @@ pub struct Progress {
     pub letters: crate::letters::Letters,
     pub eclipse: crate::eclipse::Eclipse,
     pub seventh: crate::seventh::Seventh,
+    pub ninth: crate::ninth::Ninth,
 }
 
 impl Progress {
     /// The chapter being played after the first five, if one is.
     pub fn late_chapter(&self) -> Option<u8> {
-        if self.sixth.running() { Some(6) } else { self.seventh.chapter() }
+        if self.sixth.running() { Some(6) } else { self.seventh.chapter().or(self.ninth.chapter()) }
     }
 
     pub fn late_chapters_done(&self) -> u8 {
         use crate::seventh::Stage;
-        (self.sixth.stage == crate::sixth::Stage::Done) as u8 + (self.seventh.stage >= Stage::Dated) as u8 + (self.seventh.stage == Stage::Quiet) as u8
+        (self.sixth.stage == crate::sixth::Stage::Done) as u8
+            + (self.seventh.stage >= Stage::Dated) as u8
+            + (self.seventh.stage == Stage::Quiet) as u8
+            + self.ninth.chapters_done()
     }
 
     /// How many segments the mission strip has.
     pub fn chapters_shown(&self) -> u8 {
         let sixth = if self.sixth.stage > crate::sixth::Stage::Waiting { 6 } else { 5 };
-        self.seventh.reached().max(sixth)
+        self.seventh.reached().max(sixth).max(self.ninth.reached())
     }
 }
 
@@ -106,6 +110,8 @@ pub fn chapter_name(chapter: u8) -> &'static str {
         6 => "Company",
         7 => "Eleven",
         8 => "Everything Off",
+        9 => "The Step",
+        10 => "Somebody Patient",
         _ => "The Hole in the Noise",
     }
 }
@@ -380,6 +386,15 @@ pub const ENTRIES: &[Entry] = &[
     entry("humming", "Humming", "Your notes", "Switch off everything that can be heard on F5",
         "The relay, the beacons, the radar. Each time a line sank, there was a smaller one behind it that I hadn't been able to see.\n\nThe last one was very thin and very steady and came from no direction at all. I went round with a torch. I looked behind things that haven't been moved since Wren.\n\nThere's a clock in the kettle. It has been telling the whole sky the time, and it's four minutes slow.",
         |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet),
+    entry("doorstep", "What was under the mast", "Your notes", "Put six strips in order, and read what comes next",
+        "I worked out the dust. It comes down at about a millimetre in a thousand years, and it lay a finger deep on that plate.\n\nWe hadn't been found. We had looked for the one place where you could be quiet, and somebody had looked for it before us, for the same reason, and sat here, and gone out. They'd left the step. We came along and put up a house around it, and never noticed.\n\nAnd when they came home and there was a light on, they could have walked straight in. They stood outside, all this time, and knocked.\n\nI think that is the best manners I have ever heard of.",
+        |a| a.progress.ninth.stage >= crate::ninth::Stage::Lift),
+    entry("ladder", "A ladder across the door", "Your notes", "Finish chapter 9",
+        "Without the sixth mast there's no echo. I don't know how near they are now, or whether they have thought better of it.\n\nBut you don't leave a ladder across somebody's front door.",
+        |a| a.progress.ninth.stage >= crate::ninth::Stage::Last),
+    entry("inside", "Who knocks from the inside", "Your notes", "Finish chapter 10",
+        "I had my hand out to knock. It was habit by then.\n\nAll that time I'd thought of myself as the one listening at the wall. I had the kettle, and the chair, and the light on. It never crossed my mind that this made me the one who was in.\n\nI've been asked what they were like. I say they were patient, and people nod, as if I had told them nothing.",
+        |a| a.progress.ninth.stage == crate::ninth::Stage::Done),
 ];
 
 pub struct Medal {
@@ -420,6 +435,8 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "letters", name: "Good Correspondent", how: "Answer three letters", earned: |a| a.progress.letters.received.iter().filter(|r| r.reply.is_some()).count() >= 3 },
     Medal { id: "date", name: "Save the Date", how: "Finish chapter 7", earned: |a| a.progress.seventh.stage >= crate::seventh::Stage::Dated },
     Medal { id: "hum", name: "Lights Out", how: "Finish chapter 8", earned: |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet },
+    Medal { id: "step", name: "Good Manners", how: "Finish chapter 9", earned: |a| a.progress.ninth.stage >= crate::ninth::Stage::Last },
+    Medal { id: "door", name: "Somebody Patient", how: "Finish chapter 10", earned: |a| a.progress.ninth.stage == crate::ninth::Stage::Done },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },
 ];

@@ -68,6 +68,8 @@ pub struct Sixth {
     answer_after: f64,
     /// Play time before which it stays silent.
     rests_until: f64,
+    /// The sixth mast has been taken off its plate again.
+    pub lifted: bool,
 }
 
 impl Sixth {
@@ -77,7 +79,7 @@ impl Sixth {
 
     /// The sixth mast is up.
     pub fn has_mast(&self) -> bool {
-        self.stage >= Stage::Print
+        self.stage >= Stage::Print && !self.lifted
     }
 
     /// How long after its beat the echo comes, as a share of the beat.
@@ -247,6 +249,9 @@ impl LunarTerminalApp {
 
     pub(crate) fn knock(&mut self) {
         let now = self.truth.mission_time_sec;
+        if self.holds_the_knock() {
+            return;
+        }
         self.audio_bridge.trigger_cue(UiSoundCue::Tap);
         let s = &mut self.progress.sixth;
         s.knocked_at = now;

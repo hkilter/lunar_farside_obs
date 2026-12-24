@@ -56,6 +56,9 @@ impl LunarTerminalApp {
         if self.progress.seventh.chapter().is_some() {
             return self.seventh_objectives();
         }
+        if self.progress.ninth.chapter().is_some() {
+            return self.ninth_objectives();
+        }
         if self.campaign.campaign_complete {
             let p = &self.progress;
             let today = self.today();
@@ -221,8 +224,13 @@ impl LunarTerminalApp {
                         ui.label(mono(format!("UTC {day:02}/{month:02}"), 10.0, ENGRAVE_DIM));
                         switch(ui, &mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
                         // The operator's mug, and later somebody else's
-                        if ui.available_width() > 90.0 {
-                            let (shelf, _) = ui.allocate_exact_size(Vec2::new(70.0, 40.0), egui::Sense::hover());
+                        let third = self.progress.ninth.stage >= crate::ninth::Stage::Morning;
+                        let shelf_w = if third { 102.0 } else { 70.0 };
+                        if ui.available_width() > shelf_w + 20.0 {
+                            let (shelf, _) = ui.allocate_exact_size(Vec2::new(shelf_w, 40.0), egui::Sense::hover());
+                            if third {
+                                mug(ui.painter(), shelf.left_bottom() + Vec2::new(78.0, -4.0), Color32::from_rgb(34, 34, 40));
+                            }
                             mug(ui.painter(), shelf.left_bottom() + Vec2::new(46.0, -4.0), Color32::from_rgb(232, 228, 216));
                             if self.progress.sixth.stage == crate::sixth::Stage::Done {
                                 mug(ui.painter(), shelf.left_bottom() + Vec2::new(14.0, -4.0), Color32::from_rgb(74, 96, 104));

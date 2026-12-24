@@ -215,7 +215,8 @@ impl LunarTerminalApp {
         strip.when = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
         let title = strip.title.clone();
         let tonight = strip.wraps && self.marks_tonight(&mut strip);
-        if strip.wraps {
+        let folded = strip.wraps;
+        if folded {
             self.marks_line(&mut strip);
         }
         self.file_strip(strip);
@@ -226,6 +227,9 @@ impl LunarTerminalApp {
             self.strips_ready();
         }
         self.note_eclipse_on_paper();
+        if folded {
+            self.print_the_shadow();
+        }
     }
 
     /// Adds a strip, throwing out the oldest that isn't pinned if there are too many.
@@ -280,7 +284,12 @@ impl LunarTerminalApp {
             }
             self.draw_sixth_help(ui);
             self.draw_date(ui);
+            self.draw_shadow_help(ui);
         });
+        if self.progress.ninth.on_board() {
+            self.draw_masts(ui, board);
+            return;
+        }
 
         let p = ui.painter_at(board);
         p.rect_filled(board, 0.0, WELL);

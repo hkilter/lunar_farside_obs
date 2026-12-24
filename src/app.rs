@@ -109,7 +109,7 @@ pub struct LunarTerminalApp {
     /// The newest save on disk and a line describing it.
     pub(crate) saved_game: Option<(String, String)>,
     /// How far chapter 6 has come in that game.
-    pub(crate) saved_stage: crate::sixth::Stage,
+    pub(crate) saved_sixth: crate::sixth::Sixth,
     autosave_path: Option<PathBuf>,
     since_autosave_sec: f32,
     pub last_frame_time: f64,
@@ -163,9 +163,9 @@ fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
 }
 
 /// How far chapter 6 has come in the save at `path`.
-fn stage_in(path: &str) -> crate::sixth::Stage {
+fn sixth_in(path: &str) -> crate::sixth::Sixth {
     let snap = fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<SaveSnapshot>(&s).ok());
-    snap.map(|s| s.progress.sixth.stage).unwrap_or_default()
+    snap.map(|s| s.progress.sixth).unwrap_or_default()
 }
 
 impl LunarTerminalApp {
@@ -183,7 +183,7 @@ impl LunarTerminalApp {
         app.game_started = false;
         app.autosave_path = Some(AUTOSAVE.into());
         app.saved_game = newest_save(&[AUTOSAVE.into(), "daedalus_state.json".into()]);
-        app.saved_stage = app.saved_game.as_ref().map(|(path, _)| stage_in(path)).unwrap_or_default();
+        app.saved_sixth = app.saved_game.as_ref().map(|(path, _)| sixth_in(path)).unwrap_or_default();
         app
     }
 
@@ -302,7 +302,7 @@ impl LunarTerminalApp {
             game_started: true,
             confirm_new: false,
             saved_game: None,
-            saved_stage: Default::default(),
+            saved_sixth: Default::default(),
             autosave_path: None,
             since_autosave_sec: 0.0,
             last_frame_time: 0.0,
@@ -503,6 +503,10 @@ impl LunarTerminalApp {
 
     /// Adds the atlas pulsar being surveyed to what the receiver can hear.
     pub(crate) fn refresh_sources(&mut self) {
+        if self.progress.ninth.is_silent() {
+            self.truth.sources.clear();
+            return;
+        }
         self.truth.sources = UniverseTruth::sources_with(&self.truth.anomaly);
         if let Some(p) = self.progress.survey.as_deref().and_then(pulsars::find) {
             self.truth.sources.push(p.source());
@@ -1099,6 +1103,7 @@ impl LunarTerminalApp {
             3 => "TYPE 'REPLY SIGMA-42' TO REPORT WHAT YOU FOUND".into(),
             _ if self.progress.sixth.running() => self.sixth_hint().unwrap_or_default(),
             _ if self.progress.seventh.chapter().is_some() => self.seventh_hint().unwrap_or_default(),
+            _ if self.progress.ninth.chapter().is_some() => self.ninth_hint().unwrap_or_default(),
             _ if self.campaign.campaign_complete => {
                 let second = &self.progress.message.second;
                 if second.announced && (second.received as usize) < self.duet.stream.len() {
@@ -1190,6 +1195,7 @@ impl LunarTerminalApp {
         self.update_incidents(dt);
         self.update_sixth(dt);
         self.update_seventh();
+        self.update_ninth(dt);
         self.update_jupiter(dt);
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
@@ -1287,14 +1293,15 @@ impl LunarTerminalApp {
             self.inst.actual_dec += ddec.signum() * ddec.abs().min(slew_rate);
         }
 
-        let leak = self.earth_leak();
+        let silent = self.progress.ninth.is_silent();
+        let leak = if silent { 0.0 } else { self.earth_leak() };
         // Fewer masts collect less sky, so the same signal sits in more noise.
         let masts = self.inst.array_nodes_online.iter().filter(|b| **b).count().max(1) as f32;
         let sky_noise_factor = self.truth.solar_flux_index.sqrt()
             * story::hush(self.progress.played_sec)
             * (1.0 + 0.6 * leak)
             * (5.0 / masts).sqrt();
-        let thermal_sigma = 0.12 * (self.inst.cryo_temp_k / 4.2).sqrt() * sky_noise_factor;
+        let thermal_sigma = 0.12 * (self.inst.cryo_temp_k / 4.2).sqrt() * sky_noise_factor * self.progress.ninth.hiss();
         let normal = Normal::new(0.0, thermal_sigma).unwrap();
         let gain_linear = 10.0_f32.powf(self.inst.gain_db / 20.0);
 
@@ -1379,7 +1386,8 @@ impl LunarTerminalApp {
         let rb_clock_t = t_base + (self.inst.rb_clock_drift_us as f64 * 1e-6);
         self.fold.push_sample(rb_clock_t, demod_power_accum);
         self.blind_search
-            .update(&self.inst, &self.truth, thermal_sigma, dt);
+            // In the silence the whole search goes dark.
+            .update(&self.inst, &self.truth, if silent { 10.0 } else { thermal_sigma }, dt);
         self.interferometer
             .update(t_base, &self.inst, &self.truth);
 
@@ -1401,7 +1409,7 @@ impl LunarTerminalApp {
             current_row.push(smoothed);
         }
 
-        if self.inst.high_voltage_enabled {
+        if self.inst.high_voltage_enabled && !silent {
             self.progress.bursts.paint_row(&mut current_row, dt);
             self.progress.jupiter.paint_row(&mut current_row, self.jupiter_beam(), t_base);
         }
@@ -1413,7 +1421,7 @@ impl LunarTerminalApp {
         let since_origin = self.truth.since_quake_sec();
         let mut vault0_latest = 0.0_f32;
         let earth_swell = self.earthquakes.step(dt);
-        let tap = self.progress.incidents.motion(t_base) + self.progress.sixth.motion(t_base);
+        let tap = self.progress.incidents.motion(t_base) + self.progress.sixth.motion(t_base) + self.progress.ninth.motion();
 
         let holds_still = self.anomaly.stage >= 1;
 
@@ -1451,7 +1459,7 @@ impl LunarTerminalApp {
             let seis_noise = Normal::new(0.0, 0.014).unwrap().sample(&mut self.rng);
             let cracks = self.progress.eclipse.motion(idx, holds_still);
             // Moonquakes stop too, in the middle of an eclipse.
-            let quake = if self.progress.eclipse.is_still(holds_still) { 0.0 } else { p_wave + s_wave };
+            let quake = if silent || self.progress.eclipse.is_still(holds_still) { 0.0 } else { p_wave + s_wave };
             let val = quake + earth_swell + tap + cracks + seis_noise;
             if idx == 0 {
                 vault0_latest = val;
@@ -1487,7 +1495,7 @@ impl LunarTerminalApp {
         AudioBridge::store_f32(&self.audio_bridge.volume, self.audio_volume);
         AudioBridge::store_f32(
             &self.audio_bridge.noise_level,
-            (thermal_sigma * (gain_linear / 8.0)).clamp(0.02, 0.85),
+            (thermal_sigma * (gain_linear / 8.0)).clamp(if silent { 0.0 } else { 0.02 }, 0.85),
         );
         AudioBridge::store_f32(&self.audio_bridge.pulse_freq_hz, best_audio_pitch);
         AudioBridge::store_f32(&self.audio_bridge.pulse_period_sec, best_audio_period);
@@ -1526,6 +1534,7 @@ impl LunarTerminalApp {
             "TIME" => self.start_timing(),
             "PRINT" => self.print_strip(),
             "KNOCK" => self.knock(),
+            "OPEN" => self.open_door(),
             "COMPARE" => self.open_ripples(),
             "LOG" => self.log_command(&cmd[parts[0].len()..]),
             "LETTERS" => self.open_letters(),
@@ -1733,7 +1742,8 @@ impl LunarTerminalApp {
                     self.rover.task_progress_sec = 0.0;
                     self.push_log("ROVER: DEPLOYING ELECTROSTATIC DUST MITIGATION BRUSH");
                 }
-                _ => self.push_log("ERR: USE ROVER GOTO <X> <Y> | REPAIR | CLEAN"),
+                "LIFT" => self.lift_mast(),
+                _ => self.push_log("ERR: USE ROVER GOTO <X> <Y> | REPAIR | CLEAN | LIFT"),
             },
             "AUDIT" => {
                 let mut flagged = 0;
@@ -1773,6 +1783,7 @@ impl LunarTerminalApp {
             "HINT" => {
                 let hint = self.hint();
                 self.push_log(&format!("HINT: {hint}"));
+                self.progress.ninth.hints += (self.progress.ninth.stage == crate::ninth::Stage::Door) as u32;
             }
             "AUTOLOCK" if self.blind_search.best_snr < AUTOLOCK_MIN_SNR => {
                 self.push_log("ERR: NOTHING TO LOCK — NO SIGNAL IN THE BEAM. AIM AT A SOURCE FIRST");
@@ -2745,6 +2756,13 @@ impl LunarTerminalApp {
                     self.execute_command(&format!("ROVER GOTO {x:.0} {y:.0}"));
                 }
             }
+            if self.progress.ninth.stage == crate::ninth::Stage::Lift && self.progress.sixth.has_mast() {
+                for (label, command) in [("GO TO N5", "ROVER GOTO 110 -500"), ("LIFT THE MAST", "ROVER LIFT")] {
+                    if ui.button(label).clicked() {
+                        self.execute_command(command);
+                    }
+                }
+            }
             ui.label(RichText::new("or click the map").font(FontId::monospace(10.0)).color(DIM));
         });
 
@@ -2811,7 +2829,9 @@ impl LunarTerminalApp {
             painter.text(mast + Vec2::new(8.0, -5.0), egui::Align2::LEFT_CENTER, "N5", FontId::monospace(10.0), GREEN);
         }
         for f in finds::FINDS.iter().filter(|f| self.progress.finds.iter().any(|id| id == f.id)) {
-            let at = center + Vec2::new(f.at_m[0], -f.at_m[1]) * scale;
+            // Moved a little to one side, to make room for another
+            let moved = f.id == "chair" && self.progress.ninth.stage >= crate::ninth::Stage::Morning;
+            let at = center + Vec2::new(f.at_m[0] + if moved { 14.0 } else { 0.0 }, -f.at_m[1]) * scale;
             painter.add(egui::Shape::convex_polygon(
                 [(0.0, -5.0), (5.0, 0.0), (0.0, 5.0), (-5.0, 0.0)].map(|(x, y)| at + Vec2::new(x, y)).to_vec(),
                 AMBER,
@@ -4953,6 +4973,39 @@ mod tests {
         app.progress.seventh.off = [true, true, true, false];
         shoot("hum-kettle", &mut app);
 
+        // Somebody goes by, and later there is no sky
+        use crate::ninth;
+        app.progress.seventh = seventh::Seventh::at(seventh::Stage::Quiet);
+        app.progress.seventh.off = [true; 4];
+        app.archive_tab = ArchiveTab::Strips;
+        app.switch_mode(InstrumentMode::Archive);
+        app.progress.ninth = ninth::Ninth::at(ninth::Stage::Order);
+        app.card = None;
+        shoot("masts", &mut app);
+        app.progress.ninth.order = ninth::ORDER;
+        draw_frames(&mut app, &theme::context(), 1);
+        shoot("masts-card", &mut app);
+        app.card = None;
+        shoot("masts-round", &mut app);
+        app.execute_command("LETTERS");
+        shoot("second-page", &mut app);
+        app.switch_mode(InstrumentMode::RoverTelemetry);
+        app.progress.ninth = ninth::Ninth::at(ninth::Stage::Lift);
+        shoot("lift", &mut app);
+        app.progress.ninth = ninth::Ninth::at(ninth::Stage::Hush);
+        app.refresh_sources();
+        app.fold.reset();
+        app.switch_mode(InstrumentMode::Seismometer);
+        wait(&mut app, 19.5);
+        shoot("door", &mut app);
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        wait(&mut app, 10.0);
+        shoot("silence", &mut app);
+        app.switch_mode(InstrumentMode::BlindSearchMatrix);
+        shoot("silence-search", &mut app);
+        app.execute_command("OPEN");
+        shoot("morning", &mut app);
+
         // An eclipse, a night's worth of logbook, and post
         let mut app = night_app(3);
         app.tutorial.active = false;
@@ -5515,6 +5568,197 @@ mod tests {
     }
 
     #[test]
+    fn test_chapters_nine_and_ten_can_be_played_to_their_end() {
+        use crate::ninth::{Stage, ORDER};
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.campaign.campaign_complete = true;
+        app.anomaly.stage = 2;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        app.progress.message.received = [9999.0; message::PAGE_COUNT];
+        app.progress.message.ending = Some(Ending::Listen);
+        app.progress.message.second.announced = true;
+        app.progress.message.second.read = true;
+        app.progress.message.second.received = app.duet.stream.len() as _;
+        app.progress.incidents = crate::incidents::Incidents::only_left("none");
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        app.progress.finds = finds::FINDS.iter().map(|f| f.id.to_string()).collect();
+        app.last_post();
+        app.progress.seventh = crate::seventh::Seventh::at(crate::seventh::Stage::Quiet);
+        let ctx = theme::context();
+        app.execute_command("LETTERS");
+        for n in 0..2 {
+            app.letter_open = crate::letters::tests::COUNT + n;
+            draw_frames(&mut app, &ctx, 1);
+        }
+        let stage = |s: Stage| move |a: &LunarTerminalApp| a.progress.ninth.stage == s;
+        app.execute_command("OPEN");
+        app.execute_command("ROVER LIFT");
+        assert_eq!(app.progress.ninth.stage, Stage::Waiting);
+        run_until(&mut app, "chapter 9", 200.0, stage(Stage::Alone));
+        assert!(app.card.take().is_some_and(|c| c.title == "The Step"));
+        assert_eq!(app.answer_sec(), 5.0);
+
+        // An old save may have the station switched on again. Then nobody comes.
+        app.execute_command("SLEW 53.24 54.57");
+        app.execute_command("FOLD 0.7145");
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        wait(&mut app, 90.0);
+        assert_eq!(app.progress.ninth.stage, Stage::Alone);
+        assert!(app.hint().contains("STANDBY RELAY"));
+        for thing in crate::seventh::THINGS {
+            app.execute_command(&format!("STANDBY {thing}"));
+        }
+        run_until(&mut app, "the shadow", 300.0, stage(Stage::Shadow));
+        let flux = |a: &LunarTerminalApp| a.truth.sources[0].flux_jy;
+        run_until(&mut app, "the star to go out", 15.0, |a| flux(a) == 0.0);
+        assert!(app.progress.ninth.hiss() < 0.7);
+
+        // Saved in the middle of it, it goes on.
+        let path = temp_file("ninth.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        assert!(newest_save(&[path.clone()]).unwrap().1.contains("Chapter 9: The Step"));
+        run_until(&mut app, "the star to come back", 40.0, stage(Stage::Passed));
+        assert_eq!(flux(&app), 4.8);
+        app.card = None;
+
+        app.switch_mode(InstrumentMode::Seismometer);
+        app.execute_command("PRINT");
+        assert_eq!(app.progress.ninth.stage, Stage::Passed, "the ground has no star in it");
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        app.execute_command("PRINT");
+        assert_eq!(app.progress.ninth.stage, Stage::Order);
+        app.archive_tab = ArchiveTab::Strips;
+        app.switch_mode(InstrumentMode::Archive);
+        draw_frames(&mut app, &ctx, 2);
+        assert_eq!(app.progress.ninth.stage, Stage::Order, "they were in order from the start");
+
+        // Node 2 is dragged to the top with the mouse, and then the two under it are swapped.
+        for (name, to) in [("NODE 2", "NODE 0"), ("NODE 1", "NODE 0")] {
+            drag(&mut app, &ctx, name, to);
+        }
+        assert_eq!(app.progress.ninth.order, ORDER);
+        assert_eq!(app.progress.ninth.stage, Stage::Letter);
+        app.card = None;
+        assert!(app.progress.letters.unread());
+        wait(&mut app, 0.5);
+        assert_eq!(app.progress.ninth.stage, Stage::Letter);
+        app.execute_command("LETTERS");
+        draw_frames(&mut app, &ctx, 2);
+        run_until(&mut app, "the page to be read", 5.0, stage(Stage::Lift));
+
+        app.execute_command("ROVER LIFT");
+        wait(&mut app, 1.0);
+        assert!(app.progress.sixth.has_mast(), "lifted from afar");
+        app.execute_command("ROVER GOTO 110 -500");
+        run_until(&mut app, "the footing", 60.0, |a| finds::distance(a.rover.pos_m, crate::sixth::footing()) < 4.5);
+        app.execute_command("ROVER LIFT");
+        // Called away and sent back
+        app.execute_command("ROVER GOTO 0 0");
+        wait(&mut app, 20.0);
+        assert!(app.progress.sixth.has_mast());
+        app.execute_command("ROVER GOTO 110 -500");
+        run_until(&mut app, "the footing again", 60.0, |a| finds::distance(a.rover.pos_m, crate::sixth::footing()) < 4.5);
+        app.execute_command("ROVER LIFT");
+        app.switch_mode(InstrumentMode::RoverTelemetry);
+        run_until(&mut app, "chapter 10", 60.0, stage(Stage::Last));
+        assert!(!app.progress.sixth.has_mast());
+        assert!(app.card.take().is_some_and(|c| c.title == "Somebody Patient"));
+        assert_eq!(app.answer_sec(), 2.0);
+
+        app.aim_at_anomaly();
+        wait(&mut app, 60.0);
+        assert_eq!(app.progress.ninth.stage, Stage::Last, "it came without F2");
+        app.switch_mode(InstrumentMode::Seismometer);
+        run_until(&mut app, "the hush", 300.0, stage(Stage::Hush));
+        app.execute_command("OPEN");
+        assert_eq!(app.progress.ninth.stage, Stage::Hush);
+        app.execute_command("SLEW 53.24 54.57");
+        run_until(&mut app, "the tap", 30.0, stage(Stage::Door));
+        assert!(app.truth.sources.is_empty());
+
+        // The silence is in the save as well, and a knock is not an answer to it.
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        assert!(app.truth.sources.is_empty());
+        let answers = app.progress.sixth.answers;
+        app.execute_command("KNOCK");
+        wait(&mut app, 20.0);
+        assert_eq!((app.progress.ninth.stage, app.progress.sixth.answers), (Stage::Door, answers));
+        for mode in [InstrumentMode::VlfRadioArray, InstrumentMode::BlindSearchMatrix, InstrumentMode::InterferometerUv, InstrumentMode::Seismometer] {
+            app.switch_mode(mode);
+            draw_frames(&mut app, &ctx, 2);
+        }
+        assert!(app.hint().contains("INSIDE"));
+        app.execute_command("HINT");
+        assert!(app.hint().contains("'OPEN'"));
+        app.execute_command("OPEN");
+        assert!(app.card.take().is_some_and(|c| c.title == "Company" && c.body[2].contains("chair")));
+        assert_eq!(app.truth.sources.len(), 3);
+
+        // Nothing comes until the relay is on.
+        wait(&mut app, 300.0);
+        assert_eq!(app.progress.ninth.stage, Stage::Morning);
+        app.execute_command("WAKE ALL");
+        run_until(&mut app, "the post", 600.0, stage(Stage::Post));
+        app.execute_command("LETTERS");
+        app.letter_open = crate::letters::tests::COUNT + 3;
+        click_on(&mut app, &ctx, "Somebody patient.");
+        run_until(&mut app, "the spring", 5.0, stage(Stage::Spring));
+        assert!(app.card.take().is_some_and(|c| c.title == "Three mugs"));
+        wait(&mut app, 0.1);
+        assert_eq!(app.progress.ninth.stage, Stage::Done);
+        assert!(app.card.take().is_some_and(|c| c.title == "Straight away"));
+        wait(&mut app, 2.0);
+        for id in ["step", "door"] {
+            assert!(has_medal(&app, id), "{id}");
+        }
+        for id in ["doorstep", "ladder", "inside", "near"] {
+            assert!(has_entry(&app, id), "{id}");
+        }
+        assert!(has_line(&app, "Company.") && has_line(&app, "Wrote back. 'Somebody patient.'"));
+        assert!(app.objectives().len() > 1, "free observing did not come back");
+        assert_eq!(app.progress.late_chapters_done(), 5);
+    }
+
+    /// Picks up whatever `name` is written on and puts it where `to` is.
+    fn drag(app: &mut LunarTerminalApp, ctx: &egui::Context, name: &str, to: &str) {
+        fn find(shape: &egui::Shape, text: &str, out: &mut Option<Pos2>) {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text() == text => *out = Some(t.visual_bounding_rect().center()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| find(s, text, out)),
+                _ => {}
+            }
+        }
+        let mut frame = |events: Vec<egui::Event>| {
+            app.card = None;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| app.draw_frame(ctx)).shapes
+        };
+        frame(vec![]);
+        let shapes = frame(vec![]);
+        let place = |text: &str| {
+            let mut at = None;
+            shapes.iter().for_each(|s| find(&s.shape, text, &mut at));
+            at.unwrap_or_else(|| panic!("{text} is not on the screen"))
+        };
+        let (from, to) = (place(name), place(to));
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![egui::Event::PointerMoved(from)]);
+        frame(vec![button(from, true)]);
+        frame(vec![egui::Event::PointerMoved(from.lerp(to, 0.5))]);
+        frame(vec![egui::Event::PointerMoved(to)]);
+        frame(vec![button(to, false)]);
+        frame(vec![]);
+    }
+
+    #[test]
     fn test_the_tube_can_be_another_colour() {
         let mut app = offline_app();
         app.tutorial.active = false;
@@ -5671,9 +5915,9 @@ mod tests {
         // The title screen knows from the save.
         let path = temp_file("company.json");
         fs::write(&path, app.state_json().unwrap()).unwrap();
-        assert_eq!(stage_in(path.to_str().unwrap()), Stage::Done);
+        assert_eq!(sixth_in(path.to_str().unwrap()).stage, Stage::Done);
         fs::remove_file(&path).unwrap();
-        assert_eq!(stage_in("/nowhere.json"), Stage::Waiting);
+        assert_eq!(sixth_in("/nowhere.json").stage, Stage::Waiting);
     }
 
     fn has_line(app: &LunarTerminalApp, text: &str) -> bool {

@@ -155,6 +155,7 @@ impl LunarTerminalApp {
             && self.inst.cryo_temp_k < 10.0
             && self.truth.solar_flux_index <= 2.4
             && self.earth_leak() < 0.4
+            && !self.progress.ninth.is_busy()
     }
 
     pub(crate) fn update_bursts(&mut self, dt: f32) {

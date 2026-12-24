@@ -65,7 +65,7 @@ pub enum Stage {
 pub struct Seventh {
     pub stage: Stage,
     /// Play time this stage began.
-    since: f64,
+    pub(crate) since: f64,
     /// How far ahead the date in the archive is set.
     pub day: u32,
     /// Stars seen to stand straight.
@@ -171,7 +171,7 @@ impl LunarTerminalApp {
 
     /// Seconds the answer to a knock takes tonight.
     pub(crate) fn answer_sec(&self) -> f64 {
-        if self.counts_down_next() { 11.0 } else { self.progress.seventh.answer_sec() }
+        if self.counts_down_next() { 11.0 } else { self.progress.ninth.answer_sec().unwrap_or(self.progress.seventh.answer_sec()) }
     }
 
     /// An answer has just come, `after` seconds after the knock.
@@ -422,6 +422,7 @@ impl LunarTerminalApp {
             return;
         }
         let off = self.progress.seventh.off;
+        let silent = self.progress.ninth.is_silent();
         ui.label(mono("THE STATION'S OWN NOISE, 0-30 MHz, DRAWN TO THE HEIGHT OF WHAT IS LEFT", 11.0, AMBER));
         let height = (ui.available_height() * 0.42).max(120.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), egui::Sense::hover());
@@ -444,7 +445,7 @@ impl LunarTerminalApp {
         let points: Vec<Pos2> = (0..=300)
             .map(|k| {
                 let mhz = k as f32 / 10.0;
-                let sky = 0.012 * scatter(slot.wrapping_mul(577).wrapping_add(k));
+                let sky = if silent { 0.0 } else { 0.012 * scatter(slot.wrapping_mul(577).wrapping_add(k)) };
                 let own: f32 = (0..4).map(|n| level(n) * (-((mhz - AT_MHZ[n]) / 0.16).powi(2)).exp()).sum();
                 let y = ((sky + own) / top).min(1.0);
                 Pos2::new(rect.left() + mhz / 30.0 * rect.width(), rect.bottom() - 6.0 - y * (rect.height() - 34.0))
@@ -456,12 +457,12 @@ impl LunarTerminalApp {
             if off[n] || LOUD[n] / top < 0.12 {
                 continue;
             }
-            let name = if n == KETTLE { "?  STEADY, FROM NO DIRECTION" } else { THINGS[n] };
+            let name = if n == KETTLE && self.progress.seventh.stage == Stage::Hum { "?  STEADY, FROM NO DIRECTION" } else { THINGS[n] };
             let at = Pos2::new(rect.left() + AT_MHZ[n] / 30.0 * rect.width() + 8.0, rect.top() + 8.0);
             p.text(at, Align2::LEFT_TOP, name, FontId::monospace(11.0), AMBER);
         }
         if off == [true; 4] {
-            p.text(rect.center_top() + Vec2::new(0.0, 12.0), Align2::CENTER_TOP, "NOTHING BUT SKY", FontId::monospace(12.0), DIM);
+            p.text(rect.center_top() + Vec2::new(0.0, 12.0), Align2::CENTER_TOP, if silent { "NOT EVEN SKY" } else { "NOTHING BUT SKY" }, FontId::monospace(12.0), DIM);
         }
         let mut press = None;
         ui.horizontal(|ui| {
@@ -474,7 +475,7 @@ impl LunarTerminalApp {
             }
             if off[KETTLE] {
                 ui.label(mono("KETTLE OFF", 11.0, DIM));
-            } else if off[..3] == [true; 3] {
+            } else if off[..3] == [true; 3] && self.progress.seventh.stage == Stage::Hum {
                 ui.label(mono("AND SOMETHING THAT ISN'T ON THE LIST. 'STANDBY' AND ITS NAME", 10.5, BLUE));
             }
         });
@@ -523,7 +524,8 @@ impl LunarTerminalApp {
             Stage::Hum if self.progress.letters.last_post_unread() => "TYPE 'LETTERS'. TWO HAVE COME".into(),
             Stage::Hum if s.off[..3] != [true; 3] => "ON F5, SWITCH OFF WHAT THE STATION HAS RUNNING: 'STANDBY RELAY', 'STANDBY BEACONS', 'STANDBY RADAR'".into(),
             Stage::Hum => "ONE LINE LEFT. IT IS INDOORS, AND YOU USE IT EVERY DAY. 'STANDBY KETTLE'".into(),
-            Stage::Quiet if s.off != [false; 4] => "CHAPTER 8 IS DONE. 'WAKE ALL' SWITCHES THE STATION BACK ON".into(),
+            Stage::Quiet if self.progress.ninth.stage == crate::ninth::Stage::Waiting => "SIT STILL. NOTHING NEEDS DOING FOR A MOMENT".into(),
+            Stage::Quiet if s.off != [false; 4] => "'WAKE ALL' SWITCHES THE REST OF THE STATION BACK ON".into(),
             Stage::Waiting if self.counts_down_next() => "KNOCK AGAIN ON A QUIET NIGHT, AND COUNT THE SECONDS UNTIL THE ANSWER".into(),
             Stage::Waiting if self.wants_a_knock() => "KNOCK ON A QUIET NIGHT, AND LISTEN. 'SUN NIGHT' MAKES IT NIGHT".into(),
             _ => return None,

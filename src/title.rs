@@ -2,7 +2,7 @@
 
 use crate::app::LunarTerminalApp;
 use crate::story::{chapter_name, GAME_NAME};
-use crate::sixth::Stage;
+use crate::sixth::{Sixth, Stage};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
 use std::f32::consts::TAU;
@@ -15,8 +15,8 @@ fn scatter(n: u32) -> f32 {
 }
 
 /// Stars, the Milky Way, the Moon's edge and the array. One star beats like the calibration
-/// pulsar. `stage` is how far chapter 6 has come: it adds a sixth dish, and then a lit window.
-pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64, stage: Stage) {
+/// pulsar. Chapter 6 adds a sixth dish, and then a lit window. Chapter 9 takes the dish away again.
+pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64, sixth: &Sixth) {
     p.rect_filled(r, 0.0, Color32::from_rgb(5, 6, 11));
     let at = |x: f32, y: f32| Pos2::new(r.left() + x * r.width(), r.top() + y * r.height());
     let drift = (time * 0.0006).fract() as f32;
@@ -112,7 +112,7 @@ pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64, stage: Stage) {
         p.add(egui::epaint::EllipseShape::filled(c + shift * 1.3, size * 0.7, Color32::from_rgb(22, 22, 25)));
     }
 
-    if stage == Stage::Done {
+    if sixth.stage == Stage::Done {
         // The station itself, with the light left on
         let foot = at(0.945, ground(0.945) + 0.008);
         let (w, h) = (r.width() * 0.036, r.height() * 0.034);
@@ -128,7 +128,7 @@ pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64, stage: Stage) {
 
     // Five dishes, or six, all turned toward the beating star, with slow red lamps
     let dishes = [(0.60, 1.0), (0.665, 0.72), (0.715, 0.55), (0.80, 0.84), (0.875, 0.62), (0.535, 0.78)];
-    let up = if stage >= Stage::Print { 6 } else { 5 };
+    let up = if sixth.has_mast() { 6 } else { 5 };
     for (n, (x, size)) in dishes.into_iter().take(up).enumerate() {
         let base = at(x, ground(x) + 0.004);
         let h = r.height() * 0.085 * size;
@@ -158,8 +158,8 @@ impl LunarTerminalApp {
         let mut action = None;
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let r = ui.max_rect();
-            let stage = if self.game_started { self.progress.sixth.stage } else { self.saved_stage };
-            paint_sky(ui.painter(), r, time, stage);
+            let sixth = if self.game_started { &self.progress.sixth } else { &self.saved_sixth };
+            paint_sky(ui.painter(), r, time, sixth);
             let left = r.left() + r.width() * 0.075;
             let top = r.top() + r.height() * 0.15;
             let p = ui.painter();

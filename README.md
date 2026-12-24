@@ -80,6 +80,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   old saves too. The station is a little different afterwards, and on a quiet night you can `KNOCK`.
 - **Chapters seven and eight.** Read the second letter, then `KNOCK` on quiet nights and count the
   seconds until the answer.
+- **Chapters nine and ten.** They begin half a minute after chapter 8, and in old saves that had
+  finished it. The station has to stay switched off for them; `HINT` says what is still running.
+  After the last chapter `WAKE ALL`, and there is post.
 - **Letters from home.** Your sister Ilse writes after chapter 1, and seven times in all. There are
   three things to write back each time, and her next letter remembers which you chose. `LETTERS`
   opens them.
@@ -140,7 +143,7 @@ cargo test
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth, seventh and eighth chapters, find gravitational waves, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, find gravitational waves, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

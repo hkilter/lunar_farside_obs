@@ -17,6 +17,7 @@ mod live_view;
 mod logbook;
 mod message;
 mod nightly;
+mod ninth;
 mod observatory;
 mod pulsars;
 mod recorder;
