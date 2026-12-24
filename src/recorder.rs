@@ -252,12 +252,14 @@ impl LunarTerminalApp {
     /// The parts of the archive.
     pub(crate) fn draw_archive_switch(&mut self, ui: &mut egui::Ui) {
         let post = if self.progress.letters.unread() { AMBER } else { TEXT };
+        let records = if self.records_changed() { AMBER } else { TEXT };
         ui.horizontal_wrapped(|ui| {
             for (tab, label, color) in [
                 (ArchiveTab::Documents, "DOCUMENTS".to_string(), TEXT),
                 (ArchiveTab::Strips, format!("CHART STRIPS {}", self.progress.strips.len()), TEXT),
                 (ArchiveTab::Logbook, "LOGBOOK".into(), TEXT),
                 (ArchiveTab::Letters, format!("LETTERS {}", self.progress.letters.count()), post),
+                (ArchiveTab::Station, "STATION".into(), records),
             ] {
                 if ui.selectable_label(self.archive_tab == tab, mono(label, 11.0, color)).clicked() {
                     self.archive_tab = tab;
@@ -285,7 +287,12 @@ impl LunarTerminalApp {
             self.draw_sixth_help(ui);
             self.draw_date(ui);
             self.draw_shadow_help(ui);
+            self.draw_echoes_help(ui);
         });
+        if self.progress.echoes.open {
+            self.draw_calls(ui, board);
+            return;
+        }
         if self.progress.ninth.on_board() {
             self.draw_masts(ui, board);
             return;

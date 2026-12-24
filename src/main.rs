@@ -6,6 +6,7 @@ mod campaign;
 mod commands;
 mod deck;
 mod earthquakes;
+mod echoes;
 mod eclipse;
 mod finds;
 mod incidents;
@@ -28,6 +29,7 @@ mod shell;
 #[cfg(test)]
 mod shots;
 mod sixth;
+mod station;
 mod story;
 mod theme;
 mod timing;
