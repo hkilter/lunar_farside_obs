@@ -40,7 +40,7 @@ guide; after that, the goals are listed under the tabs and **HINT** tells you wh
 | F12 | Live | The Sun, Earth and space weather right now |
 | Shift+F1 | Atlas | Thirteen real pulsars to find, lock on to, and time, and Jupiter's radio storms |
 | Shift+F2 | Decoder | Where messages are folded into pictures |
-| Shift+F3 | Archive | Notes, commendations, chart strips, the logbook, and letters from home |
+| Shift+F3 | Archive | Notes, commendations, chart strips, the logbook, letters from home, and the station's own records |
 
 Every screen can also be opened by clicking its tab. Cmd and + or - (Ctrl on other systems) make
 everything larger or smaller.
@@ -92,6 +92,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   opens them.
 - **The logbook.** It writes a line whenever something happens. Add your own with `LOG` and some
   words, and read it with `LOG` alone. `EXPORT LOGBOOK` copies it out to a file.
+- **The station's records.** `STATION` opens the roster, the upkeep list, the stores and the airlock
+  log. They keep themselves up to date, and nobody announces it when a line changes.
+- **Six calls from 1928.** After chapter 6, read the stores list carefully.
 - **An eclipse.** From the far side you can't see one, but the relay loses its sunlight and the
   ground cracks as the near side cools. `SUN ECLIPSE` moves the Sun to the next real total eclipse;
   a real one begins by itself if you are playing at the time. `PRINT` the ground on F2 while it is
@@ -121,6 +124,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - The dates of the total lunar eclipses, up to 2051, that they fall at midnight at Daedalus, and that
   a satellite there loses its sunlight. An eclipse takes four minutes here instead of hours. Whether
   the cracking could be felt through the whole Moon is the game's guess.
+- That radio signals were reported in 1927 and 1928 to come back three to fifteen seconds late, that
+  nobody has settled why, and Bracewell's idea about it. The evening on the paper in the game, and
+  the woman who recorded it, are invented.
 - With **LIVE DATA** switched on: solar images, space weather, earthquakes, spacecraft contacts and
   satellite positions.
 
@@ -147,7 +153,7 @@ cargo test
 
 One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, find gravitational waves, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, find gravitational waves, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

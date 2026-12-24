@@ -101,6 +101,7 @@ pub struct LunarTerminalApp {
     pub(crate) archive_open: &'static str,
     pub(crate) archive_tab: crate::screens::ArchiveTab,
     pub(crate) letter_open: usize,
+    pub(crate) desk: crate::station::Desk,
     pub(crate) ground_tape: crate::recorder::GroundTape,
     /// The title screen is showing and the station is paused.
     pub(crate) on_title: bool,
@@ -296,6 +297,7 @@ impl LunarTerminalApp {
             atlas_pick: 0,
             archive_open: "",
             archive_tab: Default::default(),
+            desk: Default::default(),
             letter_open: 0,
             ground_tape: Default::default(),
             on_title: false,
@@ -1118,6 +1120,9 @@ impl LunarTerminalApp {
                 if let Some(hint) = self.seventh_hint() {
                     return hint;
                 }
+                if let Some(hint) = self.echoes_hint() {
+                    return hint;
+                }
                 let today = self.today();
                 let night = &self.progress.nightly;
                 match crate::nightly::tasks(today).iter().zip(night.done).find(|(_, done)| !done || night.day != today) {
@@ -1196,6 +1201,7 @@ impl LunarTerminalApp {
         self.update_sixth(dt);
         self.update_seventh();
         self.update_ninth(dt);
+        self.update_echoes();
         self.update_jupiter(dt);
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
@@ -1538,6 +1544,7 @@ impl LunarTerminalApp {
             "COMPARE" => self.open_ripples(),
             "LOG" => self.log_command(&cmd[parts[0].len()..]),
             "LETTERS" => self.open_letters(),
+            "STATION" => self.station_command(parts.get(1).copied()),
             "STANDBY" if parts.len() >= 2 => self.standby(&parts[1..].join(" ")),
             "WAKE" if parts.len() == 2 => self.wake(parts[1]),
             "JUPITER" => self.aim_at_jupiter(),
@@ -1600,7 +1607,7 @@ impl LunarTerminalApp {
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT|ECLIPSE> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
-                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | COMPARE | JUPITER | FORECAST <SECONDS>");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | STATION | COMPARE | JUPITER | FORECAST <SECONDS>");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
@@ -4837,6 +4844,24 @@ mod tests {
         app.game_started = false;
         shoot("title", &mut app);
 
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.inst.crt_steady = true;
+        app.execute_command("STATION ROSTER");
+        shoot("station", &mut app);
+        app.progress.message.ending = Some(Ending::Listen);
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        app.execute_command("STATION ROSTER");
+        shoot("station-later", &mut app);
+        app.execute_command("STATION STORES");
+        shoot("stores", &mut app);
+        app.take_down_the_box();
+        shoot("box", &mut app);
+        app.card = None;
+        app.notices.clear();
+        app.progress.echoes.measured = [true, true, false, false, false, true];
+        shoot("calls", &mut app);
+
         let mut app = offline_app();
         app.tutorial.active = false;
         app.execute_command("LIBCOMP ON");
@@ -5721,6 +5746,165 @@ mod tests {
         assert!(has_line(&app, "Company.") && has_line(&app, "Wrote back. 'Somebody patient.'"));
         assert!(app.objectives().len() > 1, "free observing did not come back");
         assert_eq!(app.progress.late_chapters_done(), 5);
+    }
+
+    /// Where `text` is written on the screen.
+    fn place_of(app: &mut LunarTerminalApp, ctx: &egui::Context, text: &str) -> Pos2 {
+        fn find(shape: &egui::Shape, text: &str, out: &mut Option<Pos2>) {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text() == text => *out = Some(t.visual_bounding_rect().center()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| find(s, text, out)),
+                _ => {}
+            }
+        }
+        let mut at = None;
+        mouse(app, ctx, vec![]);
+        mouse(app, ctx, vec![]).iter().for_each(|s| find(&s.shape, text, &mut at));
+        at.unwrap_or_else(|| panic!("{text} is not on the screen"))
+    }
+
+    fn mouse(app: &mut LunarTerminalApp, ctx: &egui::Context, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| app.draw_frame(ctx)).shapes
+    }
+
+    fn click_at(app: &mut LunarTerminalApp, ctx: &egui::Context, at: Pos2) {
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        mouse(app, ctx, vec![egui::Event::PointerMoved(at)]);
+        mouse(app, ctx, vec![button(true)]);
+        mouse(app, ctx, vec![button(false)]);
+        mouse(app, ctx, vec![egui::Event::PointerGone]);
+    }
+
+    #[test]
+    fn test_the_box_on_shelf_nine_can_be_found_and_its_calls_measured() {
+        use crate::station::tests::everything;
+        let ctx = theme::context();
+        let mut app = night_app(5);
+        app.tutorial.active = false;
+        app.campaign.campaign_complete = true;
+        app.progress.message.ending = Some(Ending::Listen);
+        app.progress.incidents = crate::incidents::Incidents::only_left("none");
+
+        // Before chapter 6 there is only a line that doesn't add up.
+        app.execute_command("STATION STORES");
+        draw_frames(&mut app, &ctx, 2);
+        assert!(everything(&app).contains("EMPTY. 1.4 KG"));
+        assert!(!app.records_changed());
+        app.take_down_the_box();
+        assert!(!app.progress.echoes.taken);
+        assert!(app.echoes_hint().is_none());
+
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        assert!(app.records_changed());
+        wait(&mut app, 1.0);
+        let said = |a: &LunarTerminalApp| a.logs.iter().filter(|l| l.contains("SHELF 9 IS EMPTY")).count();
+        assert_eq!(said(&app), 1);
+        app.execute_command("STATION STORES");
+        app.inst.crt_steady = true;
+        app.card = None;
+        let at = place_of(&mut app, &ctx, "LOOK ON SHELF 9");
+        click_at(&mut app, &ctx, at);
+        assert!(app.card.take().is_some_and(|c| c.title == "A box marked WIRELESS"));
+
+        // The seconds are written along the top, so any time can be found from two of them.
+        let (zero, ten) = (place_of(&mut app, &ctx, "0 s"), place_of(&mut app, &ctx, "10 s"));
+        let point = |app: &mut LunarTerminalApp, call: usize, sec: f32| {
+            let y = place_of(app, &ctx, &format!("CALL {call}")).y;
+            click_at(app, &ctx, Pos2::new(zero.x + (ten.x - zero.x) * sec / 10.0, y));
+        };
+        point(&mut app, 1, 8.4);
+        point(&mut app, 6, 9.7);
+        assert_eq!(app.progress.echoes.measured, [false; 6], "static was taken for an echo");
+        // A commendation may be lying over the corner.
+        app.notices.clear();
+        let button = place_of(&mut app, &ctx, "NOTHING");
+        click_at(&mut app, &ctx, button);
+        assert!(app.progress.echoes.measured[5], "the last NOTHING on the board belongs to the last call");
+        for (k, sec) in [3.1, 5.2, 7.0].into_iter().enumerate() {
+            point(&mut app, k + 1, sec);
+            assert!(app.progress.echoes.measured[k], "call {}", k + 1);
+        }
+
+        // Half done, saved, and loaded
+        let path = temp_file("echoes.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        app.card = None;
+        assert!(app.echoes_hint().is_some_and(|h| h.contains("SIX CALLS")));
+        app.archive_tab = ArchiveTab::Strips;
+        app.switch_mode(InstrumentMode::Archive);
+        let at = place_of(&mut app, &ctx, "SIX CALLS, 1928");
+        click_at(&mut app, &ctx, at);
+        point(&mut app, 4, 11.3);
+        assert!(!app.progress.echoes.done);
+        point(&mut app, 5, 13.0);
+        assert!(app.progress.echoes.done);
+        assert!(app.card.take().is_some_and(|c| c.title == "One easier"));
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "calls") && has_entry(&app, "latecalls") && has_entry(&app, "easier"));
+        assert!(app.echoes_hint().is_none());
+        assert_eq!(said(&app), 1, "it was said twice");
+
+        // A save from before any of this
+        let mut json: serde_json::Value = serde_json::from_str(&app.state_json().unwrap()).unwrap();
+        let progress = json["progress"].as_object_mut().unwrap();
+        progress.remove("echoes").unwrap();
+        progress.remove("records").unwrap();
+        fs::write(&path, json.to_string()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        assert!(app.box_is_waiting());
+    }
+
+    #[test]
+    fn test_the_station_records_follow_the_story_and_mark_what_changed() {
+        use crate::station::tests::everything;
+        let ctx = theme::context();
+        let mut app = night_app(2);
+        app.tutorial.active = false;
+        let first = everything(&app);
+        assert!(!first.contains("WREN"), "it gives his name away");
+        app.execute_command("STATION");
+        draw_frames(&mut app, &ctx, 2);
+        assert!(app.inst.mode == InstrumentMode::Archive && app.archive_tab == ArchiveTab::Station);
+        assert!(!app.records_changed());
+
+        app.progress.finds = finds::FINDS.iter().map(|f| f.id.to_string()).collect();
+        assert!(app.records_changed());
+        assert!(everything(&app).contains("03 WREN, T."));
+        app.inst.crt_steady = true;
+        app.execute_command("STATION ROSTER");
+        place_of(&mut app, &ctx, &format!("* {:<29}{}", "03 WREN, T.", "OPERATIONS    REASSIGNED"));
+        // Read once, it is only a line again.
+        app.execute_command("STATION ROSTER");
+        place_of(&mut app, &ctx, &format!("  {:<29}{}", "03 WREN, T.", "OPERATIONS    REASSIGNED"));
+
+        app.execute_command("STATION KITCHEN");
+        assert!(app.logs.iter().any(|l| l.contains("ERR: USE STATION")));
+        // Every stage of the story has lines that fit.
+        app.progress.message.ending = Some(Ending::Answer);
+        app.progress.message.tape_solved = true;
+        app.campaign.chapter = 5;
+        for stage in [crate::sixth::Stage::Print, crate::sixth::Stage::Done] {
+            app.progress.sixth = crate::sixth::Sixth::at(stage);
+            everything(&app);
+        }
+        for stage in [crate::seventh::Stage::Hum, crate::seventh::Stage::Quiet] {
+            app.progress.seventh = crate::seventh::Seventh::at(stage);
+            everything(&app);
+        }
+        app.progress.sixth.lifted = true;
+        app.progress.ninth = crate::ninth::Ninth::at(crate::ninth::Stage::Done);
+        let last = everything(&app);
+        assert!(last.contains("PRESENT") && last.contains("3 COUNTED") && last.contains("FROM THE INSIDE"));
+        app.progress.echoes.taken = true;
+        app.progress.echoes.done = true;
+        everything(&app);
     }
 
     /// Picks up whatever `name` is written on and puts it where `to` is.

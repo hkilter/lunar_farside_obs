@@ -408,6 +408,7 @@ impl LunarTerminalApp {
         }
         self.progress.ninth.order = [0, 1, 2, 3, 4, 5];
         self.archive_tab = crate::screens::ArchiveTab::Strips;
+        self.progress.echoes.open = false;
         self.push_log("RECORDER: SIX MORE CAME OUT WITH IT, ONE FROM EACH MAST. PUT THEM IN ORDER IN THE ARCHIVE, UNDER CHART STRIPS");
         self.go_on_to(Stage::Order);
     }
@@ -423,6 +424,7 @@ impl LunarTerminalApp {
             ui.label(prose("Six masts, one star. Drag the strips up and down until the mast that lost it first is at the top, and the one that lost it last is at the bottom.", 14.0, TEXT));
         } else if ui.selectable_label(n.pinned, mono("THE SHADOW, ON SIX MASTS", 11.5, AMBER)).clicked() {
             n.pinned = !n.pinned;
+            self.progress.echoes.open = false;
         }
     }
 

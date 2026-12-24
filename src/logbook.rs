@@ -120,6 +120,8 @@ impl LunarTerminalApp {
         once("lifted", p.ninth.stage >= Last::Last, "Took the sixth mast off the plate. Perdix swept it.");
         once("opened", p.ninth.stage >= Last::Morning, "Company.");
         once("ruza", p.ninth.stage >= Last::Spring, "Told Ruza Tamm who it was.");
+        once("box", p.echoes.taken, "Shelf 9 was not empty. A box of Wren's, with his mother's paper in it.");
+        once("calls", p.echoes.done, "Measured six calls from 1928. They never were an echo.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
         once("eclipse-paper", p.eclipse.recorded, "Put an eclipse on paper, from the side that can't see it.");

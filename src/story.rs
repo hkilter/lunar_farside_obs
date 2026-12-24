@@ -45,6 +45,8 @@ pub struct Progress {
     pub eclipse: crate::eclipse::Eclipse,
     pub seventh: crate::seventh::Seventh,
     pub ninth: crate::ninth::Ninth,
+    pub echoes: crate::echoes::Echoes,
+    pub records: crate::station::Records,
 }
 
 impl Progress {
@@ -386,6 +388,12 @@ pub const ENTRIES: &[Entry] = &[
     entry("humming", "Humming", "Your notes", "Switch off everything that can be heard on F5",
         "The relay, the beacons, the radar. Each time a line sank, there was a smaller one behind it that I hadn't been able to see.\n\nThe last one was very thin and very steady and came from no direction at all. I went round with a torch. I looked behind things that haven't been moved since Wren.\n\nThere's a clock in the kettle. It has been telling the whole sky the time, and it's four minutes slow.",
         |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet),
+    entry("latecalls", "The call that came back", "Station library", "Take down the box on shelf 9",
+        "In 1927 Jørgen Hals, a wireless amateur near Oslo, was listening to a Dutch shortwave station when he heard each signal come back about three seconds late. A signal that has been right round the Earth is late by a seventh of a second.\n\nHe wrote to Carl Størmer, who studied the aurora. In 1928 they and the people at the station listened together. The echoes came after anything from three seconds to fifteen, and on many nights they didn't come at all.\n\nThere have been a good many explanations since, and none that everybody accepts. In 1960 Ronald Bracewell pointed out that if you wanted somebody to know you were near, and had no words in common, you might begin by giving them back their own.\n\nMarit has written in the margin: 'Which is only manners.'",
+        |a| a.progress.echoes.taken),
+    entry("easier", "Edith Wren's evening", "Your notes", "Measure the six calls of 1928",
+        "She had it on paper, and they told her it was atmospheric.\n\nI think about that scullery. The dots going out, and somebody with all the time there is holding on to them for three seconds, and then five, and then seven. And after that the wait, which was meant for her, and nobody to tell her so.\n\nHer son carried a chair outside and switched his radio off. I used to wonder where he got it from.\n\nI've put the box back on shelf 9. The list doesn't say EMPTY any more. I didn't change it.",
+        |a| a.progress.echoes.done),
     entry("doorstep", "What was under the mast", "Your notes", "Put six strips in order, and read what comes next",
         "I worked out the dust. It comes down at about a millimetre in a thousand years, and it lay a finger deep on that plate.\n\nWe hadn't been found. We had looked for the one place where you could be quiet, and somebody had looked for it before us, for the same reason, and sat here, and gone out. They'd left the step. We came along and put up a house around it, and never noticed.\n\nAnd when they came home and there was a light on, they could have walked straight in. They stood outside, all this time, and knocked.\n\nI think that is the best manners I have ever heard of.",
         |a| a.progress.ninth.stage >= crate::ninth::Stage::Lift),
@@ -437,6 +445,7 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "hum", name: "Lights Out", how: "Finish chapter 8", earned: |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet },
     Medal { id: "step", name: "Good Manners", how: "Finish chapter 9", earned: |a| a.progress.ninth.stage >= crate::ninth::Stage::Last },
     Medal { id: "door", name: "Somebody Patient", how: "Finish chapter 10", earned: |a| a.progress.ninth.stage == crate::ninth::Stage::Done },
+    Medal { id: "calls", name: "One Easier", how: "Measure the echoes of 1928", earned: |a| a.progress.echoes.done },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },
 ];

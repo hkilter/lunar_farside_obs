@@ -454,6 +454,7 @@ every game.
 | 9 | `SLEW 53.24 54.57`, `FOLD 0.7145`, and wait for the star to go out and come back. `PRINT`. Archive, CHART STRIPS: put the six strips in the order they lost it, Node 2 first and Node 5 last. Read Wren's second page in `LETTERS`. `ROVER GOTO 110 -500`, and when it is there `ROVER LIFT` |
 | 10 | Aim at the patch, open F2, and wait for the hiss to stop. After the single tap, do not `KNOCK`. Type `OPEN` |
 | The morning after | `WAKE ALL`, and wait for the relay. `LETTERS`, and write back to Ruza |
+| Any time after chapter 6 | `STATION STORES`, and LOOK ON SHELF 9. On the paper, click where the three dots come back: 3, 5, 7, 11 and 13 seconds. For the sixth call press NOTHING |
 | Any time after chapter 1 | `LETTERS` for the post. `SUN ECLIPSE`, then `PRINT` on F2 about a minute and a half after it becomes total |
 
 The other two endings, KEEP LISTENING and TELL EVERYONE, change Ilse's letters and the last card, but
