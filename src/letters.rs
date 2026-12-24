@@ -98,6 +98,56 @@ const LETTERS: [Letter; 7] = [
     },
 ];
 
+/// The last post before the relay goes off. It comes all at once, whatever else has been written.
+struct Post {
+    from: &'static str,
+    subject: &'static str,
+    body: &'static str,
+    replies: &'static [&'static str],
+    /// What the logbook calls the sender.
+    who: &'static str,
+}
+
+/// How many come together before the relay goes off. The others wait for chapters 9 and 10.
+const TOGETHER: usize = 2;
+const WREN: usize = 2;
+const RUZA: usize = 3;
+
+const LAST_POST: [Post; 4] = [
+    Post {
+        from: "Your sister, Earth",
+        subject: "How to leave a light on",
+        body: "The office rang. It was a different man, less polite, and I liked him better. He says there's one more post, and then nothing for twenty-three days, and that it was your idea.\n\nI won't ask.\n\nPia will, though. She wants to know how you leave a light on for somebody, if you haven't got any windows.\n\nIlse",
+        replies: &[
+            "You switch everything off. Up here it comes to the same thing.",
+            "You put out a second mug.",
+            "You sit still, and you don't make them ask twice.",
+        ],
+        who: "Ilse",
+    },
+    Post {
+        from: "Dov Kessler, engineering, with a page enclosed",
+        subject: "He wasn't lost",
+        body: "I found Tomas. He hadn't been lost. He's eighty-one and lives beside an estuary, and in all this time nobody had thought to ask him anything. He wrote you two pages at the kitchen table while I did the washing up. I've put the second in its own envelope. He says that you'll know when.\n\nD.K.\n\n\nThey'll have told you I sat out there with my radio off because I was odd.\n\nA suit radio hisses. I thought, if I can hear it, so can they.\n\nT.W.",
+        replies: &[],
+        who: "Dov, with a page of Wren's",
+    },
+    Post {
+        from: "Tomas Wren, in an envelope of its own",
+        subject: "The second page",
+        body: "You'll have found my mast. I cut the bolts for it, and I'm still proud of them.\n\nI didn't cut the plate. It was there when I went looking for level ground, under a finger's depth of dust, and you'll know by now how long dust takes. I put it in my report. It came back marked DEBRIS, and not long after that so did I.\n\nI left my chart underneath because that is where one leaves a key.\n\nI counted the holes along the short side once, and got seventeen. I never troubled to count the long side. You may laugh.\n\nT.W.\n\n\nYou don't laugh. You are thinking of what is standing on that plate now.",
+        replies: &[],
+        who: "Tomas Wren",
+    },
+    Post {
+        from: "Ruza Tamm, Earth. On top of twenty-three days of post",
+        subject: "Well?",
+        body: "Well? Who was it?\n\nR.T.",
+        replies: &["Somebody patient.", "I can't say. If I could, you'd like it.", "Whoever's step it is. They wiped their feet."],
+        who: "Ruza Tamm",
+    },
+];
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Received {
@@ -111,6 +161,8 @@ pub struct Received {
 #[serde(default)]
 pub struct Letters {
     pub received: Vec<Received>,
+    /// The last post, once it has come.
+    posts: Vec<Received>,
     /// Play time when the next one had its reason, and when the last one was read or answered.
     due_since: Option<f64>,
     last_at: f64,
@@ -120,20 +172,45 @@ pub struct Letters {
 
 impl Letters {
     pub fn unread(&self) -> bool {
-        self.received.iter().any(|r| !r.read)
+        self.received.iter().any(|r| !r.read) || self.last_post_unread()
+    }
+
+    pub fn count(&self) -> usize {
+        self.received.len() + self.posts.len()
+    }
+
+    pub fn last_post_unread(&self) -> bool {
+        self.posts.iter().any(|r| !r.read)
+    }
+
+    pub fn second_page_read(&self) -> bool {
+        self.posts.get(WREN).is_some_and(|r| r.read)
+    }
+
+    pub fn ruza_answered(&self) -> bool {
+        self.posts.get(RUZA).is_some_and(|r| r.reply.is_some())
+    }
+
+    /// Letters are numbered in order, with the last post after all of them.
+    fn get_mut(&mut self, n: usize) -> Option<&mut Received> {
+        if n < LETTERS.len() { self.received.get_mut(n) } else { self.posts.get_mut(n - LETTERS.len()) }
     }
 
     fn reply_to(&self, n: usize) -> Option<u8> {
         self.received.get(n).and_then(|r| r.reply)
     }
 
-    /// Number, subject and reply of each letter so far.
-    pub fn for_the_log(&self) -> impl Iterator<Item = (usize, &'static str, Option<&'static str>)> + '_ {
+    /// Number, sender and subject, and reply of each letter so far.
+    pub fn for_the_log(&self) -> impl Iterator<Item = (usize, String, Option<&'static str>)> + '_ {
+        let posts = self.posts.iter().zip(&LAST_POST).enumerate().map(|(k, (r, p))| {
+            (LETTERS.len() + k, format!("{}: {}", p.who, p.subject), r.reply.and_then(|i| p.replies.get(i as usize).copied()))
+        });
         self.received
             .iter()
             .zip(&LETTERS)
             .enumerate()
-            .map(|(n, (r, l))| (n, l.subject, r.reply.and_then(|k| l.replies.get(k as usize).copied())))
+            .map(|(n, (r, l))| (n, format!("Ilse: {}", l.subject), r.reply.and_then(|k| l.replies.get(k as usize).copied())))
+            .chain(posts)
     }
 }
 
@@ -267,12 +344,44 @@ impl LunarTerminalApp {
         self.push_log("COMMS [PERSONAL]: A LETTER FROM YOUR SISTER. TYPE 'LETTERS' TO READ IT");
     }
 
+    /// Everything that is coming before the relay is switched off.
+    pub(crate) fn last_post(&mut self) {
+        self.progress.letters.posts = vec![Received::default(); TOGETHER];
+        self.letter_open = LETTERS.len();
+        self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+        self.notify("THE LAST POST", "Two letters. They are in the archive", BLUE);
+        self.push_log("COMMS [PERSONAL]: THE LAST POST IS IN, TWO LETTERS. TYPE 'LETTERS' TO READ THEM");
+    }
+
+    /// Puts number `k` of `LAST_POST` on the desk, after those before it.
+    fn deliver(&mut self, k: usize) {
+        let posts = &mut self.progress.letters.posts;
+        posts.resize(k, Received { read: true, ..Default::default() });
+        posts.push(Received::default());
+        self.letter_open = LETTERS.len() + k;
+        self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
+    }
+
+    /// Wren's second page, which has been here all the time.
+    pub(crate) fn second_envelope(&mut self) {
+        self.deliver(WREN);
+        self.push_log("DESK: WREN'S SECOND ENVELOPE. TYPE 'LETTERS' TO OPEN IT");
+    }
+
+    pub(crate) fn post_after_the_silence(&mut self) {
+        self.deliver(RUZA);
+        self.notify("THE POST", "Twenty-three days of it. The one on top is from Ruza Tamm", BLUE);
+        self.push_log("COMMS [PERSONAL]: TWENTY-THREE DAYS OF POST. THE ONE ON TOP IS FROM RUZA TAMM. TYPE 'LETTERS'");
+    }
+
     pub(crate) fn open_letters(&mut self) {
         self.open_archive(ArchiveTab::Letters);
     }
 
     fn reply_to_letter(&mut self, n: usize, reply: u8) {
-        self.progress.letters.received[n].reply = Some(reply);
+        if let Some(r) = self.progress.letters.get_mut(n) {
+            r.reply = Some(reply);
+        }
         self.progress.letters.last_at = self.progress.played_sec;
         self.audio_bridge.trigger_cue(UiSoundCue::Keystroke);
         self.push_log("COMMS [PERSONAL]: YOUR LETTER GOES WITH THE NEXT RELAY PASS");
@@ -281,14 +390,20 @@ impl LunarTerminalApp {
     pub(crate) fn draw_letters(&mut self, ui: &mut egui::Ui, list: Rect, page: Rect) {
         let mut l = ui.new_child(egui::UiBuilder::new().max_rect(list));
         self.draw_archive_switch(&mut l);
-        l.label(mono("LETTERS FROM ILSE", 11.0, AMBER));
-        let count = self.progress.letters.received.len();
-        if count == 0 {
+        l.label(mono("LETTERS", 11.0, AMBER));
+        let count = self.progress.letters.received.len().min(LETTERS.len());
+        let posts = self.progress.letters.posts.len().min(LAST_POST.len());
+        if count + posts == 0 {
             l.label(prose("Nothing yet. Post comes up with the relay.", 14.0, TEXT));
         }
-        self.letter_open = self.letter_open.min(count.saturating_sub(1));
-        for (n, r) in self.progress.letters.received.iter().enumerate().take(LETTERS.len()) {
-            let text = mono(format!("{} {}", if r.read { " " } else { "●" }, LETTERS[n].subject), 12.0, if r.read { TEXT } else { AMBER });
+        let here = (0..count).chain(LETTERS.len()..LETTERS.len() + posts);
+        if !here.clone().any(|n| n == self.letter_open) {
+            self.letter_open = here.clone().last().unwrap_or(0);
+        }
+        for n in here {
+            let read = self.progress.letters.get_mut(n).is_some_and(|r| r.read);
+            let subject = if n < LETTERS.len() { LETTERS[n].subject } else { LAST_POST[n - LETTERS.len()].subject };
+            let text = mono(format!("{} {subject}", if read { " " } else { "●" }), 12.0, if read { TEXT } else { AMBER });
             if l.selectable_label(self.letter_open == n, text).clicked() {
                 self.letter_open = n;
             }
@@ -296,30 +411,40 @@ impl LunarTerminalApp {
 
         let mut r = reading_desk(ui, page);
         let n = self.letter_open;
-        if count == 0 || n >= LETTERS.len() {
-            return;
-        }
-        if !std::mem::replace(&mut self.progress.letters.received[n].read, true) {
+        let now = self.progress.played_sec;
+        let letters = &mut self.progress.letters;
+        let Some(open) = letters.get_mut(n) else { return };
+        let first_time = !std::mem::replace(&mut open.read, true);
+        let letter = open.clone();
+        if first_time {
             // The time there is to answer starts now.
-            self.progress.letters.last_at = self.progress.played_sec;
+            letters.last_at = now;
         }
-        let letter = self.progress.letters.received[n].clone();
+        let (from, subject, text, replies, note): (_, _, String, &[&str], _) = if n < LETTERS.len() {
+            let from = if letter.late { "Your sister, Earth. Held at the office for some weeks" } else { "Your sister, Earth" };
+            (from, LETTERS[n].subject, body(self, n), &LETTERS[n].replies, LETTERS[n].note)
+        } else {
+            let p = &LAST_POST[n - LETTERS.len()];
+            (p.from, p.subject, p.body.into(), p.replies, "")
+        };
+        let too_late = n + 1 < count;
         let mut chosen = None;
         // The replies stay in sight however long the letter is.
         egui::TopBottomPanel::bottom("letter_reply").frame(egui::Frame::none().inner_margin(1.0)).show_separator_line(false).show_inside(&mut r, |ui| {
             let width = ui.available_width().min(640.0);
             ui.add_space(8.0);
             match letter.reply {
+                _ if replies.is_empty() => {}
                 Some(k) => {
                     ui.label(mono("YOU WROTE BACK", 10.5, DIM));
-                    ui.label(prose(LETTERS[n].replies.get(k as usize).copied().unwrap_or(""), 16.5, AMBER));
+                    ui.label(prose(replies.get(k as usize).copied().unwrap_or(""), 16.5, AMBER));
                 }
-                None if n + 1 < count => {
+                None if too_late => {
                     ui.label(mono("YOU DIDN'T ANSWER THIS ONE", 10.5, DIM));
                 }
                 None => {
                     ui.label(mono("WRITE BACK", 10.5, DIM));
-                    for (k, text) in LETTERS[n].replies.iter().enumerate() {
+                    for (k, text) in replies.iter().enumerate() {
                         let picked = ui
                             .scope(|ui| {
                                 ui.set_max_width(width);
@@ -335,12 +460,12 @@ impl LunarTerminalApp {
         });
         egui::ScrollArea::vertical().id_salt(("letter", n)).auto_shrink(false).show(&mut r, |ui| {
             ui.set_max_width(ui.available_width().min(640.0));
-            ui.label(mono(if letter.late { "Your sister, Earth. Held at the office for some weeks" } else { "Your sister, Earth" }, 11.0, DIM));
-            ui.label(prose(LETTERS[n].subject, 27.0, TEXT));
+            ui.label(mono(from, 11.0, DIM));
+            ui.label(prose(subject, 27.0, TEXT));
             ui.add_space(6.0);
-            ui.label(prose(body(self, n), 16.5, TEXT));
-            if !LETTERS[n].note.is_empty() {
-                ui.label(mono(LETTERS[n].note, 11.0, BLUE));
+            ui.label(prose(text, 16.5, TEXT));
+            if !note.is_empty() {
+                ui.label(mono(note, 11.0, BLUE));
             }
         });
         if let Some(k) = chosen {

@@ -579,6 +579,7 @@ impl LunarTerminalApp {
             });
             if s.read {
                 ui.label(prose(DUET_MEANING, 17.0, TEXT));
+                self.draw_map_lines(ui);
                 return;
             }
             ui.label(prose(DUET_CLUE, 14.5, TEXT));
@@ -780,7 +781,8 @@ impl LunarTerminalApp {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, egui::Sense::hover());
         // Long things to read get the whole height.
-        let medals_h = if matches!(self.archive_tab, ArchiveTab::Logbook | ArchiveTab::Letters) { -10.0 } else { 189.0 };
+        let six_strips = self.archive_tab == ArchiveTab::Strips && self.progress.ninth.on_board();
+        let medals_h = if six_strips || matches!(self.archive_tab, ArchiveTab::Logbook | ArchiveTab::Letters) { -10.0 } else { 189.0 };
         let list = Rect::from_min_size(area.min, Vec2::new(290.0, area.height() - medals_h - 10.0));
         let reader = Rect::from_min_max(Pos2::new(list.right() + 14.0, area.top()), Pos2::new(area.right(), list.bottom()));
         let medals = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - medals_h), area.max);

@@ -53,6 +53,12 @@ impl LunarTerminalApp {
         if self.progress.sixth.running() {
             return self.sixth_objectives();
         }
+        if self.progress.seventh.chapter().is_some() {
+            return self.seventh_objectives();
+        }
+        if self.progress.ninth.chapter().is_some() {
+            return self.ninth_objectives();
+        }
         if self.campaign.campaign_complete {
             let p = &self.progress;
             let today = self.today();
@@ -69,6 +75,8 @@ impl LunarTerminalApp {
             let second = &p.message.second;
             if second.announced && !second.read {
                 v.push(("Read the second letter".into(), false));
+            } else if self.wants_a_knock() {
+                v.push(("KNOCK on a quiet night, and count".into(), false));
             } else {
                 let all = p.pulsars.len() == ATLAS.len()
                     && p.planets.len() == STARS.len()
@@ -173,6 +181,8 @@ impl LunarTerminalApp {
                     let el = self.truth.l2_relay_elevation_deg;
                     let (text, level, color) = if self.progress.eclipse.relay_is_dark() {
                         ("NO SUNLIGHT".to_string(), 0.0, RED)
+                    } else if self.is_off(crate::seventh::RELAY) {
+                        ("SWITCHED OFF".to_string(), 0.0, DIM)
                     } else if el > 0.0 {
                         ("IN VIEW".to_string(), el / 45.0, GREEN)
                     } else {
@@ -214,8 +224,13 @@ impl LunarTerminalApp {
                         ui.label(mono(format!("UTC {day:02}/{month:02}"), 10.0, ENGRAVE_DIM));
                         switch(ui, &mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
                         // The operator's mug, and later somebody else's
-                        if ui.available_width() > 90.0 {
-                            let (shelf, _) = ui.allocate_exact_size(Vec2::new(70.0, 40.0), egui::Sense::hover());
+                        let third = self.progress.ninth.stage >= crate::ninth::Stage::Morning;
+                        let shelf_w = if third { 102.0 } else { 70.0 };
+                        if ui.available_width() > shelf_w + 20.0 {
+                            let (shelf, _) = ui.allocate_exact_size(Vec2::new(shelf_w, 40.0), egui::Sense::hover());
+                            if third {
+                                mug(ui.painter(), shelf.left_bottom() + Vec2::new(78.0, -4.0), Color32::from_rgb(34, 34, 40));
+                            }
                             mug(ui.painter(), shelf.left_bottom() + Vec2::new(46.0, -4.0), Color32::from_rgb(232, 228, 216));
                             if self.progress.sixth.stage == crate::sixth::Stage::Done {
                                 mug(ui.painter(), shelf.left_bottom() + Vec2::new(14.0, -4.0), Color32::from_rgb(74, 96, 104));
@@ -284,8 +299,7 @@ impl LunarTerminalApp {
                 let chapter = self.campaign.chapter;
                 // One segment for each chapter
                 ui.spacing_mut().item_spacing.x = 3.0;
-                let sixth = self.progress.sixth.running();
-                for c in 1..=(if self.progress.sixth.stage > crate::sixth::Stage::Waiting { 6 } else { 5u8 }) {
+                for c in 1..=self.progress.chapters_shown() {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(7.0, 12.0), egui::Sense::hover());
                     let lamp = rect.shrink2(Vec2::new(0.0, 1.0));
                     if done || c <= chapter {
@@ -296,8 +310,8 @@ impl LunarTerminalApp {
                 }
                 ui.spacing_mut().item_spacing.x = 7.0;
                 ui.add_space(4.0);
-                let title = if sixth {
-                    format!("06 {}", chapter_name(6).to_uppercase())
+                let title = if let Some(late) = self.progress.late_chapter() {
+                    format!("{late:02} {}", chapter_name(late).to_uppercase())
                 } else if done { "FREE OBSERVING".to_string() } else { format!("{chapter:02} {}", chapter_name(chapter).to_uppercase()) };
                 ui.label(display(title, 9.5, ink));
                 ui.add_space(8.0);

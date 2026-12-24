@@ -17,11 +17,13 @@ mod live_view;
 mod logbook;
 mod message;
 mod nightly;
+mod ninth;
 mod observatory;
 mod pulsars;
 mod recorder;
 mod ripples;
 mod screens;
+mod seventh;
 mod shell;
 #[cfg(test)]
 mod shots;

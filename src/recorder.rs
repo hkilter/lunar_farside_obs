@@ -4,6 +4,7 @@
 use crate::app::LunarTerminalApp;
 use crate::audio::UiSoundCue;
 use crate::screens::ArchiveTab;
+use crate::seventh::{lean_on, paint_rows};
 use crate::theme::*;
 use crate::types::InstrumentMode;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
@@ -26,6 +27,8 @@ pub enum Mark {
     Tonight,
     /// The patch, folded by Wren.
     Wren,
+    /// A star on the map, folded at the number it has there.
+    Line,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -44,6 +47,8 @@ pub struct Strip {
     /// A folded beat: what slides off one end comes back at the other.
     pub wraps: bool,
     pub mark: Mark,
+    /// How far it leans from top to bottom, in turns. Only for `Mark::Line`.
+    pub lean: f32,
 }
 
 impl Strip {
@@ -75,7 +80,7 @@ impl Strip {
         ((best as f32 + wide as f32 / 2.0) / turn as f32 + 2.0 * self.shift).rem_euclid(1.0)
     }
 
-    fn paint(&self, p: &egui::Painter, paper: Rect) {
+    fn paint(&self, p: &egui::Painter, paper: Rect, day: u32) {
         p.rect_filled(paper, 1.0, PAPER);
         // Rects, because lines on the tube are given a glow.
         let rule = Color32::from_rgb(226, 190, 168);
@@ -99,9 +104,11 @@ impl Strip {
         }
         let trace = self.trace();
         let n = trace.len();
-        if n > 1 {
-            // Clear of the writing along the top
-            let area = Rect::from_min_max(paper.min + Vec2::new(0.0, 27.0), paper.max - Vec2::new(0.0, 14.0));
+        // Clear of the writing along the top
+        let area = Rect::from_min_max(paper.min + Vec2::new(0.0, 27.0), paper.max - Vec2::new(0.0, 14.0));
+        if self.mark == Mark::Line {
+            paint_rows(p, area, self.tall_peak(), lean_on(self, day));
+        } else if n > 1 {
             let slid = (self.shift * n as f32).round() as i64;
             let points: Vec<Pos2> = (0..n as i64)
                 .filter_map(|i| {
@@ -208,6 +215,10 @@ impl LunarTerminalApp {
         strip.when = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
         let title = strip.title.clone();
         let tonight = strip.wraps && self.marks_tonight(&mut strip);
+        let folded = strip.wraps;
+        if folded {
+            self.marks_line(&mut strip);
+        }
         self.file_strip(strip);
         self.audio_bridge.trigger_cue(UiSoundCue::Printer);
         self.push_log(&format!("RECORDER: {title} IS ON PAPER. THE STRIPS ARE IN THE ARCHIVE"));
@@ -216,6 +227,9 @@ impl LunarTerminalApp {
             self.strips_ready();
         }
         self.note_eclipse_on_paper();
+        if folded {
+            self.print_the_shadow();
+        }
     }
 
     /// Adds a strip, throwing out the oldest that isn't pinned if there are too many.
@@ -243,7 +257,7 @@ impl LunarTerminalApp {
                 (ArchiveTab::Documents, "DOCUMENTS".to_string(), TEXT),
                 (ArchiveTab::Strips, format!("CHART STRIPS {}", self.progress.strips.len()), TEXT),
                 (ArchiveTab::Logbook, "LOGBOOK".into(), TEXT),
-                (ArchiveTab::Letters, format!("LETTERS {}", self.progress.letters.received.len()), post),
+                (ArchiveTab::Letters, format!("LETTERS {}", self.progress.letters.count()), post),
             ] {
                 if ui.selectable_label(self.archive_tab == tab, mono(label, 11.0, color)).clicked() {
                     self.archive_tab = tab;
@@ -269,7 +283,13 @@ impl LunarTerminalApp {
                 }
             }
             self.draw_sixth_help(ui);
+            self.draw_date(ui);
+            self.draw_shadow_help(ui);
         });
+        if self.progress.ninth.on_board() {
+            self.draw_masts(ui, board);
+            return;
+        }
 
         let p = ui.painter_at(board);
         p.rect_filled(board, 0.0, WELL);
@@ -278,6 +298,7 @@ impl LunarTerminalApp {
         let inner = board.shrink(14.0);
         let height = ((inner.height() - 20.0) / PINS as f32 - 8.0).min(130.0);
         let mut held = false;
+        let day = self.progress.seventh.day;
         for (row, (k, s)) in self.progress.strips.iter_mut().enumerate().filter(|(_, s)| s.pinned).enumerate() {
             let paper = Rect::from_min_size(inner.min + Vec2::new(0.0, row as f32 * (height + 8.0)), Vec2::new(inner.width(), height));
             let resp = ui.interact(paper, ui.id().with(("strip", k)), egui::Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
@@ -286,7 +307,7 @@ impl LunarTerminalApp {
                 s.shift += resp.drag_delta().x / paper.width();
                 s.shift = if s.wraps { s.shift.rem_euclid(1.0) } else { s.shift.clamp(-0.9, 0.9) };
             }
-            s.paint(&p, paper);
+            s.paint(&p, paper, day);
         }
         // A straight edge laid across all of them
         if let Some(at) = ui.input(|i| i.pointer.hover_pos()).filter(|at| inner.contains(*at)) {

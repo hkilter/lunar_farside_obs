@@ -121,7 +121,7 @@ impl LunarTerminalApp {
         match self.progress.storm.phase {
             Phase::Clear => {
                 // Not in the guided first chapter, and not while Node 2 is the story.
-                if !self.campaign.chapter_completed[0] || self.campaign.chapter == 4 {
+                if !self.campaign.chapter_completed[0] || self.campaign.chapter == 4 || self.progress.ninth.is_busy() {
                     return;
                 }
                 let s = &mut self.progress.storm;

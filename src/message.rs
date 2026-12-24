@@ -374,7 +374,7 @@ pub struct Duet {
 }
 
 pub const DUET_CLUE: &str = "Twice as long as a page should be, and no width makes it settle. Two voices are talking in turn, one bit each. Listen to one of them at a time. Then it's the old rules: WIDTH, and the solid line at the top.";
-pub const DUET_MEANING: &str = "Two pictures, sent at once. In the first, the round hole in the noise again, and this time two people are standing in it. In the second, fourteen lines from one point, every one a different length. We sent a map like that in 1972, with our own address on it. This one is theirs.";
+pub const DUET_MEANING: &str = "Two pictures, sent at once. In the first, the round hole in the noise again, and this time two people are standing in it. In the second, fourteen lines from one point, every one a different length. We sent a map like that in 1972, with our own address on it. This one must be theirs.";
 
 pub fn duet(seed: usize) -> Duet {
     let (a, b) = (together(), map_home());

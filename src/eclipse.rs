@@ -143,6 +143,10 @@ impl LunarTerminalApp {
             self.push_log("ECLIPSE: NOT NOW. SOMETHING IS KNOCKING, AND YOU WOULD NOT HEAR IT");
             return;
         }
+        if self.progress.ninth.is_busy() {
+            self.push_log("ECLIPSE: NOT NOW. LISTEN");
+            return;
+        }
         if self.progress.eclipse.running() {
             self.push_log("ECLIPSE: IT HAS ALREADY BEGUN");
             return;
@@ -174,7 +178,7 @@ impl LunarTerminalApp {
             if let Some(t) = real.filter(|t| {
                 !self.truth.sun_simulated && self.campaign.chapter_completed[0] && self.progress.eclipse.last_real != *t
             }) {
-                if self.card.is_none() && self.progress.sixth.stage != crate::sixth::Stage::Knocking {
+                if self.card.is_none() && self.progress.sixth.stage != crate::sixth::Stage::Knocking && !self.progress.ninth.is_busy() {
                     self.progress.eclipse.last_real = t;
                     self.push_log("ECLIPSE: THIS ONE IS REAL. IT IS HAPPENING NOW, ON THE OTHER SIDE OF THE MOON");
                     self.begin_eclipse();
