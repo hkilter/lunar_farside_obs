@@ -7,6 +7,8 @@ A desktop game in Rust (egui), about two hours long, with real astronomy in it.
 
 ![The Radio screen: a green waterfall of the radio sky, a spectrum, and a pulsar's folded pulse, set in the station's control panel](assets/screenshot.jpg)
 
+![The title screen: five radio dishes on a cratered horizon under the Milky Way](assets/title.jpg)
+
 `STORY.md` is a short story that goes through the whole game, with the steps at the end. It gives
 everything away.
 
