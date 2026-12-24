@@ -4,6 +4,7 @@ mod audio;
 mod bursts;
 mod campaign;
 mod commands;
+mod creaks;
 mod deck;
 mod earthquakes;
 mod echoes;

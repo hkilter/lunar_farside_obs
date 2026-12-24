@@ -454,7 +454,9 @@ impl LunarTerminalApp {
             } else {
                 "SUNSET AT DAEDALUS: NO SOLAR POWER, BUT THE SKY IS COLD AND RADIO-QUIET. SWITCH OFF WHAT YOU DON'T NEED"
             });
-            if !day {
+            if day {
+                self.begin_creaking();
+            } else {
                 self.roll_call(false);
             }
         }
@@ -1065,6 +1067,9 @@ impl LunarTerminalApp {
     }
 
     fn hint(&self) -> String {
+        if let Some(hint) = self.creaks_hint() {
+            return hint;
+        }
         if let Some(hint) = self.eclipse_hint() {
             return hint;
         }
@@ -1466,7 +1471,8 @@ impl LunarTerminalApp {
             let cracks = self.progress.eclipse.motion(idx, holds_still);
             // Moonquakes stop too, in the middle of an eclipse.
             let quake = if silent || self.progress.eclipse.is_still(holds_still) { 0.0 } else { p_wave + s_wave };
-            let val = quake + earth_swell + tap + cracks + seis_noise;
+            let creak = if silent { 0.0 } else { self.progress.creaks.motion(t_base, *coords) };
+            let val = quake + creak + earth_swell + tap + cracks + seis_noise;
             if idx == 0 {
                 vault0_latest = val;
             }
@@ -1827,6 +1833,9 @@ impl LunarTerminalApp {
             "EPICENTER" if parts.len() == 3 => {
                 if let (Ok(x), Ok(y)) = (parts[1].parse::<f32>(), parts[2].parse::<f32>()) {
                     self.inst.operator_est_epicenter = [x.clamp(-50.0, 50.0), y.clamp(-50.0, 50.0)];
+                    if self.traces_the_creaking([x, y]) {
+                        return;
+                    }
                     let err_km = ((x - self.truth.active_quake.epicenter_x_km).powi(2)
                         + (y - self.truth.active_quake.epicenter_y_km).powi(2))
                     .sqrt();
@@ -2561,6 +2570,13 @@ impl LunarTerminalApp {
                     painter.circle_stroke(center, r_km * scale, rim_stroke);
                 }
 
+                let creaking = self.creaks_to_find();
+                if creaking {
+                    painter.text(rect.left_top() + Vec2::new(8.0, 8.0), egui::Align2::LEFT_TOP, "AMBER: THE TICKING", FontId::monospace(10.0), AMBER);
+                } else if self.progress.creaks.found {
+                    painter.circle_filled(center, 2.5, AMBER);
+                    painter.text(center + Vec2::new(7.0, 0.0), egui::Align2::LEFT_CENTER, "THE HOUSE", FontId::monospace(10.0), AMBER);
+                }
                 let vault_labels = ["V-N", "V-W", "V-R"];
                 for (i, coords) in Self::VAULT_COORDS_KM.iter().enumerate() {
                     let vp = Pos2::new(center.x + coords[0] * scale, center.y - coords[1] * scale);
@@ -2573,6 +2589,11 @@ impl LunarTerminalApp {
                         true_dist_km * scale,
                         Stroke::new(0.7, Color32::from_rgba_unmultiplied(90, 175, 135, 65)),
                     );
+                    if creaking {
+                        // Over the quake's own circle: how far off the ticking is
+                        let km = finds::distance(*coords, crate::creaks::SOURCE_KM);
+                        painter.circle_stroke(vp, km * scale, Stroke::new(1.3, AMBER.gamma_multiply(0.75)));
+                    }
                     painter.circle_filled(vp, 3.5, GREEN);
                     painter.text(
                         vp + Vec2::new(6.0, -5.0),
@@ -4844,6 +4865,20 @@ mod tests {
         app.game_started = false;
         shoot("title", &mut app);
 
+        let mut app = night_app(3);
+        app.tutorial.active = false;
+        wait(&mut app, 1.0);
+        app.execute_command("SUN DAY");
+        app.switch_mode(InstrumentMode::Seismometer);
+        wait(&mut app, 40.0);
+        app.card = None;
+        shoot("creaks", &mut app);
+        app.execute_command("EPICENTER 0 0");
+        shoot("creaks-card", &mut app);
+        app.card = None;
+        wait(&mut app, 1.0);
+        shoot("creaks-found", &mut app);
+
         let mut app = night_app(5);
         app.tutorial.active = false;
         app.inst.crt_steady = true;
@@ -5820,8 +5855,7 @@ mod tests {
         point(&mut app, 1, 8.4);
         point(&mut app, 6, 9.7);
         assert_eq!(app.progress.echoes.measured, [false; 6], "static was taken for an echo");
-        // A commendation may be lying over the corner.
-        app.notices.clear();
+        assert!(!app.notices.is_empty(), "a commendation should be lying over the corner");
         let button = place_of(&mut app, &ctx, "NOTHING");
         click_at(&mut app, &ctx, button);
         assert!(app.progress.echoes.measured[5], "the last NOTHING on the board belongs to the last call");
@@ -5859,6 +5893,57 @@ mod tests {
         app.load_state_json(path.to_str().unwrap());
         fs::remove_file(&path).unwrap();
         assert!(app.box_is_waiting());
+    }
+
+    #[test]
+    fn test_the_ticking_at_sunrise_can_be_traced_to_the_station() {
+        let ctx = theme::context();
+        let mut app = night_app(3);
+        app.tutorial.active = false;
+        wait(&mut app, 1.0);
+        app.switch_mode(InstrumentMode::Seismometer);
+        app.execute_command("EPICENTER 0 0");
+        assert!(!app.progress.creaks.found, "found before it began");
+        app.execute_command("SUN DAY");
+        wait(&mut app, 10.0);
+        assert!(app.creaks_to_find());
+        assert!(app.hint().contains("AMBER CIRCLE"));
+        app.execute_command("EPICENTER 20 5");
+        assert!(!app.progress.creaks.found);
+
+        // Saved in the middle of it, it goes on.
+        let path = temp_file("creaks.json");
+        fs::write(&path, app.state_json().unwrap()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        assert!(app.creaks_to_find());
+
+        // Between the west and the right-hand vaults, and as far below the north one as the circles say
+        app.card = None;
+        let north = place_of(&mut app, &ctx, "V-N");
+        let west = place_of(&mut app, &ctx, "V-W");
+        let km = (west.y - north.y) / 46.0;
+        click_at(&mut app, &ctx, Pos2::new(north.x - 14.0, north.y + 5.0 + 32.0 * km));
+        assert!(app.progress.creaks.found);
+        assert!(app.card.take().is_some_and(|c| c.title == "Only the house" && c.body.len() == 3));
+        assert!(!app.creaks_to_find());
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "creaks") && has_entry(&app, "creaks"));
+
+        // The next morning it is only the house.
+        app.execute_command("SUN NIGHT");
+        wait(&mut app, 1.0);
+        app.execute_command("SUN DAY");
+        wait(&mut app, 10.0);
+        assert!(app.progress.creaks.sounding(app.truth.mission_time_sec) && !app.creaks_to_find());
+        assert!(app.logs.iter().any(|l| l.contains("GOOD MORNING")));
+
+        // Not in the guided chapters
+        let mut app = night_app(1);
+        wait(&mut app, 1.0);
+        app.execute_command("SUN DAY");
+        wait(&mut app, 10.0);
+        assert!(!app.progress.creaks.sounding(app.truth.mission_time_sec));
     }
 
     #[test]

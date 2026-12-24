@@ -157,6 +157,7 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                     "CLOCK 4 MIN SLOW. NOT URGENT"
                 },
             ),
+            row("hull", "HULL", if p.creaks.found { "TICKS AT SUNRISE. ONLY THE HOUSE" } else { "SAID TO TICK AT SUNRISE. NOT TRACED" }),
             row("plate", "FLOOR PLATE, DESK", if company { "WORN IN ONE PLACE. KNUCKLES" } else { "SOUND" }),
             row("summary", "SUMMARY", "ALL SYSTEMS WITHIN LIMITS"),
         ],

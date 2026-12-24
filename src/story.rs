@@ -46,6 +46,7 @@ pub struct Progress {
     pub seventh: crate::seventh::Seventh,
     pub ninth: crate::ninth::Ninth,
     pub echoes: crate::echoes::Echoes,
+    pub creaks: crate::creaks::Creaks,
     pub records: crate::station::Records,
 }
 
@@ -388,6 +389,9 @@ pub const ENTRIES: &[Entry] = &[
     entry("humming", "Humming", "Your notes", "Switch off everything that can be heard on F5",
         "The relay, the beacons, the radar. Each time a line sank, there was a smaller one behind it that I hadn't been able to see.\n\nThe last one was very thin and very steady and came from no direction at all. I went round with a torch. I looked behind things that haven't been moved since Wren.\n\nThere's a clock in the kettle. It has been telling the whole sky the time, and it's four minutes slow.",
         |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet),
+    entry("creaks", "What Apollo 17 heard", "Station library", "Find out what ticks at sunrise",
+        "In 1972 the last crew to walk on the Moon left four small microphones in the ground. For eight months, in 1976 and 1977, they were left listening, and they heard thousands of little moonquakes as the ground warmed and cooled.\n\nWhen people went through the tapes again, nearly fifty years later, they found a second kind, regular as an alarm clock, and only in the mornings. They worked out where it came from. It was the bottom half of the spacecraft, still standing where it had been left, stretching in the Sun.\n\nMarit has written in the margin: 'I should think it was glad to be asked.'",
+        |a| a.progress.creaks.found),
     entry("latecalls", "The call that came back", "Station library", "Take down the box on shelf 9",
         "In 1927 Jørgen Hals, a wireless amateur near Oslo, was listening to a Dutch shortwave station when he heard each signal come back about three seconds late. A signal that has been right round the Earth is late by a seventh of a second.\n\nHe wrote to Carl Størmer, who studied the aurora. In 1928 they and the people at the station listened together. The echoes came after anything from three seconds to fifteen, and on many nights they didn't come at all.\n\nThere have been a good many explanations since, and none that everybody accepts. In 1960 Ronald Bracewell pointed out that if you wanted somebody to know you were near, and had no words in common, you might begin by giving them back their own.\n\nMarit has written in the margin: 'Which is only manners.'",
         |a| a.progress.echoes.taken),
@@ -445,6 +449,7 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "hum", name: "Lights Out", how: "Finish chapter 8", earned: |a| a.progress.seventh.stage == crate::seventh::Stage::Quiet },
     Medal { id: "step", name: "Good Manners", how: "Finish chapter 9", earned: |a| a.progress.ninth.stage >= crate::ninth::Stage::Last },
     Medal { id: "door", name: "Somebody Patient", how: "Finish chapter 10", earned: |a| a.progress.ninth.stage == crate::ninth::Stage::Done },
+    Medal { id: "creaks", name: "Only the House", how: "Find out what ticks at sunrise", earned: |a| a.progress.creaks.found },
     Medal { id: "calls", name: "One Easier", how: "Measure the echoes of 1928", earned: |a| a.progress.echoes.done },
     Medal { id: "list", name: "Night Shift", how: "Finish a night's list", earned: |a| a.progress.nightly.nights >= 1 },
     Medal { id: "run", name: "Keeper of the Log", how: "Three nights running", earned: |a| a.progress.nightly.best >= 3 },

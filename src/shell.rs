@@ -485,27 +485,29 @@ impl LunarTerminalApp {
         let mut y = self.console_top - ctx.screen_rect().bottom() - 12.0;
         for (i, n) in self.notices.iter().enumerate().skip(skip) {
             let fade = (n.age * 4.0).min(1.0).min((NOTICE_SEC - n.age) * 2.0).clamp(0.0, 1.0);
-            let resp = egui::Area::new(egui::Id::new(("notice", i)))
-                .order(egui::Order::Foreground)
-                .interactable(false)
-                .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0 + (1.0 - fade) * 24.0, y))
-                .show(ctx, |ui| {
-                    ui.set_opacity(fade);
-                    // A slip of paper, with a lamp of the notice's colour
-                    let shown = egui::Frame::none()
-                        .fill(PAPER)
-                        .rounding(2.0)
-                        .shadow(egui::Shadow { offset: Vec2::new(0.0, 5.0), blur: 14.0, spread: 0.0, color: Color32::from_black_alpha(150) })
-                        .inner_margin(egui::Margin { left: 30.0, right: 12.0, top: 9.0, bottom: 10.0 })
-                        .show(ui, |ui| {
-                            ui.set_width(280.0);
-                            ui.label(display(&n.title, 8.0, ENGRAVE_DIM));
-                            ui.label(prose(&n.text, 15.0, PAPER_INK));
-                        });
-                    let r = shown.response.rect;
-                    led(ui.painter(), r.left_top() + Vec2::new(15.0, 15.0), n.color, true);
-                });
-            y -= resp.response.rect.height() + 8.0;
+            // Painted, not made of widgets: a label up here would take the clicks meant for what is under it.
+            let mut p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new(("notice", i))));
+            p.set_opacity(fade);
+            let lay_out = |text: egui::RichText| {
+                let mut job = egui::WidgetText::from(text).into_layout_job(&ctx.style(), egui::FontSelection::Default, egui::Align::Min);
+                job.wrap.max_width = 280.0;
+                ctx.fonts(|f| f.layout_job(job))
+            };
+            let title = lay_out(display(&n.title, 8.0, ENGRAVE_DIM));
+            let text = lay_out(prose(&n.text, 15.0, PAPER_INK));
+            // A slip of paper, with a lamp of the notice's colour
+            let size = Vec2::new(322.0, 9.0 + title.size().y + 3.0 + text.size().y + 10.0);
+            let corner = ctx.screen_rect().right_bottom() + Vec2::new(-16.0 + (1.0 - fade) * 24.0, y);
+            let r = Rect::from_min_size(corner - size, size);
+            let shadow = egui::Shadow { offset: Vec2::new(0.0, 5.0), blur: 14.0, spread: 0.0, color: Color32::from_black_alpha(150) };
+            p.add(shadow.as_shape(r, 2.0));
+            p.rect_filled(r, 2.0, PAPER);
+            let at = r.min + Vec2::new(30.0, 9.0);
+            let below = Vec2::new(0.0, title.size().y + 3.0);
+            p.galley(at, title, ENGRAVE_DIM);
+            p.galley(at + below, text, PAPER_INK);
+            led(&p, r.left_top() + Vec2::new(15.0, 15.0), n.color, true);
+            y -= size.y + 8.0;
         }
     }
 
