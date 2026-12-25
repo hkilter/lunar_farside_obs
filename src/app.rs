@@ -108,6 +108,11 @@ pub struct LunarTerminalApp {
     pub(crate) on_title: bool,
     pub(crate) game_started: bool,
     pub(crate) confirm_new: bool,
+    pub(crate) confirm_load: bool,
+    /// What the player last saved by hand, in words.
+    pub(crate) hand_save: Option<String>,
+    /// Whether SAVE has been pressed since the title screen opened.
+    pub(crate) just_saved: bool,
     /// The newest save on disk and a line describing it.
     pub(crate) saved_game: Option<(String, String)>,
     /// How far chapter 6 has come in that game.
@@ -134,6 +139,7 @@ pub const ISOTOPE_POWER_W: f32 = 360.0;
 const SOLAR_POWER_W: f32 = 240.0;
 
 const AUTOSAVE: &str = "daedalus_autosave.json";
+pub(crate) const HAND_SAVE: &str = "daedalus_state.json";
 /// The game that was replaced by the last "New game".
 const PREVIOUS: &str = "daedalus_autosave_previous.json";
 const AUTOSAVE_SEC: f32 = 60.0;
@@ -186,7 +192,8 @@ impl LunarTerminalApp {
         app.on_title = true;
         app.game_started = false;
         app.autosave_path = Some(AUTOSAVE.into());
-        app.saved_game = newest_save(&[AUTOSAVE.into(), "daedalus_state.json".into()]);
+        app.saved_game = newest_save(&[AUTOSAVE.into(), HAND_SAVE.into()]);
+        app.find_hand_save();
         app.saved_sixth = app.saved_game.as_ref().map(|(path, _)| sixth_in(path)).unwrap_or_default();
         app
     }
@@ -307,6 +314,9 @@ impl LunarTerminalApp {
             on_title: false,
             game_started: true,
             confirm_new: false,
+            confirm_load: false,
+            hand_save: None,
+            just_saved: false,
             saved_game: None,
             saved_sixth: Default::default(),
             autosave_path: None,
@@ -494,7 +504,12 @@ impl LunarTerminalApp {
 
     pub(crate) fn open_title(&mut self) {
         self.autosave();
+        self.find_hand_save();
         self.on_title = true;
+    }
+
+    pub(crate) fn find_hand_save(&mut self) {
+        self.hand_save = newest_save(&[HAND_SAVE.into()]).map(|(_, note)| note);
     }
 
     pub(crate) fn autosave(&mut self) {
@@ -1729,14 +1744,14 @@ impl LunarTerminalApp {
                 self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
             }
             "SAVE" => {
-                let path = parts.get(1).copied().unwrap_or("daedalus_state.json");
+                let path = parts.get(1).copied().unwrap_or(HAND_SAVE);
                 self.save_state_json(path);
             }
             "LOAD" => {
                 let path = match parts.get(1).copied() {
                     Some(word) if word.eq_ignore_ascii_case("PREVIOUS") => PREVIOUS,
                     Some(path) => path,
-                    None => "daedalus_state.json",
+                    None => HAND_SAVE,
                 };
                 self.load_state_json(path);
             }
@@ -2089,8 +2104,8 @@ impl LunarTerminalApp {
         theme::corners(painter, rect.shrink(0.5), 9.0, Stroke::new(1.0, DIM));
     }
 
-    pub(crate) fn draw_sky_map(&mut self, ui: &mut egui::Ui) {
-        let desired_size = Vec2::new(ui.available_width(), 118.0);
+    pub(crate) fn draw_sky_map(&mut self, ui: &mut egui::Ui, height: f32) {
+        let desired_size = Vec2::new(ui.available_width(), height);
         let (rect, response) =
             ui.allocate_exact_size(desired_size, egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
@@ -2664,8 +2679,8 @@ impl LunarTerminalApp {
         let mut quarantine_target = None;
         let room = ui.available_height();
         // Eighteen packets need this much. What is left under them is for the newest one.
-        let bits = room > 525.0;
-        egui::ScrollArea::vertical().max_height(if bits { room - 102.0 } else { room }).show(ui, |ui| {
+        let bits = room > 505.0;
+        egui::ScrollArea::vertical().max_height(if bits { room - 92.0 } else { room }).show(ui, |ui| {
             for f in self.inspector.frames.iter().rev() {
                 let crc_ok = f.computed_crc == f.packet_crc;
                 let row_col = if f.quarantined {
@@ -4132,6 +4147,11 @@ mod tests {
         assert!(app.on_title);
         click_on(&mut app, &ctx, "NEW GAME");
         assert!(app.on_title, "a running game was dropped without asking");
+        app.hand_save = Some("Chapter 2".into());
+        click_on(&mut app, &ctx, "LOAD");
+        assert!(app.on_title && app.confirm_load, "a saved game was loaded without asking");
+        click_on(&mut app, &ctx, "NO, KEEP THIS ONE");
+        assert!(app.on_title && !app.confirm_load);
         click_on(&mut app, &ctx, "RESUME");
         assert!(!app.on_title);
 

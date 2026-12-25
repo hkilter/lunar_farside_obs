@@ -1,6 +1,6 @@
 //! The title screen, which is also the pause menu.
 
-use crate::app::LunarTerminalApp;
+use crate::app::{LunarTerminalApp, HAND_SAVE};
 use crate::story::{chapter_name, GAME_NAME};
 use crate::sixth::{Sixth, Stage};
 use crate::theme::*;
@@ -188,13 +188,13 @@ impl LunarTerminalApp {
                 cream,
             );
 
-            let menu = Rect::from_min_size(Pos2::new(left, rule + 64.0), Vec2::new(380.0, 400.0));
+            let menu = Rect::from_min_size(Pos2::new(left, rule + 64.0), Vec2::new(380.0, 470.0));
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(menu));
             ui.spacing_mut().item_spacing.y = 10.0;
             let mut number = 0;
-            let mut item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| {
+            let mut item_sized = |ui: &mut egui::Ui, w: f32, title: &str, note: &str, main: bool| {
                 number += 1;
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(380.0, 52.0), egui::Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 52.0), egui::Sense::click());
                 let hot = resp.hovered() || resp.has_focus();
                 let p = ui.painter();
                 let (face, ink) = keycap(p, rect, Cap::Dark, hot, resp.is_pointer_button_down_on(), true);
@@ -210,6 +210,7 @@ impl LunarTerminalApp {
                 p.text(face.left_top() + Vec2::new(62.0, 29.0), Align2::LEFT_TOP, note, FontId::monospace(10.0), Color32::from_rgb(160, 156, 146));
                 resp.clicked()
             };
+            let mut item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| item_sized(ui, 380.0, title, note, main);
             if self.game_started {
                 let note = if let Some(late) = self.progress.late_chapter() {
                     format!("Chapter {late}: {}", chapter_name(late))
@@ -228,6 +229,31 @@ impl LunarTerminalApp {
                     action = Some(1);
                 }
             }
+            if self.confirm_load {
+                if item(&mut ui, "YES, LOAD IT", "This replaces the game above", true) {
+                    action = Some(4);
+                }
+                if item(&mut ui, "NO, KEEP THIS ONE", "Go back", false) {
+                    self.confirm_load = false;
+                }
+            } else {
+                // Side by side, or one alone when there is nothing to save or load
+                let w = if self.game_started && self.hand_save.is_some() { 185.0 } else { 380.0 };
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if self.game_started && item_sized(ui, w, "SAVE", if self.just_saved { "Saved just now" } else { "A copy to keep" }, false) {
+                        self.save_state_json(HAND_SAVE);
+                        self.find_hand_save();
+                        self.just_saved = self.hand_save.is_some();
+                    }
+                    if let Some(note) = self.hand_save.clone() {
+                        if item_sized(ui, w, "LOAD", if w < 200.0 { note.split(':').next().unwrap_or_default() } else { &note }, false) {
+                            self.confirm_load = true;
+                        }
+                    }
+                });
+            }
+            let mut item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| item_sized(ui, 380.0, title, note, main);
             let fresh = !self.game_started && self.saved_game.is_none();
             if self.confirm_new {
                 if item(&mut ui, "YES, START A NEW GAME", "To go back to the old one: LOAD PREVIOUS", true) {
@@ -272,7 +298,7 @@ impl LunarTerminalApp {
                     switch(ui, &mut self.inst.crt_steady, "STEADY PICTURE, NO FLICKER OR STATIC");
                 });
             ui.add_space(4.0);
-            ui.label(RichText::new("ESC OPENS THIS MENU AT ANY TIME").font(FontId::monospace(10.0)).color(Color32::from_rgb(150, 146, 138)));
+            ui.label(RichText::new("ESC OPENS THIS MENU AT ANY TIME").font(FontId::monospace(10.0)).color(Color32::from_rgb(226, 222, 212)));
         });
         if self.game_started && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             action = Some(0);
@@ -285,6 +311,11 @@ impl LunarTerminalApp {
                     self.tube.switch_on();
                     self.leave_title();
                 }
+            }
+            Some(4) => {
+                self.load_state_json(HAND_SAVE);
+                self.tube.switch_on();
+                self.leave_title();
             }
             Some(2) => {
                 self.new_game();
@@ -303,5 +334,7 @@ impl LunarTerminalApp {
         self.on_title = false;
         self.game_started = true;
         self.confirm_new = false;
+        self.confirm_load = false;
+        self.just_saved = false;
     }
 }

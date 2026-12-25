@@ -21,7 +21,7 @@ Windows and Linux, with nothing to install. Or, with Rust:
 cargo run --release
 ```
 
-The title screen has **Continue**, **New game** and the settings. **Esc** brings it back at any
+The title screen has **Continue**, **Save**, **Load**, **New game** and the settings. **Esc** brings it back at any
 time. The game saves itself every minute and when you quit. The first chapter has a step-by-step
 guide; after that, the goals are listed under the tabs and **HINT** helps with what to do next: first
 where to look, then what to look for, and the third time what to type.
@@ -157,7 +157,7 @@ game is sent. The game is complete without it.
 
 Saves and reports are written to the folder you start the game from: `daedalus_autosave.json`,
 `daedalus_autosave_previous.json` (the game before the last **New game**; `LOAD PREVIOUS` brings it back), `daedalus_state.json`
-(the SAVE button), `daedalus_debrief.txt`, `daedalus_mission_log.txt` and
+(SAVE on the title screen; LOAD brings it back), `daedalus_debrief.txt`, `daedalus_mission_log.txt` and
 `daedalus_logbook.txt`. The Mac app keeps them in `~/Library/Application Support/A Hole in the Noise`.
 
 ## Making a release
@@ -179,7 +179,7 @@ every kind of letter and sit through an eclipse.
 
 ## The look
 
-The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Bright writing and traces on the tube glow a little, as phosphor does, and the moving traces on Seismic and Polar fade slowly. The TUBE key makes the phosphor green, amber or white. The tube warms up when a game starts, blinks between screens, and tears and fills with static in a proton storm or on a dying battery. SCAN LINES and GLOW can be switched off, and STEADY PICTURE stops everything that moves or flickers; the switches are on the title screen and at the bottom of the left panel. What the tube does by itself is in `src/tube.rs`. The colours, fonts and hardware parts are all in `src/theme.rs`. Every instrument screen also has the small details of real instruments, such as ruled scales, a needle meter, real bright stars and label tape on the casing; those are in `src/faces.rs`.
+The station is drawn as a real instrument: a painted metal body with keys, slide switches, faders and lamps, and a green picture tube set into it for the instrument screens. The mission is on a strip of liquid crystal, and story cards are sheets of paper. Bright writing and traces on the tube glow a little, as phosphor does, and the moving traces on Seismic and Polar fade slowly. The TUBE key makes the phosphor green, amber or white. The tube warms up when a game starts, blinks between screens, and tears and fills with static in a proton storm or on a dying battery. SCAN LINES and GLOW can be switched off, and STEADY PICTURE stops everything that moves or flickers; the switches are on the title screen. What the tube does by itself is in `src/tube.rs`. The colours, fonts and hardware parts are all in `src/theme.rs`. Every instrument screen also has the small details of real instruments, such as ruled scales, a needle meter, real bright stars and label tape on the casing; those are in `src/faces.rs`.
 
 The fonts are in `assets/fonts` and are built into the program: Michroma for titles, IBM Plex Mono for instruments and IBM Plex Sans for prose. All three are under the SIL Open Font License; the licence texts are beside them.
 

@@ -5,13 +5,20 @@ use crate::theme::*;
 use crate::types::BAND_MHZ;
 use eframe::egui::{self, Vec2};
 
+/// How tall the deck is with room to spare.
+const DECK_H: f32 = 560.0;
+
 impl LunarTerminalApp {
     pub(crate) fn draw_control_deck(&mut self, ctx: &egui::Context) {
         let panel = egui::SidePanel::left("control_deck").resizable(false).exact_width(326.0).frame(body(12.0, 10.0, 2.0, 6.0)).show(ctx, |ui| {
+            // A short window closes the rows up and takes some height off the sky map.
+            let room = ui.available_height();
+            let short = room < DECK_H;
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(7.0, 6.0);
+                ui.spacing_mut().item_spacing = Vec2::new(7.0, if short { 3.0 } else { 6.0 });
+                ui.add_space(if short { -5.0 } else { 0.0 });
                 engraved(ui, "AIM");
-                let scope = ui.scope(|ui| self.draw_sky_map(ui)).response.rect;
+                let scope = ui.scope(|ui| self.draw_sky_map(ui, (118.0 - (DECK_H - room).max(0.0)).max(76.0))).response.rect;
                 rim(ui.painter(), scope);
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
@@ -23,6 +30,7 @@ impl LunarTerminalApp {
                 let mut moved = fader(ui, &mut self.inst.target_ra, 0.0..=360.0, "RA°", 1).changed();
                 moved |= fader(ui, &mut self.inst.target_dec, -90.0..=90.0, "DEC°", 1).changed();
 
+                ui.add_space(if short { -5.0 } else { 0.0 });
                 engraved(ui, "TUNE");
                 moved |= fader(ui, &mut self.inst.bfo_freq_mhz, 0.5..=BAND_MHZ as f64, "BFO MHz", 2)
                     .on_hover_text("The frequency you listen to")
@@ -44,6 +52,7 @@ impl LunarTerminalApp {
                     self.fold.reset();
                 }
 
+                ui.add_space(if short { -5.0 } else { 0.0 });
                 engraved(ui, "STATION");
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -79,25 +88,7 @@ impl LunarTerminalApp {
                         self.execute_command("TX");
                     }
                 });
-                engraved(ui, "SOUND AND PICTURE");
-                ui.horizontal(|ui| {
-                    switch(ui, &mut self.audio_enabled, "");
-                    plain_fader(ui, &mut self.audio_volume, 96.0);
-                    ui.add_space(4.0);
-                    switch(ui, &mut self.inst.crt_scanlines, "SCAN LINES");
-                });
-                ui.horizontal(|ui| {
-                    switch(ui, &mut self.inst.crt_glow, "GLOW");
-                    ui.add_space(4.0);
-                    switch(ui, &mut self.inst.crt_steady, "STEADY PICTURE").on_hover_text("No flicker, tearing or static, whatever happens to the station");
-                });
-                ui.horizontal(|ui| {
-                    let phosphor = &mut self.inst.crt_phosphor;
-                    if key(ui, &format!("TUBE: {}", phosphor.name()), Cap::Dark).on_hover_text("The colour of the picture tube").clicked() {
-                        *phosphor = phosphor.next();
-                    }
-                });
-                ui.add_space(6.0);
+                ui.add_space(if short { 0.0 } else { 6.0 });
                 ui.allocate_space(Vec2::new(1.0, 1.0));
             });
         });

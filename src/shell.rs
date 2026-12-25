@@ -14,6 +14,9 @@ use crate::transit::STARS;
 use crate::types::InstrumentMode;
 use eframe::egui::{self, Align, Align2, Color32, Key, Layout, Pos2, Rect, Stroke, Vec2};
 
+/// The keys in their groups, and how many are in each.
+const TAB_GROUPS: [(&str, usize); 3] = [("RECEIVERS", 7), ("STATION", 4), ("LIBRARY", 4)];
+
 pub const TABS: [(InstrumentMode, &str, &str, &str); 15] = [
     (InstrumentMode::VlfRadioArray, "F1", "RADIO", "The sky's radio spectrum, and the pulse folded out of it"),
     (InstrumentMode::Seismometer, "F2", "SEISMIC", "Three buried vaults: local rattles and real earthquakes"),
@@ -248,10 +251,28 @@ impl LunarTerminalApp {
             .frame(body(12.0, 12.0, 6.0, 8.0))
             .show(ctx, |ui| {
                 let blink = ui.input(|i| i.time).fract() < 0.55;
+                const GAP: f32 = 16.0;
+                let spare = 6.0 * (TABS.len() - 1) as f32 + GAP * (TAB_GROUPS.len() - 1) as f32;
+                let width = ((ui.available_width() - spare) / TABS.len() as f32).min(112.0);
+                // The name of each group, with a line over its keys
+                let (heads, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), egui::Sense::hover());
+                let mut x = heads.left();
+                for (name, count) in TAB_GROUPS {
+                    let end = x + count as f32 * (width + 6.0) - 6.0;
+                    let y = heads.center().y.round() + 0.5;
+                    let p = ui.painter();
+                    let label = p.text(Pos2::new(x + 2.0, y), Align2::LEFT_CENTER, wide(name), display_font(7.0), ENGRAVE_DIM);
+                    p.hline(label.right() + 7.0..=end, y, Stroke::new(1.0, ENGRAVE_DIM));
+                    p.vline(end - 0.5, y..=y + 4.0, Stroke::new(1.0, ENGRAVE_DIM));
+                    x = end + 6.0 + GAP;
+                }
+                ui.add_space(-1.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let width = ((ui.available_width() - 6.0 * (TABS.len() - 1) as f32) / TABS.len() as f32).min(112.0);
-                    for (mode, hotkey, name, about) in TABS {
+                    for (n, (mode, hotkey, name, about)) in TABS.into_iter().enumerate() {
+                        if n == TAB_GROUPS[0].1 || n == TAB_GROUPS[0].1 + TAB_GROUPS[1].1 {
+                            ui.add_space(GAP);
+                        }
                         // Each screen has a key. The one showing is the orange one.
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 42.0), egui::Sense::click());
                         let here = self.inst.mode == mode;
@@ -398,15 +419,16 @@ impl LunarTerminalApp {
 
                 let mut r = ui.new_child(egui::UiBuilder::new().max_rect(right));
                 r.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
-                    for cmd in ["SAVE", "LOAD", "DEBRIEF", "STATUS", "DECRYPT"] {
-                        if key(ui, cmd, if cmd == "DECRYPT" { Cap::Orange } else if cmd == "SAVE" || cmd == "LOAD" { Cap::Light } else { Cap::Dark }).clicked() {
-                            self.execute_command(cmd);
+                    ui.label(display("ORDERS FROM EARTH", 8.0, ENGRAVE_DIM));
+                    // Orange while there is something it can open
+                    let sealed = self.comms.directives.iter().any(|d| d.received && !d.decrypted && (d.id != "DIR-109" || self.comms.cipher_key_unlocked));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if key(ui, "DECRYPT", if sealed { Cap::Orange } else { Cap::Dark }).on_hover_text("Open the sealed orders").clicked() {
+                            self.execute_command("DECRYPT");
                         }
-                    }
+                    });
                 });
-                r.add_space(5.0);
-                r.label(display("ORDERS FROM EARTH", 7.0, ENGRAVE_DIM));
+                r.add_space(2.0);
                 let window = r.available_rect_before_wrap();
                 inset(r.painter(), window, 3.0, Color32::from_rgb(8, 16, 11));
                 let mut r = r.new_child(egui::UiBuilder::new().max_rect(window.shrink2(Vec2::new(8.0, 5.0))));
@@ -482,9 +504,17 @@ impl LunarTerminalApp {
                 self.execute_command(&cmd);
                 out.response.request_focus();
             }
-            if !matches.is_empty() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                for (cmd, about) in [("DEBRIEF", "Write your report"), ("STATUS", "Power, heat and dust, in the log")] {
+                    if ui.button(mono(cmd, 10.5, TEXT)).on_hover_text(about).clicked() {
+                        self.execute_command(cmd);
+                    }
+                }
+                if matches.is_empty() {
+                    return;
+                }
                 ui.add(egui::Label::new(mono(matches[..matches.len().min(3)].join("   "), 10.5, BLUE)).truncate());
-            }
+            });
         });
     }
 
