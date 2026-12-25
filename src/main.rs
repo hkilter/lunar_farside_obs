@@ -13,6 +13,7 @@ mod deck;
 mod earthquakes;
 mod echoes;
 mod eclipse;
+mod faces;
 mod finds;
 mod hints;
 mod incidents;

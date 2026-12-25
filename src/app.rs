@@ -24,7 +24,7 @@ use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
     FacilityState, InstrumentMode, InstrumentState, BAND_MHZ, COSMO_BINS, FFT_SIZE,
-    SAMPLE_RATE_MHZ, SCOPE_BRIGHT_LEN, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
+    SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
     WATERFALL_ROWS,
 };
 use eframe::egui;
@@ -43,7 +43,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The search matrix reads about 1 on empty sky and 10+ with a source centred.
-const AUTOLOCK_MIN_SNR: f32 = 2.0;
+pub(crate) const AUTOLOCK_MIN_SNR: f32 = 2.0;
 
 pub struct LunarTerminalApp {
     pub truth: UniverseTruth,
@@ -1391,7 +1391,7 @@ impl LunarTerminalApp {
                             let pa = t_base * src.pol_angle_rate as f64 + faraday_rot_rad as f64;
                             let mag = (audible_strength * (0.25 + pulse_envelope)).min(1.0);
                             pol_x += mag * pa.cos() as f32;
-                            pol_y += mag * (pa * 1.618).sin() as f32;
+                            pol_y += mag * pa.sin() as f32;
 
                             if audible_strength > best_audio_amp {
                                 best_audio_amp = audible_strength.min(1.0);
@@ -2255,52 +2255,7 @@ impl LunarTerminalApp {
 
         painter.rect_filled(rect, 0.0, WELL);
 
-        let center = rect.center();
-        let radius = (rect.width().min(rect.height()) * 0.44).max(20.0);
-
-        let grat_stroke = Stroke::new(0.85, GRID);
-        for frac in [0.33, 0.66, 1.0] {
-            painter.circle_stroke(center, radius * frac, grat_stroke);
-        }
-        painter.line_segment(
-            [
-                Pos2::new(center.x - radius, center.y),
-                Pos2::new(center.x + radius, center.y),
-            ],
-            grat_stroke,
-        );
-        painter.line_segment(
-            [
-                Pos2::new(center.x, center.y - radius),
-                Pos2::new(center.x, center.y + radius),
-            ],
-            grat_stroke,
-        );
-
-        let on_scope = |q: &[f32; 2]| Pos2::new(center.x + q[0] * radius, center.y - q[1] * radius);
-        let len = self.scope_trail.len();
-        let old = len.saturating_sub(SCOPE_BRIGHT_LEN);
-        if self.inst.crt_glow {
-            // Where the beam was before: slow phosphor, still giving up its light
-            for i in 1..=old.min(len.saturating_sub(1)) {
-                let left = i as f32 / old as f32;
-                let color = light(GREEN, 0.05 + 0.2 * left * left);
-                painter.line_segment([on_scope(&self.scope_trail[i - 1]), on_scope(&self.scope_trail[i])], Stroke::new(1.2, color));
-            }
-        }
-        if len >= 2 {
-            for i in (old + 1)..len {
-                let age = (i - old) as f32 / SCOPE_BRIGHT_LEN as f32;
-                let alpha = (age.powf(2.0 - self.inst.crt_persistence) * 245.0) as u8;
-                let (p0, p1) = (on_scope(&self.scope_trail[i - 1]), on_scope(&self.scope_trail[i]));
-                let col = if self.truth.cme_storm_active {
-                    Color32::from_rgba_unmultiplied(245, 175, 55, alpha)
-                } else {
-                    Color32::from_rgba_unmultiplied(15, 245, 155, alpha)
-                };
-                painter.line_segment([p0, p1], Stroke::new(1.6, col));
-            }
-        }
+        self.draw_polarimeter(&painter, rect);
 
         self.apply_crt_overlay(&painter, rect);
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
@@ -2311,7 +2266,7 @@ impl LunarTerminalApp {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
-                    "EVERY PERIOD (ACROSS) AND DISPERSION (UP) AT ONCE   BEST: {:.2} DM, {:.4} s, {:.1}σ",
+                    "EVERY PERIOD AND DISPERSION AT ONCE   BEST: {:.2} DM, {:.4} s, {:.1}σ",
                     self.blind_search.best_dm,
                     self.blind_search.best_period,
                     self.blind_search.best_snr
@@ -2334,46 +2289,13 @@ impl LunarTerminalApp {
 
         painter.rect_filled(rect, 0.0, WELL);
 
-        let cell_w = rect.width() / SEARCH_P_BINS as f32;
-        let cell_h = rect.height() / SEARCH_DM_BINS as f32;
-        let norm_denom = self.blind_search.best_snr.max(4.0);
-
-        if response.clicked() {
-            if let Some(pos) = response.interact_pointer_pos() {
-                let c = (((pos.x - rect.left()) / cell_w) as usize).min(SEARCH_P_BINS - 1);
-                let r = (((rect.bottom() - pos.y) / cell_h) as usize).min(SEARCH_DM_BINS - 1);
-                let dm = BlindSearchMatrix::dm_for_row(r);
-                let p = BlindSearchMatrix::period_for_col(c);
-                self.inst.dedispersion_dm = dm;
-                self.fold.fold_period_sec = p;
-                self.fold.reset();
-                self.push_log(&format!(
-                    "MATRIX CELL SELECTED: DM {:.2} PC/CM^3 | FOLD P {:.4}s",
-                    dm, p
-                ));
-            }
+        let picked = response.interact_pointer_pos().filter(|_| response.clicked());
+        if let Some((dm, p)) = self.draw_search(&painter, rect, picked) {
+            self.inst.dedispersion_dm = dm;
+            self.fold.fold_period_sec = p;
+            self.fold.reset();
+            self.push_log(&format!("MATRIX CELL SELECTED: DM {dm:.2} PC/CM^3 | FOLD P {p:.4}s"));
         }
-
-        for r in 0..SEARCH_DM_BINS {
-            let y = rect.bottom() - (r + 1) as f32 * cell_h;
-            for c in 0..SEARCH_P_BINS {
-                let val = self.blind_search.grid_snr[r][c];
-                let norm = (val / norm_denom).clamp(0.0, 1.0);
-                let col = heat(norm);
-                let cell_rect = Rect::from_min_size(
-                    Pos2::new(rect.left() + c as f32 * cell_w, y),
-                    Vec2::new(cell_w.ceil(), cell_h.ceil()),
-                );
-                painter.rect_filled(cell_rect, 0.0, col);
-            }
-        }
-
-        let peak_x = rect.left()
-            + ((self.blind_search.best_period - 0.20) / 3.80).clamp(0.0, 1.0) * rect.width();
-        let peak_y =
-            rect.bottom() - (self.blind_search.best_dm / 200.0).clamp(0.0, 1.0) * rect.height();
-        let peak_pos = Pos2::new(peak_x, peak_y);
-        painter.circle_stroke(peak_pos, 9.0, Stroke::new(1.5, RED));
 
         self.apply_crt_overlay(&painter, rect);
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
@@ -2515,38 +2437,10 @@ impl LunarTerminalApp {
                     GREEN,
                     BLUE,
                 ];
-                let plot_h = ((avail_h - 68.0) / 3.0).max(75.0);
+                let plot_h = ((avail_h - 14.0) / 3.0).max(90.0);
 
                 for idx in 0..3 {
-                    ui.label(
-                        RichText::new(station_names[idx])
-                            .font(FontId::monospace(10.5))
-                            .color(station_colors[idx]),
-                    );
-                    let pts: PlotPoints = self.seismic_vaults[idx]
-                        .iter()
-                        .enumerate()
-                        .map(|(i, &v)| [i as f64, v as f64])
-                        .collect();
-                    Plot::new(format!("seismic_vault_plot_{}", idx))
-                        .height(plot_h)
-                        .include_y(-1.0)
-                        .include_y(1.0)
-                        .show(ui, |plot_ui| {
-                            if self.inst.crt_glow {
-                                // The trace runs to the left, and leaves its light behind on the right.
-                                for (n, behind) in [3usize, 6, 10, 15, 21, 28].into_iter().enumerate() {
-                                    let ghost: PlotPoints = self.seismic_vaults[idx]
-                                        .iter()
-                                        .take(SEISMIC_LEN - behind)
-                                        .enumerate()
-                                        .map(|(i, &v)| [(i + behind) as f64, v as f64])
-                                        .collect();
-                                    plot_ui.line(Line::new(ghost).color(light(station_colors[idx], 0.22 * 0.72_f32.powi(n as i32))).width(1.2));
-                                }
-                            }
-                            plot_ui.line(Line::new(pts).color(station_colors[idx]).width(1.4));
-                        });
+                    self.draw_vault_trace(ui, idx, station_names[idx], station_colors[idx], plot_h);
                 }
             });
 
@@ -2578,10 +2472,7 @@ impl LunarTerminalApp {
                     }
                 }
 
-                let rim_stroke = Stroke::new(0.85, GRID);
-                for r_km in [15.0, 30.0, 46.0] {
-                    painter.circle_stroke(center, r_km * scale, rim_stroke);
-                }
+                crate::faces::map_frame(&painter, rect, scale);
 
                 let creaking = self.creaks_to_find();
                 if creaking {
@@ -2607,21 +2498,14 @@ impl LunarTerminalApp {
                         let km = finds::distance(*coords, crate::creaks::SOURCE_KM);
                         painter.circle_stroke(vp, km * scale, Stroke::new(1.3, AMBER.gamma_multiply(0.75)));
                     }
-                    painter.circle_filled(vp, 3.5, GREEN);
-                    painter.text(
-                        vp + Vec2::new(6.0, -5.0),
-                        egui::Align2::LEFT_CENTER,
-                        vault_labels[i],
-                        FontId::monospace(10.0),
-                        TEXT,
-                    );
+                    crate::faces::vault_mark(&painter, vp, vault_labels[i]);
                 }
 
                 let est_pos = Pos2::new(
                     center.x + self.inst.operator_est_epicenter[0] * scale,
                     center.y - self.inst.operator_est_epicenter[1] * scale,
                 );
-                painter.circle_stroke(est_pos, 6.5, Stroke::new(1.5, AMBER));
+                crate::faces::estimate_mark(&painter, est_pos);
 
                 self.apply_crt_overlay(&painter, rect);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
@@ -3047,51 +2931,7 @@ impl LunarTerminalApp {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, WELL);
 
-        let center = rect.center();
-        let rad = (rect.width().min(rect.height()) * 0.42).max(24.0);
-        let grat = Stroke::new(0.85, GRID);
-        for f in [0.25, 0.5, 0.75, 1.0] {
-            painter.circle_stroke(center, rad * f, grat);
-        }
-        painter.line_segment(
-            [Pos2::new(center.x - rad, center.y), Pos2::new(center.x + rad, center.y)],
-            grat,
-        );
-        painter.line_segment(
-            [Pos2::new(center.x, center.y - rad), Pos2::new(center.x, center.y + rad)],
-            grat,
-        );
-
-        for q in &self.truth.quasars {
-            let mut dra = q.ra_deg - self.inst.actual_ra;
-            if dra > 180.0 {
-                dra -= 360.0;
-            } else if dra < -180.0 {
-                dra += 360.0;
-            }
-            let ddec = q.dec_deg - self.inst.actual_dec;
-            if dra.abs() < 12.0 && ddec.abs() < 12.0 {
-                let scale = rad / 12.0;
-                let true_pos = Pos2::new(center.x + dra * scale, center.y - ddec * scale);
-                let app_pos = Pos2::new(
-                    true_pos.x + self.inst.tracker_bias_ra_deg * scale * 6.0,
-                    true_pos.y - self.inst.tracker_bias_dec_deg * scale * 6.0,
-                );
-                painter.circle_stroke(true_pos, 5.0, Stroke::new(1.3, GREEN));
-                painter.circle_filled(app_pos, 3.5, RED);
-                painter.line_segment(
-                    [true_pos, app_pos],
-                    Stroke::new(1.0, AMBER),
-                );
-                painter.text(
-                    true_pos + Vec2::new(8.0, -6.0),
-                    egui::Align2::LEFT_CENTER,
-                    format!("{} ({:.1} Jy)", q.catalog_id, q.flux_jy),
-                    FontId::monospace(10.5),
-                    TEXT,
-                );
-            }
-        }
+        self.draw_tracker(&painter, rect);
 
         let cme_status = if self.truth.cme_storm_active {
             format!(
@@ -3627,6 +3467,7 @@ impl LunarTerminalApp {
             }
             self.finish_picture(ui.painter(), glass, bare, picture);
             theme::tube_front(ui.painter(), glass, self.inst.crt_scanlines);
+            self.draw_labels(ui.painter(), glass);
         });
     }
 }
@@ -5114,6 +4955,12 @@ mod tests {
             }
             shoot(name, &mut app);
         }
+
+        // The tracker on its reference quasar
+        app.execute_command("SLEW 24.42 33.16");
+        wait(&mut app, 8.0);
+        app.switch_mode(InstrumentMode::AstrometryClock);
+        shoot("clock-quasar", &mut app);
 
         // The tube warming up, in a storm, and on a dying battery
         app.switch_mode(InstrumentMode::VlfRadioArray);
