@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+const DIAL_A_MOON: &str = "https://science.nasa.gov/specials/apps/dial-a-moon/jsons";
 const MAX_DOWNLOAD_BYTES: u64 = 8 * 1024 * 1024;
 const RETRY_AFTER_ERROR: Duration = Duration::from_secs(120);
 
@@ -119,6 +120,15 @@ pub struct MoonNow {
 }
 
 #[cfg(test)]
+/// One row of NASA's table of the Moon for every hour of a year.
+#[derive(serde::Deserialize)]
+struct MoonHour {
+    time: String,
+    phase: f32,
+    age: f32,
+    distance: f32,
+}
+
 impl MoonNow {
     pub fn sample() -> Self {
         Self {
@@ -297,12 +307,18 @@ fn fetch(agent: &ureq::Agent, feed: Feed, data: &Shared) -> Result<(), String> {
             save(&mut |d| d.kp = Some(kp));
         }
         Feed::MoonNow => {
-            let (y, m, day, hour) = utc_parts(unix_now());
-            let json = get_json(
-                agent,
-                &format!("https://svs.gsfc.nasa.gov/api/dialamoon/{y:04}-{m:02}-{day:02}T{hour:02}:00"),
-            )?;
-            let moon = parse_moon(&json).ok_or("unexpected reply")?;
+            let now = unix_now();
+            let list = get_json(agent, &format!("{DIAL_A_MOON}/manifest.json"))?;
+            let year = utc_parts(now).0;
+            // Two megabytes that never change, so the year's table is only downloaded once.
+            static TABLE: Mutex<Option<(i64, Vec<MoonHour>)>> = Mutex::new(None);
+            let mut table = TABLE.lock().unwrap();
+            if !matches!(&*table, Some((y, _)) if *y == year) {
+                let bytes = get_bytes(agent, &format!("{DIAL_A_MOON}/years/mooninfo_{year}.json"))?;
+                *table = Some((year, serde_json::from_slice(&bytes).map_err(|_| "unexpected reply")?));
+            }
+            let hours = table.as_ref().map_or(&[][..], |(_, t)| t);
+            let moon = moon_at(&list, hours, now).ok_or("nothing for this hour")?;
             save(&mut |d| d.moon = Some(moon.clone()));
             let pic = get_picture(agent, &moon.image_url)?;
             save(&mut |d| d.moon_picture = Some(pic.clone()));
@@ -423,18 +439,21 @@ pub fn parse_kp(json: &Value) -> Option<f32> {
         .map(|v| v as f32)
 }
 
-pub fn parse_moon(json: &Value) -> Option<MoonNow> {
-    let num = |k: &str| json[k].as_f64().map(|v| v as f32);
-    let image_url = json["image"]["url"].as_str()?.replacen("http://", "https://", 1);
-    if !image_url.starts_with("https://svs.gsfc.nasa.gov/") {
+/// The Moon in the hour of `unix_sec`, from NASA's list of picture sets and its table for the year.
+fn moon_at(list: &Value, table: &[MoonHour], unix_sec: f64) -> Option<MoonNow> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (y, m, day, hour) = utc_parts(unix_sec);
+    let time = format!("{day:02} {} {y} {hour:02}:00 UT", MONTHS[m as usize - 1]);
+    let row = table.iter().position(|h| h.time == time)?;
+    let set = &list["years"][y.to_string()]["images"]["north"];
+    let base = list["frameBaseUrl"].as_str()?.trim_end_matches('/');
+    let file = set["itemFilename"].as_str()?.replace("%04d", &format!("{:04}", row + 1));
+    let image_url = format!("{base}/{}/_jcr_content/items/{file}", set["frameSetPath"].as_str()?);
+    if !image_url.starts_with("https://assets.science.nasa.gov/") {
         return None;
     }
-    Some(MoonNow {
-        lit_percent: num("phase")?,
-        age_days: num("age")?,
-        distance_km: num("distance")?,
-        image_url,
-    })
+    let h = &table[row];
+    Some(MoonNow { lit_percent: h.phase, age_days: h.age, distance_km: h.distance, image_url })
 }
 
 pub fn parse_quakes(json: &Value) -> Vec<Quake> {
@@ -700,11 +719,6 @@ pub mod tests {
         assert_eq!(quakes.len(), 1);
         assert_eq!((quakes[0].lat, quakes[0].lon), (57.8, -153.8));
         assert!(parse_quakes(&json!("nonsense")).is_empty());
-        let mut moon = json!({"image": {"url": "http://svs.gsfc.nasa.gov/m.jpg"}, "phase": 15.96, "age": 4.3,
-            "distance": 404607.0});
-        assert_eq!(parse_moon(&moon).unwrap().image_url, "https://svs.gsfc.nasa.gov/m.jpg");
-        moon["image"]["url"] = "http://example.com/m.jpg".into();
-        assert!(parse_moon(&moon).is_none(), "picture from another site accepted");
     }
 
     #[test]
@@ -716,6 +730,23 @@ pub mod tests {
         // A waxing crescent Moon: Sun over 129 E, so it is day at Daedalus and night at 60 W
         assert!(sun_height(-5.9, 179.4, (-1.4, 129.3)) > 0.5);
         assert!(sun_height(0.0, -60.0, (-1.4, 129.3)) < -0.9);
+    }
+
+    #[test]
+    fn the_moon_is_looked_up_by_the_hour() {
+        let table: Vec<MoonHour> = serde_json::from_value(json!([
+            {"time": "01 Jan 2027 00:00 UT", "phase": 37.82, "age": 22.964, "distance": 391461, "posangle": 21.2},
+            {"time": "01 Jan 2027 01:00 UT", "phase": 37.41, "age": 23.005, "distance": 391670}
+        ])).unwrap();
+        let mut list = json!({"frameBaseUrl": "https://assets.science.nasa.gov/svs/", "years": {"2027": {"images": {"north": {
+            "frameSetPath": "a005691/730.jpg", "itemFilename": "moon.%04d.jpg"}}}}});
+        let new_year = 1_798_761_600.0;
+        let moon = moon_at(&list, &table, new_year + 5000.0).unwrap();
+        assert_eq!(moon.image_url, "https://assets.science.nasa.gov/svs/a005691/730.jpg/_jcr_content/items/moon.0002.jpg");
+        assert_eq!((moon.lit_percent, moon.distance_km), (37.41, 391_670.0));
+        assert!(moon_at(&list, &table, new_year - 1.0).is_none(), "an hour outside the table");
+        list["frameBaseUrl"] = "https://example.com/".into();
+        assert!(moon_at(&list, &table, new_year).is_none(), "picture from another site accepted");
     }
 
     #[test]

@@ -150,7 +150,7 @@ The people, the signal and the station are invented.
 ## Network
 
 LIVE DATA is the only thing that uses the network. It only downloads public data, from NASA (SDO,
-SVS, Worldview, Eyes), NOAA SWPC, USGS, CelesTrak and wheretheiss.at. Nothing about you or your
+SVS, Dial-A-Moon, Worldview, Eyes), NOAA SWPC, USGS, CelesTrak and wheretheiss.at. Nothing about you or your
 game is sent. The game is complete without it.
 
 ## Files
