@@ -1,11 +1,11 @@
-//! The small details of real equipment on the F1 to F7 and F10 screens: scales, reticles, station marks
+//! The small details of real equipment on the F1 to F8, F10 and Atlas screens: scales, reticles, station marks
 //! and catalogue stars on the glass, and the labels stuck to the moulding around it.
 
 use crate::app::{LunarTerminalApp, AUTOLOCK_MIN_SNR};
 use crate::instruments::{BlindSearchMatrix, CosmologyPipeline, FOLD_LOCK_SIGMA, TROUGH_SIGMA};
 use crate::observatory::wrap_lon;
 use crate::theme::*;
-use crate::timing::MAX_DRIFT_US;
+use crate::timing::{MAX_DRIFT_US, POINTS};
 use crate::recorder::two_turns;
 use crate::types::{InstrumentMode, BAND_MHZ, FFT_SIZE, SCOPE_BRIGHT_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
@@ -267,6 +267,10 @@ const FIELD_BEAMS: f32 = 2.5;
 /// The width at half height of the spot that CLEAN puts back for each point, in cells.
 const BEAM_CELLS: f32 = 1.25 * 2.355;
 
+/// How near the pad Perdix has to be to charge, in metres. `RoverState::update` has the same.
+const CHARGER_M: f32 = 65.0;
+/// The most that noise moves one timing session. `timing::residual_ms` adds it.
+const TIMING_NOISE_MS: f32 = 0.15;
 /// The levels the waterfall draws darkest and brightest.
 const FAINT_DB: f32 = -42.0;
 const BRIGHT_DB: f32 = -10.0;
@@ -283,6 +287,130 @@ pub fn earths_bar(p: &egui::Painter, right_bottom: Pos2, radius: f32) {
         p.vline(x, y - 4.0..=y, Stroke::new(1.2, TEXT));
     }
     small(p, right_bottom, Align2::RIGHT_BOTTOM, format!("{earths:.0} EARTHS"), TEXT);
+}
+
+/// The survey laid over the crater floor: hundred-metre squares, how far Perdix may go, and the reach
+/// of the charging pad.
+pub fn survey_grid(p: &egui::Painter, rect: Rect, center: Pos2, scale: f32) {
+    let line = Stroke::new(1.0, EDGE.gamma_multiply(0.35));
+    let across = (rect.width() / 2.0 / scale / 20.0) as i32;
+    for k in -across..=across {
+        let (x, long) = (center.x + k as f32 * 20.0 * scale, k % 5 == 0);
+        p.vline(x, rect.bottom() - if long { 8.0 } else { 4.0 }..=rect.bottom(), Stroke::new(1.0, EDGE));
+        if long {
+            p.vline(x, rect.y_range(), line);
+            // The scale bar has this corner to itself.
+            let fits = 100.0 * scale > 34.0 || k % 10 == 0;
+            if fits && x > rect.left() + 150.0 && x < rect.right() - 16.0 {
+                small(p, Pos2::new(x, rect.bottom() - 10.0), Align2::CENTER_BOTTOM, k * 20, DIM);
+            }
+        }
+    }
+    let up = (rect.height() / 2.0 / scale / 20.0) as i32;
+    for k in -up..=up {
+        let (y, long) = (center.y - k as f32 * 20.0 * scale, k % 5 == 0);
+        p.hline(rect.left()..=rect.left() + if long { 8.0 } else { 4.0 }, y, Stroke::new(1.0, EDGE));
+        if long {
+            p.hline(rect.x_range(), y, line);
+            if y > rect.top() + 14.0 && y < rect.bottom() - 40.0 {
+                small(p, Pos2::new(rect.left() + 11.0, y), Align2::LEFT_CENTER, k * 20, DIM);
+            }
+        }
+    }
+    let limit = Rect::from_center_size(center, Vec2::splat(2.0 * 550.0 * scale));
+    let corners = [limit.left_top(), limit.right_top(), limit.right_bottom(), limit.left_bottom(), limit.left_top()];
+    p.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.0, DIM), 8.0, 6.0));
+    small(p, limit.right_top() + Vec2::new(-6.0, 5.0), Align2::RIGHT_TOP, "HIS LIMIT", DIM);
+    reach_ring(p, center, CHARGER_M * scale, DIM);
+
+    let bar = rect.left_bottom() + Vec2::new(14.0, -22.0);
+    for k in 0..4 {
+        let piece = Rect::from_min_size(bar + Vec2::new(k as f32 * 50.0 * scale, 0.0), Vec2::new(50.0 * scale, 4.0));
+        p.rect(piece, 0.0, if k % 2 == 0 { TEXT } else { WELL }, Stroke::new(1.0, TEXT));
+    }
+    small(p, bar - Vec2::new(0.0, 4.0), Align2::LEFT_BOTTOM, "200 m", TEXT);
+    let north = rect.right_top() + Vec2::new(-20.0, 34.0);
+    p.arrow(north, Vec2::new(0.0, -14.0), Stroke::new(1.2, TEXT));
+    small(p, north + Vec2::new(0.0, 2.0), Align2::CENTER_TOP, "N", TEXT);
+}
+
+/// How near something has to be to be of use.
+pub fn reach_ring(p: &egui::Painter, at: Pos2, radius: f32, color: Color32) {
+    let ring: Vec<Pos2> = (0..=48).map(|k| at + Vec2::angled(k as f32 / 48.0 * TAU) * radius).collect();
+    p.extend(egui::Shape::dashed_line(&ring, Stroke::new(1.0, color), 3.0, 4.0));
+}
+
+/// Perdix from above: six wheels, a body and a mast at the front.
+pub fn rover_mark(p: &egui::Painter, at: Pos2, toward: Vec2) {
+    let ahead = if toward.length() > 0.01 { toward.normalized() } else { -Vec2::Y };
+    let side = ahead.rot90();
+    let block = |c: Pos2, long: f32, wide: f32| {
+        [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].map(|(a, b)| c + ahead * a * long + side * b * wide).to_vec()
+    };
+    for along in [-6.0, 0.0, 6.0] {
+        for out in [-5.5, 5.5] {
+            p.add(egui::Shape::convex_polygon(block(at + ahead * along + side * out, 2.2, 1.3), BLUE, Stroke::NONE));
+        }
+    }
+    p.add(egui::Shape::convex_polygon(block(at, 6.0, 3.2), WELL, Stroke::new(1.3, BLUE)));
+    p.circle_filled(at + ahead * 3.5, 1.5, TEXT);
+}
+
+/// What a printed star atlas has behind its marks: fine rulings, the bright stars, and the Sun's path.
+pub fn star_chart(p: &egui::Painter, map: Rect, at: impl Fn(f32, f32) -> Pos2) {
+    let tick = Stroke::new(1.0, EDGE);
+    for k in 1..48 {
+        let x = at(k as f32 * 7.5, 0.0).x;
+        let long = if k % 2 == 0 { 7.0 } else { 3.5 };
+        p.vline(x, map.top()..=map.top() + long, tick);
+        p.vline(x, map.bottom() - long..=map.bottom(), tick);
+    }
+    for k in -17..18 {
+        let y = at(0.0, k as f32 * 5.0).y;
+        let long = if k % 2 == 0 { 7.0 } else { 3.5 };
+        p.hline(map.left()..=map.left() + long, y, tick);
+        p.hline(map.right() - long..=map.right(), y, tick);
+    }
+    for (_, ra, dec, mag) in STARS {
+        p.circle_filled(at(ra, dec), (2.3 - mag * 0.5).max(0.9), TEXT.gamma_multiply(0.55));
+    }
+    // Stopping short of 0h and 24h, which are the two edges of the chart
+    let road: Vec<Pos2> = (1..180).map(|k| at(k as f32 * 2.0, sun_path_dec(k as f32 * 2.0))).collect();
+    p.extend(egui::Shape::dashed_line(&road, Stroke::new(1.0, AMBER.gamma_multiply(0.5)), 5.0, 5.0));
+    p.text(at(205.0, sun_path_dec(205.0)) + Vec2::new(0.0, 8.0), Align2::CENTER_TOP, "the Sun's path", FontId::proportional(11.0), DIM);
+    small(p, map.right_top() + Vec2::new(-14.0, 12.0), Align2::RIGHT_TOP, "FILLED: HEARD   RING: NOT YET", DIM);
+    small(p, map.left_top() + Vec2::new(14.0, 12.0), Align2::LEFT_TOP, "EQUINOX 2000.0", DIM);
+}
+
+/// The declination of the Sun when it is at this right ascension.
+fn sun_path_dec(ra: f32) -> f32 {
+    (23.44_f32.to_radians().tan() * ra.to_radians().sin()).atan().to_degrees()
+}
+
+/// How late each timing session was, with how far a session can be trusted.
+pub fn lateness(ui: &mut egui::Ui, late: &[f32]) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 124.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    let (lo, hi) = late.iter().fold((-1.0_f32, 3.0_f32), |(lo, hi), v| (lo.min(v - 0.3), hi.max(v + 0.3)));
+    let g = Graph {
+        r: Rect::from_min_max(rect.min + Vec2::new(34.0, 6.0), rect.max - Vec2::new(10.0, 32.0)),
+        x: (0.5, POINTS as f32 + 0.5),
+        y: (lo, hi),
+    };
+    g.rule_x(&p, 1.0, 1);
+    g.rule_y(&p, round_step(hi - lo, 5.0));
+    small(&p, g.r.center_bottom() + Vec2::new(0.0, 21.0), Align2::CENTER_TOP, "SESSION", DIM);
+    p.extend(egui::Shape::dashed_line(&[g.at(0.5, 0.0), g.at(9.0, 0.0)], Stroke::new(1.0, DIM), 5.0, 4.0));
+    let points: Vec<[f32; 2]> = late.iter().enumerate().map(|(k, ms)| [k as f32 + 1.0, *ms]).collect();
+    g.trace(&p, &points, Stroke::new(1.0, EDGE));
+    for v in &points {
+        let ends = [g.at(v[0], v[1] - TIMING_NOISE_MS), g.at(v[0], v[1] + TIMING_NOISE_MS)];
+        p.line_segment(ends, Stroke::new(1.2, AMBER));
+        for end in ends {
+            p.hline(end.x - 3.0..=end.x + 3.0, end.y, Stroke::new(1.2, AMBER));
+        }
+        p.circle_filled(g.at(v[0], v[1]), 2.8, AMBER);
+    }
 }
 
 /// Embossed plastic tape, stuck to the moulding by somebody who worked here.
@@ -307,6 +435,8 @@ impl LunarTerminalApp {
             InstrumentMode::BlindSearchMatrix => ("PERIOD SEARCH   1024 TRIALS", "MOVE SLOWLY AND WATCH THE NUMBER", Color32::from_rgb(44, 44, 46)),
             InstrumentMode::InterferometerUv => ("INTERFEROMETER   5 MASTS", "GHOSTS MOVE. REAL THINGS STAY PUT", Color32::from_rgb(86, 52, 92)),
             InstrumentMode::Cosmology21Cm => ("21-CM RECEIVER   10 TO 28 MHz", "KEEP IT COLD AND LEAVE IT ALONE", Color32::from_rgb(38, 72, 88)),
+            InstrumentMode::RoverTelemetry => ("ROVER CONTROL   PERDIX", "DON'T LET HIM RUN FLAT", Color32::from_rgb(112, 52, 30)),
+            InstrumentMode::PulsarAtlas => ("STAR ATLAS   THIRTEEN PULSARS", "THE SLOW ONES NEED LONGER", Color32::from_rgb(52, 56, 100)),
             InstrumentMode::AstrometryClock => ("RUBIDIUM CLOCK   STAR TRACKER", "RUNS FAST - SET IT BEFORE YOU TIME", Color32::from_rgb(120, 34, 30)),
             _ => return,
         };
@@ -767,6 +897,40 @@ impl LunarTerminalApp {
         bar_gauge(p, gauge, f.snr_sigma, 5.0, 1.0, Some(FOLD_LOCK_SIGMA), if f.is_locked() { GREEN } else { AMBER });
     }
 
+    /// The folded pulse, small, as the atlas shows it.
+    pub(crate) fn draw_beat(&self, ui: &mut egui::Ui) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 124.0), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        let g = Graph { r: Rect::from_min_max(rect.min + Vec2::new(8.0, 6.0), rect.max - Vec2::new(10.0, 32.0)), x: (0.0, 2.0), y: (-0.08, 1.12) };
+        g.rule_x(&p, 0.5, 5);
+        p.rect_stroke(g.r, 0.0, Stroke::new(1.0, EDGE));
+        small(&p, g.r.center_bottom() + Vec2::new(0.0, 21.0), Align2::CENTER_TOP, "THE PULSE YOU ARE TUNED TO, TWICE", DIM);
+        let turn: Vec<f32> = self.fold.normalized_profile().iter().map(|v| v[1] as f32).collect();
+        let beats = two_turns(&turn);
+        let last = (beats.len().max(2) - 1) as f32;
+        let trace: Vec<[f32; 2]> = beats.iter().enumerate().map(|(i, v)| [i as f32 / last * 2.0, *v]).collect();
+        g.trace(&p, &trace, Stroke::new(1.5, AMBER));
+    }
+
+    /// Perdix's own dials, if there is room left for them.
+    pub(crate) fn draw_rover_dials(&self, ui: &mut egui::Ui) {
+        if ui.available_height() < 96.0 {
+            return;
+        }
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 92.0), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        let low = self.rover.battery_pct < 20.0;
+        let dials = [
+            ("BATTERY, PERCENT", self.rover.battery_pct, 100.0, 20.0, if low { RED } else { GREEN }),
+            ("WHEEL MOTORS, AMPS", self.rover.wheel_current_a, 8.0, 2.0, BLUE),
+        ];
+        for (k, (name, value, full, step, color)) in dials.into_iter().enumerate() {
+            let at = rect.min + Vec2::new(8.0, 4.0 + k as f32 * 44.0);
+            small(&p, at, Align2::LEFT_TOP, name, DIM);
+            bar_gauge(&p, Rect::from_min_size(at + Vec2::new(0.0, 14.0), Vec2::new(rect.width() - 24.0, 8.0)), value, full, step, None, color);
+        }
+    }
+
     /// The light of a star: every orbit on top of the last, and the light arriving now.
     pub(crate) fn draw_light(&self, p: &egui::Painter, rect: Rect, pointer: Option<Pos2>) {
         let hunt = &self.progress.hunt;
@@ -989,6 +1153,13 @@ mod tests {
         assert_eq!((g.at(5.0, 0.0), g.at(5.0, 2.0)), (Pos2::new(50.0, 0.0), Pos2::new(50.0, 100.0)));
         assert_eq!(marks(g.y, 0.5), 0..=4);
         assert_eq!([on_scale(0.5, 0.5), on_scale(99.8, 0.2), on_scale(5.0, 1.0), on_scale(20_000.0, 10_000.0)], ["0.5", "99.8", "5", "20k"]);
+    }
+
+    #[test]
+    fn jupiter_is_near_the_suns_path() {
+        let (ra, dec) = crate::jupiter::AT;
+        assert!((sun_path_dec(ra) - dec).abs() < 2.0, "{} {dec}", sun_path_dec(ra));
+        assert!((sun_path_dec(90.0) - 23.44).abs() < 0.01 && (sun_path_dec(270.0) + 23.44).abs() < 0.01);
     }
 
     #[test]

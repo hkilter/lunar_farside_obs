@@ -2530,9 +2530,7 @@ impl LunarTerminalApp {
             let mast = center + Vec2::new(x, -y) * scale;
             painter.line_segment([center, mast], Stroke::new(1.0, EDGE));
         }
-        let bar = rect.left_bottom() + Vec2::new(12.0, -14.0);
-        painter.line_segment([bar, bar + Vec2::new(100.0 * scale, 0.0)], Stroke::new(1.5, DIM));
-        painter.text(bar + Vec2::new(0.0, -4.0), egui::Align2::LEFT_BOTTOM, "100 m", FontId::monospace(9.5), DIM);
+        crate::faces::survey_grid(&painter, rect, center, scale);
 
         for n in 0..5 {
             let nx = center.x + self.interferometer.node_xy_m[n][0] * scale;
@@ -2545,8 +2543,12 @@ impl LunarTerminalApp {
                 AMBER
             };
             painter.circle_stroke(np, 6.0, Stroke::new(1.4, col));
+            if hp < 95.0 {
+                // Perdix can mend it from here. RoverState::update has the same distance.
+                crate::faces::reach_ring(&painter, np, 45.0 * scale, col.gamma_multiply(0.6));
+            }
             painter.text(
-                np + Vec2::new(8.0, -5.0),
+                np + if hp < 95.0 { Vec2::new(45.0 * scale + 5.0, 0.0) } else { Vec2::new(8.0, -5.0) },
                 egui::Align2::LEFT_CENTER,
                 format!("N{} ({:.0}%)", n, hp),
                 FontId::monospace(10.0),
@@ -2592,8 +2594,11 @@ impl LunarTerminalApp {
             [rp, wp],
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 200, 75, 160)),
         );
-        painter.circle_filled(rp, 4.5, BLUE);
-        painter.text(rp + Vec2::new(8.0, 8.0), egui::Align2::LEFT_CENTER, "PERDIX", FontId::monospace(10.0), BLUE);
+        if finds::distance(self.rover.pos_m, self.rover.target_m) > 25.0 {
+            painter.circle_stroke(wp, 4.0, Stroke::new(1.2, AMBER));
+        }
+        crate::faces::rover_mark(&painter, rp, wp - rp);
+        painter.text(rp + Vec2::new(12.0, 10.0), egui::Align2::LEFT_CENTER, "PERDIX", FontId::monospace(10.0), BLUE);
 
         self.apply_crt_overlay(&painter, rect);
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
@@ -2627,6 +2632,8 @@ impl LunarTerminalApp {
                 self.card = Some(story::Card::new("FOUND IN THE CRATER", f.name, f.text, "CARRY ON"));
             }
         }
+        ui.add_space(10.0);
+        self.draw_rover_dials(ui);
     }
 
     fn draw_frame_inspector(&mut self, ui: &mut egui::Ui) {

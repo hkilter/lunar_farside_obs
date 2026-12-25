@@ -12,7 +12,6 @@ use crate::story::{ENTRIES, MEDALS};
 use crate::theme::*;
 use crate::transit::{Verdict, STARS};
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, Vec2};
-use egui_plot::{HLine, Line, Plot, PlotPoints, Points};
 
 /// Splits the screen into a main area and a panel of the given width on the right.
 pub(crate) fn split(ui: &mut egui::Ui, panel_w: f32) -> (Rect, egui::Ui) {
@@ -84,12 +83,12 @@ impl LunarTerminalApp {
         for h in (0..24).step_by(3) {
             let x = at(h as f32 * 15.0, 0.0).x;
             p.vline(x, map.y_range(), Stroke::new(1.0, GRID));
-            p.text(Pos2::new(x - 4.0, map.bottom() - 4.0), Align2::RIGHT_BOTTOM, format!("{h}h"), FontId::monospace(9.5), DIM);
+            p.text(Pos2::new(x - 4.0, map.bottom() - 9.0), Align2::RIGHT_BOTTOM, format!("{h}h"), FontId::monospace(9.5), DIM);
         }
         for d in [-60, -30, 0, 30, 60] {
             let y = at(0.0, d as f32).y;
             p.hline(map.x_range(), y, Stroke::new(1.0, GRID));
-            p.text(Pos2::new(map.left() + 5.0, y - 2.0), Align2::LEFT_BOTTOM, format!("{d:+}°"), FontId::monospace(9.5), DIM);
+            p.text(Pos2::new(map.left() + 11.0, y - 2.0), Align2::LEFT_BOTTOM, format!("{d:+}°"), FontId::monospace(9.5), DIM);
         }
         // The plane of the Galaxy
         let (pole_ra, pole_dec, node) = (192.86_f32.to_radians(), 27.13_f32.to_radians(), 32.93_f32);
@@ -129,6 +128,8 @@ impl LunarTerminalApp {
             p.add(mesh);
         }
         p.text(at(266.4, -29.0) + Vec2::new(0.0, 20.0), Align2::CENTER_TOP, "centre of the Galaxy", FontId::proportional(11.0), DIM);
+
+        crate::faces::star_chart(&p, map, at);
 
         // The star tracker drifts by a degree or two, which is well inside the beam. Draw
         // the beam on the pulsar it is hearing, so the drift doesn't read as a miss.
@@ -260,34 +261,10 @@ impl LunarTerminalApp {
             }
         }
         if late.is_empty() {
-            let curve: PlotPoints = self.fold.normalized_profile().into();
-            Plot::new("atlas_fold")
-                .height(96.0)
-                .show_axes(false)
-                .allow_drag(false)
-                .allow_zoom(false)
-                .allow_scroll(false)
-                .include_y(-0.05)
-                .include_y(1.1)
-                .show(ui, |pu| pu.line(Line::new(curve).color(AMBER).width(1.6)));
+            self.draw_beat(ui);
         } else {
             ui.label(mono("HOW LATE EACH SESSION WAS, IN ms", 10.5, DIM));
-            let dots: Vec<[f64; 2]> = late.iter().enumerate().map(|(k, ms)| [k as f64 + 1.0, *ms as f64]).collect();
-            Plot::new("atlas_timing")
-                .height(96.0)
-                .show_axes([false, true])
-                .allow_drag(false)
-                .allow_zoom(false)
-                .allow_scroll(false)
-                .include_x(0.5)
-                .include_x(POINTS as f64 + 0.5)
-                .include_y(-1.0)
-                .include_y(3.0)
-                .show(ui, |pu| {
-                    pu.hline(HLine::new(0.0).color(EDGE));
-                    pu.line(Line::new(PlotPoints::from(dots.clone())).color(EDGE).width(1.0));
-                    pu.points(Points::new(PlotPoints::from(dots)).radius(3.2).color(AMBER));
-                });
+            crate::faces::lateness(ui, &late);
         }
         });
     }
