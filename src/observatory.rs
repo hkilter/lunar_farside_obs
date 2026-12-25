@@ -34,6 +34,8 @@ pub struct SunBand {
     pub label: &'static str,
     pub about: &'static str,
     file: &'static str,
+    /// How far the edge of the Sun is from the middle, as a part of the picture's width.
+    pub disc: f32,
 }
 
 pub const SUN_BANDS: [SunBand; 4] = [
@@ -41,21 +43,25 @@ pub const SUN_BANDS: [SunBand; 4] = [
         label: "CORONA",
         about: "Million-degree outer atmosphere. Dark areas are coronal holes, where fast solar wind escapes.",
         file: "0193",
+        disc: 0.395,
     },
     SunBand {
         label: "LOOPS",
         about: "Arches of hot gas held up by magnetic fields, mostly above sunspots.",
         file: "0171",
+        disc: 0.395,
     },
     SunBand {
         label: "PROMINENCES",
         about: "Cooler gas near the surface. Look for filaments and eruptions at the edge.",
         file: "0304",
+        disc: 0.395,
     },
     SunBand {
         label: "SUNSPOTS",
         about: "The visible surface. Dark spots are strong magnetic fields, and where flares start.",
         file: "HMIIF",
+        disc: 0.47,
     },
 ];
 

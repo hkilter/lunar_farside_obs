@@ -1,13 +1,13 @@
 //! The F12 screen: live pictures and maps of the Sun, Moon, Earth and deep-space traffic.
 
 use crate::app::LunarTerminalApp;
+use crate::faces::{earths_bar, small, xray_graph};
 use crate::observatory::{
     daedalus_next_change_sec, daedalus_sun_deg, earth_subsolar, flare_class, moon_subsolar, sun_height, unix_now, wrap_lon, Contact, Feed, Picture, SkyData,
     SkyTab, DAEDALUS, SUN_BANDS,
 };
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
-use egui_plot::{Line, Plot, PlotPoints};
 use std::collections::HashMap;
 
 const PANEL_W: f32 = 290.0;
@@ -92,6 +92,40 @@ impl Globe {
             }
         }
         painter.add(mesh);
+    }
+
+    /// Lines of latitude and longitude every thirty degrees, with ticks every ten.
+    fn rule(&self, painter: &egui::Painter) {
+        let (r, faint) = (self.rect, Stroke::new(1.0, GREEN.gamma_multiply(0.16)));
+        let name = |deg: i32, plus: &str, minus: &str| match deg {
+            0 | 180 | -180 => format!("{}°", deg.abs()),
+            d => format!("{}°{}", d.abs(), if d > 0 { plus } else { minus }),
+        };
+        let write = |at: Pos2, align: Align2, text: String| {
+            let galley = painter.layout_no_wrap(text, FontId::monospace(9.5), TEXT);
+            let area = align.anchor_size(at, galley.size());
+            painter.rect_filled(area.expand(1.0), 0.0, Color32::from_black_alpha(150));
+            painter.galley(area.min, galley, TEXT);
+        };
+        for step in -17..18 {
+            let deg = step * 10;
+            let x = self.at(0.0, self.center_lon + deg as f32).x;
+            painter.vline(x, r.bottom() - if deg % 30 == 0 { 7.0 } else { 4.0 }..=r.bottom(), Stroke::new(1.0, TEXT));
+            if deg % 30 == 0 {
+                painter.vline(x, r.y_range(), faint);
+                let lon = wrap_lon(self.center_lon + deg as f32).round() as i32;
+                write(Pos2::new(x, r.bottom() - 9.0), Align2::CENTER_BOTTOM, name(lon, "E", "W"));
+            }
+        }
+        for step in -8..9 {
+            let deg = step * 10;
+            let y = self.at(deg as f32, 0.0).y;
+            painter.hline(r.right() - if deg % 30 == 0 { 7.0 } else { 4.0 }..=r.right(), y, Stroke::new(1.0, TEXT));
+            if deg % 30 == 0 {
+                painter.hline(r.x_range(), y, faint);
+                write(Pos2::new(r.right() - 10.0, y), Align2::RIGHT_CENTER, name(deg, "N", "S"));
+            }
+        }
     }
 
     fn label(&self, painter: &egui::Painter, lat: f32, lon: f32, text: &str, color: Color32) {
@@ -256,6 +290,15 @@ impl LunarTerminalApp {
                 let id = self.live_view.texture(ctx, SUN_BANDS[band].label, pic);
                 let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
                 painter.image(id, rect, whole, Color32::WHITE);
+                let sun = rect.width() * SUN_BANDS[band].disc;
+                earths_bar(painter, rect.right_bottom() - Vec2::new(10.0, 6.0), sun / 109.1);
+                // Which way is up. The corner is always empty sky.
+                let turn = rect.min + Vec2::new(36.0, 44.0);
+                painter.arrow(turn, Vec2::new(0.0, -16.0), Stroke::new(1.2, TEXT));
+                painter.arrow(turn, Vec2::new(-16.0, 0.0), Stroke::new(1.2, TEXT));
+                small(painter, turn - Vec2::new(0.0, 18.0), Align2::CENTER_BOTTOM, "N", TEXT);
+                small(painter, turn - Vec2::new(19.0, 0.0), Align2::RIGHT_CENTER, "E", TEXT);
+                corners(painter, rect, 10.0, Stroke::new(1.0, EDGE));
             }
             None => self.missing(painter, rect, sky.errors.get(&Feed::Sun(band))),
         }
@@ -284,40 +327,8 @@ impl LunarTerminalApp {
             line(ui, format!("CLASS {}  {note}", flare_class(flux)), color);
         }
         let now = unix_now();
-        let points: PlotPoints =
-            sky.xray.iter().map(|&(t, f)| [(t - now) / 3600.0, f.log10()]).collect();
-        Plot::new("xray_plot")
-            .height(130.0)
-            .include_y(-8.0)
-            .include_y(-4.0)
-            .include_x(-6.0)
-            .include_x(0.0)
-            .allow_drag(false)
-            .allow_zoom(false)
-            .allow_scroll(false)
-            .x_axis_formatter(|m, _| format!("{:.0}h", m.value))
-            .x_grid_spacer(|_| {
-                (-3..=0)
-                    .map(|v| egui_plot::GridMark { value: v as f64 * 2.0, step_size: 2.0 })
-                    .collect()
-            })
-            .y_axis_formatter(|m, _| {
-                match m.value.round() as i32 {
-                    -4 => "X",
-                    -5 => "M",
-                    -6 => "C",
-                    -7 => "B",
-                    -8 => "A",
-                    _ => "",
-                }
-                .into()
-            })
-            .y_grid_spacer(|_| {
-                (-8..=-4)
-                    .map(|v| egui_plot::GridMark { value: v as f64, step_size: 1.0 })
-                    .collect()
-            })
-            .show(ui, |p| p.line(Line::new(points).color(AMBER).width(1.6)));
+        let readings: Vec<(f64, f64)> = sky.xray.iter().map(|&(t, f)| ((t - now) / 3600.0, f)).collect();
+        xray_graph(ui, &readings);
         line(ui, "Real M and X flares raise the noise in your receiver while the Sun is up at Daedalus.", DIM);
 
         heading(ui, "SPACE WEATHER AT EARTH");
@@ -354,6 +365,7 @@ impl LunarTerminalApp {
                 let id = self.live_view.texture(ctx, "moon_map", pic);
                 globe.paint_picture(&map, id);
                 globe.paint_night(&map, moon_subsolar(unix_now()), 185.0, 0.03);
+                globe.rule(&map);
                 globe.label(&map, 0.67, 23.47, "APOLLO 11", BLUE);
                 globe.label(&map, -45.46, 177.60, "CHANG'E 4 ", BLUE);
                 globe.label(&map, -41.64, -153.99, "CHANG'E 6", BLUE);
@@ -402,6 +414,9 @@ impl LunarTerminalApp {
         }
         let now = unix_now();
         globe.paint_night(&map, earth_subsolar(now), 165.0, 0.2);
+        if sky.earth.is_some() {
+            globe.rule(&map);
+        }
 
         let mut nearest: Option<(f32, usize)> = None;
         for (i, q) in sky.quakes.iter().enumerate() {
@@ -533,6 +548,20 @@ fn paint_deep_space(painter: &egui::Painter, area: Rect, sky: &SkyData, time: f6
     let (left, right) = (area.left() + 60.0, area.right() - 150.0);
     let (lo, hi) = (1e5_f64.log10(), 3e10_f64.log10());
     let x_of = |km: f64| left + ((km.log10() - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 * (right - left);
+    // How far, and how long the radio takes. Each long tick is ten times the one before.
+    let floor = area.bottom() - 34.0;
+    painter.hline(left..=right, floor, Stroke::new(1.0, EDGE));
+    for (ten, short) in (5..=10).zip(["100k km", "1M km", "10M km", "100M km", "1B km", "10B km"]) {
+        let km = 10.0_f64.powi(ten);
+        for n in 1..10 {
+            let v = km * n as f64;
+            if v <= 3e10 {
+                painter.vline(x_of(v), floor..=floor + if n == 1 { 7.0 } else { 4.0 }, Stroke::new(1.0, EDGE));
+            }
+        }
+        small(painter, Pos2::new(x_of(km), floor + 9.0), Align2::CENTER_TOP, short, TEXT);
+        small(painter, Pos2::new(x_of(km), floor + 20.0), Align2::CENTER_TOP, duration(km / 299_792.46), DIM);
+    }
     for (name, km) in [
         ("MOON", 3.84e5),
         ("SUN", 1.496e8),
@@ -541,18 +570,18 @@ fn paint_deep_space(painter: &egui::Painter, area: Rect, sky: &SkyData, time: f6
     ] {
         let x = x_of(km);
         painter.line_segment(
-            [Pos2::new(x, area.top() + 22.0), Pos2::new(x, area.bottom())],
+            [Pos2::new(x, area.top() + 22.0), Pos2::new(x, floor)],
             Stroke::new(1.0, Color32::from_rgb(28, 48, 44)),
         );
         painter.text(Pos2::new(x, area.top() + 12.0), Align2::CENTER_CENTER, name, FontId::monospace(10.0), DIM);
     }
-    let earth = Pos2::new(area.left() + 26.0, area.center().y);
+    let earth = Pos2::new(area.left() + 26.0, (area.top() + floor) / 2.0);
     painter.circle_filled(earth, 13.0, Color32::from_rgb(40, 105, 190));
     painter.circle_stroke(earth, 13.0, Stroke::new(1.5, BLUE));
     painter.text(earth + Vec2::new(0.0, 22.0), Align2::CENTER_CENTER, "EARTH", FontId::monospace(10.0), BLUE);
 
     let top = area.top() + 30.0;
-    let row_h = ((area.bottom() - top) / sky.contacts.len() as f32).min(46.0);
+    let row_h = ((floor - 4.0 - top) / sky.contacts.len() as f32).min(46.0);
     for (i, c) in sky.contacts.iter().enumerate() {
         let craft = Pos2::new(x_of(c.range_km), top + (i as f32 + 0.5) * row_h);
         paint_link(painter, earth, craft, c, time, i);

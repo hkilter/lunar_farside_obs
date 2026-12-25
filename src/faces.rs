@@ -46,7 +46,7 @@ fn in_view(aim: (f32, f32), ra: f32, dec: f32) -> Option<Vec2> {
     (at.length() < VIEW_DEG && at.y.abs() < VIEW_DEG).then_some(at)
 }
 
-fn small(p: &egui::Painter, at: Pos2, align: Align2, text: impl ToString, color: Color32) {
+pub fn small(p: &egui::Painter, at: Pos2, align: Align2, text: impl ToString, color: Color32) {
     p.text(at, align, text, FontId::monospace(9.5), color);
 }
 
@@ -289,6 +289,64 @@ pub fn earths_bar(p: &egui::Painter, right_bottom: Pos2, radius: f32) {
     small(p, right_bottom, Align2::RIGHT_BOTTOM, format!("{earths:.0} EARTHS"), TEXT);
 }
 
+/// Rulers along the top and left of a picture made of square cells, counting them.
+pub fn cell_rulers(p: &egui::Painter, corner: Pos2, cell: f32, across: usize, down: usize) {
+    let fine = if cell >= 5.0 { 1 } else { 5 };
+    let edge = corner - Vec2::splat(2.0);
+    let long = |k: usize| if k % 10 == 0 { 7.0 } else if k % 5 == 0 { 5.0 } else { 3.0 };
+    for k in (0..=across).step_by(fine) {
+        let x = corner.x + k as f32 * cell;
+        p.vline(x, edge.y - long(k)..=edge.y, Stroke::new(1.0, EDGE));
+        if k % 10 == 0 {
+            small(p, Pos2::new(x, edge.y - 7.0), Align2::CENTER_BOTTOM, k, DIM);
+        }
+    }
+    for k in (0..=down).step_by(fine) {
+        let y = corner.y + k as f32 * cell;
+        p.hline(edge.x - long(k)..=edge.x, y, Stroke::new(1.0, EDGE));
+        if k > 0 && k % 10 == 0 {
+            small(p, Pos2::new(edge.x - 8.0, y), Align2::RIGHT_CENTER, k, DIM);
+        }
+    }
+}
+
+/// How well the rows of a folded signal agree, on a scale of a hundred.
+pub fn rows_agree(ui: &mut egui::Ui, fit: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(200.0, 42.0), egui::Sense::hover());
+    let p = ui.painter();
+    small(p, rect.left_top(), Align2::LEFT_TOP, "ROWS AGREE, PERCENT", DIM);
+    let bar = Rect::from_min_size(rect.min + Vec2::new(4.0, 15.0), Vec2::new(180.0, 9.0));
+    bar_gauge(p, bar, fit * 100.0, 100.0, 25.0, None, if fit > 0.97 { GREEN } else { DIM });
+}
+
+/// The Sun's X-rays over the last six hours. The classes are bands, each ten times the one below.
+/// `readings` are hours from now and W/m².
+pub fn xray_graph(ui: &mut egui::Ui, readings: &[(f64, f64)]) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(290.0), 158.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    let g = Graph { r: Rect::from_min_max(rect.min + Vec2::new(36.0, 16.0), rect.max - Vec2::new(24.0, 24.0)), x: (-6.0, 0.0), y: (-8.0, -3.0) };
+    small(&p, Pos2::new(rect.left(), rect.top()), Align2::LEFT_TOP, "W/m²", DIM);
+    small(&p, Pos2::new(rect.right(), rect.top()), Align2::RIGHT_TOP, "CLASS", DIM);
+    g.rule_x(&p, 2.0, 4);
+    for (k, class) in (-8..=-3).zip(["A", "B", "C", "M", "X", ""]) {
+        let y = g.at(-6.0, k as f32).y;
+        p.hline(g.r.x_range(), y, Stroke::new(1.0, GRID));
+        p.hline(g.r.left() - 6.0..=g.r.left(), y, Stroke::new(1.0, EDGE));
+        small(&p, Pos2::new(g.r.left() - 8.0, y), Align2::RIGHT_CENTER, format!("1e{k}"), TEXT);
+        if !class.is_empty() {
+            for n in 2..10 {
+                let y = g.at(0.0, k as f32 + (n as f32).log10()).y;
+                p.hline(g.r.right()..=g.r.right() + if n == 5 { 5.0 } else { 3.0 }, y, Stroke::new(1.0, EDGE));
+            }
+            small(&p, Pos2::new(g.r.right() + 15.0, g.at(0.0, k as f32 + 0.5).y), Align2::CENTER_CENTER, class, TEXT);
+        }
+    }
+    p.rect_stroke(g.r, 0.0, Stroke::new(1.0, EDGE));
+    small(&p, g.r.right_bottom() + Vec2::new(22.0, 9.0), Align2::RIGHT_TOP, "h", DIM);
+    let line: Vec<[f32; 2]> = readings.iter().filter(|(_, f)| *f > 0.0).map(|&(h, f)| [h as f32, f.log10() as f32]).filter(|v| v[0] >= -6.0).collect();
+    g.trace(&p, &line, Stroke::new(1.6, AMBER));
+}
+
 /// The survey laid over the crater floor: hundred-metre squares, how far Perdix may go, and the reach
 /// of the charging pad.
 pub fn survey_grid(p: &egui::Painter, rect: Rect, center: Pos2, scale: f32) {
@@ -439,8 +497,10 @@ impl LunarTerminalApp {
             InstrumentMode::PulsarAtlas => ("STAR ATLAS   THIRTEEN PULSARS", "THE SLOW ONES NEED LONGER", Color32::from_rgb(52, 56, 100)),
             InstrumentMode::FrameInspector => ("PACKET MONITOR   32 BYTES A LINE", "OURS ALWAYS ADD UP", Color32::from_rgb(96, 36, 44)),
             InstrumentMode::CommsUplink => ("EARTH LINK   VIA L2 RELAY", "NO RELAY, NO EARTH", Color32::from_rgb(34, 66, 104)),
+            InstrumentMode::LiveSky => ("REMOTE FEEDS   FROM EARTH", "NOTHING HERE IS MADE UP", Color32::from_rgb(70, 74, 40)),
+            InstrumentMode::Decoder => ("SIGNAL FOLDER   ONES AND ZEROS", "TURN ONE DIAL AT A TIME", Color32::from_rgb(92, 66, 40)),
             InstrumentMode::AstrometryClock => ("RUBIDIUM CLOCK   STAR TRACKER", "RUNS FAST - SET IT BEFORE YOU TIME", Color32::from_rgb(120, 34, 30)),
-            _ => return,
+            InstrumentMode::Archive => return,
         };
         // The flat of the moulding, above the glass
         let y = glass.top() - 12.0;

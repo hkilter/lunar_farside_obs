@@ -1,5 +1,6 @@
 //! The atlas, planet hunt, decoder and archive screens.
 
+use crate::faces::{cell_rulers, rows_agree};
 use crate::app::LunarTerminalApp;
 use crate::message::{
     blank_reply, echo, Ending, DUET_CLUE, DUET_MEANING, PAGE_COUNT, REPLY_H, REPLY_W, TAB_REPLY, TAB_SECOND, TAB_SENT,
@@ -37,6 +38,7 @@ fn paint_fold(p: &egui::Painter, main: Rect, width: usize, shown: usize, lit: Co
     let size = ((main.width() - 40.0) / width as f32).min((main.height() - 40.0) / rows as f32).min(22.0);
     let origin = main.center() - Vec2::new(width as f32, rows as f32) * size / 2.0;
     let gap = if size > 5.0 { 1.0 } else { 0.0 };
+    cell_rulers(p, origin, size, width, rows);
     for i in 0..shown {
         let at = origin + Vec2::new((i % width) as f32, (i / width) as f32) * size;
         let color = match cell(i) {
@@ -46,13 +48,6 @@ fn paint_fold(p: &egui::Painter, main: Rect, width: usize, shown: usize, lit: Co
         };
         p.rect_filled(Rect::from_min_size(at, Vec2::splat(size - gap)), 0.0, color);
     }
-}
-
-fn rows_agree(ui: &mut egui::Ui, fit: f32) {
-    ui.horizontal(|ui| {
-        ui.label(mono("ROWS AGREE", 10.5, DIM));
-        ui.add(egui::ProgressBar::new(fit).desired_width(130.0).desired_height(8.0).rounding(0.0).fill(if fit > 0.97 { GREEN } else { EDGE }));
-    });
 }
 
 /// What the archive is showing.
@@ -419,6 +414,7 @@ impl LunarTerminalApp {
         let origin = main.center() - size / 2.0;
         let lit = if read { AMBER } else { GREEN };
         let gap = if cell > 5.0 { 1.0 } else { 0.0 };
+        cell_rulers(&p, origin, cell, dials.width, rows);
         for y in 0..rows {
             for x in 0..dials.width {
                 let Some(bit) = page.cell(&dials, x, y) else { continue };
@@ -644,6 +640,7 @@ impl LunarTerminalApp {
             (at.y as usize).min(REPLY_H - 1) * REPLY_W + (at.x as usize).min(REPLY_W - 1)
         });
         let p = ui.painter();
+        cell_rulers(p, grid.min, cell, REPLY_W, REPLY_H);
         for (i, lit) in bits.iter().enumerate() {
             let at = grid.min + Vec2::new((i % REPLY_W) as f32, (i / REPLY_W) as f32) * cell;
             let r = Rect::from_min_size(at, Vec2::splat(cell - 1.0));
