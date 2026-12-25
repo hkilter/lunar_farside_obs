@@ -3,7 +3,7 @@
 You are the new operator of Daedalus-01, a radio observatory on the far side of the Moon, the quietest place
 people can reach. Something out there is keeping very good time.
 
-A desktop game in Rust (egui), about two hours long, with real astronomy in it.
+A desktop game in Rust (egui), two hours long or more, with real astronomy in it.
 
 ![The Radio screen: a green waterfall of the radio sky, a spectrum, and a pulsar's folded pulse, set in the station's control panel](assets/screenshot.jpg)
 
@@ -24,6 +24,10 @@ cargo run --release
 The title screen has **Continue**, **New game** and the settings. **Esc** brings it back at any
 time. The game saves itself every minute and when you quit. The first chapter has a step-by-step
 guide; after that, the goals are listed under the tabs and **HINT** tells you what to do next.
+
+After each of the first four chapters comes a **quiet watch**: Earth has no orders for you. Four things
+to try are listed under the tabs. Do any two different ones, or anything else that can be measured or
+found, and the next chapter begins soon after.
 
 ## Screens
 
@@ -164,7 +168,7 @@ tests the game, builds it for all three systems and publishes the files. Pushing
 cargo test
 ```
 
-One of them plays the whole story, by day and by night. Others catch a burst, time a pulsar, sit
+One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
 forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, answer
 every kind of letter and sit through an eclipse.

@@ -227,6 +227,7 @@ impl LunarTerminalApp {
             self.strips_ready();
         }
         self.note_eclipse_on_paper();
+        self.watch_notes_print();
         if folded {
             self.print_the_shadow();
         }

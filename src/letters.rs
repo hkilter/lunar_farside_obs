@@ -175,6 +175,10 @@ impl Letters {
         self.received.iter().any(|r| !r.read) || self.last_post_unread()
     }
 
+    pub fn replies_sent(&self) -> u32 {
+        self.received.iter().chain(&self.posts).filter(|r| r.reply.is_some()).count() as u32
+    }
+
     pub fn count(&self) -> usize {
         self.received.len() + self.posts.len()
     }
@@ -307,6 +311,12 @@ fn body(a: &LunarTerminalApp, n: usize) -> String {
 }
 
 impl LunarTerminalApp {
+    /// There is a letter to answer, or one on its way.
+    pub(crate) fn can_write_home(&self) -> bool {
+        let received = &self.progress.letters.received;
+        received.last().is_some_and(|r| r.reply.is_none()) || LETTERS.get(received.len()).is_some_and(|l| (l.due)(self))
+    }
+
     pub(crate) fn update_letters(&mut self) {
         let n = self.progress.letters.received.len();
         let Some(next) = LETTERS.get(n) else { return };

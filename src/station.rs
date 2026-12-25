@@ -281,6 +281,7 @@ impl LunarTerminalApp {
     /// The page has just been put on the screen.
     fn open_page(&mut self) {
         let page = self.desk.page;
+        self.watch_notes_page(page as usize);
         self.desk.changed = self.changed_rows(page);
         self.desk.typed = 0.0;
         for r in rows(self, page).into_iter().filter(|r| !r.reading) {

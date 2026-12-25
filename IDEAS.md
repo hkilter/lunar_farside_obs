@@ -1,0 +1,130 @@
+# Ideas
+
+Nothing here is built yet, except where it says so. Check the science figures before they go into the game; they were written from memory.
+
+## New measurements
+
+Each one ends in a number the player works out by hand, and fits on a screen that already exists. Two need a new instrument.
+
+### 1. Worlds with shields (F3 + F4)
+
+- **Do:** listen to the planets found on F3 for aurora radio. It is circularly polarised, so F4 separates it from the hiss. Find the frequency where it cuts off.
+- **Measure:** the planet's magnetic field, gauss = MHz / 2.8, and whether that world can keep its air.
+- **Why:** the story never sends anyone to F4.
+- **Real:** a main reason to want a far-side array. Detections so far are tentative, so the README must say the signals are invented.
+
+### 2. Ground radar line (F8)
+
+- **Do:** drive Perdix in a straight line to get a picture of what is below. Buried things draw arches; bend a curve onto one.
+- **Measure:** depth, how fast radio travels in the soil, and roughly how old a layer is.
+- **Story:** after chapter 10, a line across the plate shows one more step down, and then another.
+- **Real:** China's Yutu-2 rover did this on the far side.
+
+### 3. Racing a solar storm (F1)
+
+- **Do:** follow a burst drifting down the band as its shock leaves the Sun.
+- **Measure:** the shock's speed and arrival time, for a longer warning than today's 25 seconds.
+- **Real:** much of this band can't be heard from the Earth's surface.
+
+### 4. The heart of the Moon (F2)
+
+- **Do:** stack moonquakes from the same deep nest until a faint echo shows.
+- **Measure:** the size of the Moon's core, about 330 km in radius.
+- **Real:** the core was found this way in old Apollo recordings.
+
+### 5. One-flash particles (F6)
+
+- **Do:** line up a billionth-of-a-second flash across the five masts.
+- **Measure:** where in the sky a cosmic ray came from.
+- **Why:** the story never sends anyone to F6.
+- **Doubt:** the least certain fit, because a 30 MHz band is low for these flashes.
+
+### 6. Earth as a stranger (F1)
+
+- **Do:** when the Earth's edge lifts over the rim, record its shortwave as if you had never heard of the place. Fold it, as you would a pulsar.
+- **Measure:** the length of its day, how its land is spread, and that somebody there keeps hours.
+- **Story:** this is what the visitors saw. The last line of the report asks: is anybody home?
+- **Doubt:** the rim only gives about a minute at a time, so it has to build up over several.
+
+### 7. The Moon's breath (new instrument: gas sniffer, on F2)
+
+- **Do:** sort the almost-nothing above the ground by weight, and name each peak. Watch argon rise before dawn.
+- **Measure:** which gases there are, how many atoms, and which came from quakes.
+- **Story:** one small peak is water. It follows the kettle. After chapter 10 it is there with the kettle off.
+- **Real:** Apollo 17 left such an instrument, and landers did foul the thin air.
+
+### 8. A thermometer in the ground (new instrument: heat probe, placed by Perdix)
+
+- **Do:** drill, then read the temperature at several depths by day and by night. Find where day and night stop mattering.
+- **Measure:** the heat leaking out of the Moon: slope times conductivity.
+- **Story:** a hole beside the plate gives the wrong slope. Pairs with idea 2.
+- **Real:** Apollo 15 and 17 did this.
+
+### 9. Twinkling (F1 or the Atlas)
+
+- **Do:** a small source flickers through the wind from the Sun and a wide one doesn't. Slide two masts' traces until the flickers line up.
+- **Measure:** solar wind speed, distance over delay.
+- **Real:** the telescope that found the first pulsar was built to study this twinkling. Real stations stand far further apart than five masts in a crater.
+
+### 10. Lightning on Saturn (Atlas)
+
+- **Do:** catch crackles that come and go as one storm turns in and out of view, and fold them.
+- **Measure:** the length of Saturn's day, and when the storm is next in view.
+- **Real:** Voyager and Cassini heard these from close by.
+- **Doubt:** close to Jupiter's storms in how it plays.
+
+### 11. Holes in the Milky Way (F6)
+
+- **Do:** at these low frequencies, clouds of hot gas block the glow behind them. Image one and compare inside the hole with outside.
+- **Measure:** how much of the glow comes from in front of the cloud, and how much from behind.
+- **Story:** a round hole in the noise, and this one is only a cloud.
+
+### 12. Weighing what you can't see (F10)
+
+- **Do:** follow the relay's tone as it passes over. Take out its orbit, and a small wobble is left.
+- **Measure:** extra mass buried under a basin.
+- **Real:** the far side's gravity was first mapped properly with a relay satellite.
+
+### 13. Jupiter's echo (Atlas + recorder)
+
+- **Do:** hear a Jupiter storm twice, straight from the sky and again off a layer below the ground. Slide one copy over the other.
+- **Measure:** the depth of the layer, with no transmitter.
+- **Story:** works while the station is silent, in chapters 8 to 10.
+- **Real:** proposed for looking under the ice of Jupiter's moons.
+
+## Slowing down
+
+Before the quiet watches, chapters 1 to 5 ran straight into each other, and pulsars, planets, Jupiter, bursts and Perdix's finds competed with an order that was always waiting.
+
+### A. Quiet watches between chapters (built, in `src/watch.rs`)
+
+- After a chapter, Earth has nothing for you. The goals strip offers four things to look at, chosen from what the player hasn't tried.
+- Any two of them end the watch, and the next order comes. Never a bare timer. A way to skip a watch (`TURN IN`) was left out for now.
+- After chapter 1: a pulsar, a drive, a planet, a letter. After 2: sunrise on F2, a planet, Jupiter, a letter. After 3: timing, a burst, a drive, a print of F4. After 4: a print of F4, the Earth over the rim, the station's records, Jupiter.
+- Chapters 8 to 10 stay as they are: that silence is already slow. Saves already past a chapter skip its watch.
+
+### B. Instruments wake up one at a time
+
+- New games start with F1, F11 and the archive. The other screens are under dust covers, and each watch uncovers two or three, with one line from Marit about each.
+- Nothing is locked: clicking a cover takes it off.
+
+### C. Exploring pays in story
+
+- Each side measurement gives a line of Marit's log, a remark in Ilse's next letter or a change at the station, as well as a tally.
+- The story never needs them, but it notices them.
+
+### D. Hints that wait
+
+- `HINT` first says where to look, then what to look for, and only the third time what to type.
+
+## The look
+
+Dystopian, futuristic-retro terminal interface. References:
+
+- https://redhg.com/ypsilon14/
+- https://github.com/redhg/phosphor/tree/main
+- https://serotoninronin.github.io/bloom/
+
+## Unlabelled
+
+- `438d872b-594c-81ab-a417-003768327005`: an ID from the first ideas file, with nothing to say what it points to.

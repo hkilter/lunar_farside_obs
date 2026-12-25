@@ -48,6 +48,7 @@ pub struct Progress {
     pub echoes: crate::echoes::Echoes,
     pub creaks: crate::creaks::Creaks,
     pub records: crate::station::Records,
+    pub watch: crate::watch::Watch,
 }
 
 impl Progress {

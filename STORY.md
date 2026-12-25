@@ -443,6 +443,7 @@ every game.
 | Chapter | What to do |
 | --- | --- |
 | 1 | `LIBCOMP ON`, `SLEW 24.42 33.16`, `CALIBRATE TRACKER`, `SLEW 53.24 54.57`, `FOLD 0.7145`. On F1, wait for the lock. Open F11, then `REPLY ALPHA-09` |
+| Between 1 and 5 | A quiet watch after each of the first four chapters. Do any two different things from the list under the tabs, or others like them, and wait 20 seconds. The quickest: lock on to B0329+54 again, `CALIBRATE CLOCK`, `TIME`, and hold; then open F4 while it is locked and `PRINT` |
 | 2 | F7: beta 2.55, gain 1.00. Press CLEAR BUFFER just after the relay sets, and wait |
 | 3 | `DECRYPT`. `SLEW` to the search area, then move toward a higher SNR on F5. `BFO` to its frequency, `AUTOLOCK`, hold for 15 seconds. `REPLY SIGMA-42` |
 | 4 | F9: `QUARANTINE` a CRC-ERR frame by its number. `ROVER GOTO -310 390`, and when it is there `ROVER REPAIR`. `DECRYPT`, `REPLY OMEGA-00` |

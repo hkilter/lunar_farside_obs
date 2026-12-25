@@ -156,6 +156,8 @@ fn newest_save(paths: &[PathBuf]) -> Option<(String, String)> {
             format!("Chapter {late}: {}", story::chapter_name(late))
         } else if snap.progress.message.ending.is_some() {
             "Free observing".into()
+        } else if crate::watch::is_on(&snap.campaign, &snap.progress.watch) {
+            "A quiet watch".into()
         } else {
             format!("Chapter {chapter}: {}", story::chapter_name(chapter))
         };
@@ -655,6 +657,7 @@ impl LunarTerminalApp {
                 self.notify("COMMENDATION", m.name, AMBER);
             }
         }
+        self.update_watch(dt);
         if self.campaign.chapter > self.progress.cards_seen {
             self.progress.cards_seen = self.campaign.chapter;
             self.card = Some(story::chapter_card(self.campaign.chapter));
@@ -764,7 +767,7 @@ impl LunarTerminalApp {
                     self.card = None;
                     self.notices.clear();
                     // Saves from before there was a fifth chapter
-                    if self.campaign.chapter_completed[3] && self.progress.message.ending.is_none() {
+                    if self.campaign.chapter_completed[3] && self.progress.message.ending.is_none() && !self.on_quiet_watch() {
                         self.campaign.chapter = 5;
                         self.campaign.campaign_complete = false;
                     }
@@ -951,14 +954,14 @@ impl LunarTerminalApp {
 
     fn update_events_and_anomalies(&mut self, dt: f32) {
         if self.truth.l2_relay_elevation_deg > 4.0 {
-            if !self.comms.directives[1].received && self.campaign.chapter >= 2 {
+            if !self.comms.directives[1].received && self.campaign.chapter >= 3 {
                 self.comms.directives[1].received = true;
                 self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
                 self.push_log(
                     "COMMS [INCOMING L2]: ENCRYPTED DIRECTIVE DIR-104 RECEIVED — OPEN F11 OR TYPE 'DECRYPT'",
                 );
             }
-            if self.anomaly.stage >= 2 && !self.comms.directives[2].received {
+            if self.anomaly.stage >= 2 && self.campaign.chapter >= 4 && !self.comms.directives[2].received {
                 self.comms.directives[2].received = true;
                 self.comms.cipher_key_unlocked = true;
                 self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
@@ -1072,6 +1075,9 @@ impl LunarTerminalApp {
         }
         if let Some(hint) = self.eclipse_hint() {
             return hint;
+        }
+        if self.on_quiet_watch() {
+            return self.watch_hint();
         }
         let a = &self.truth.anomaly;
         match self.campaign.chapter {
@@ -1257,7 +1263,7 @@ impl LunarTerminalApp {
         self.tutorial = tutorial;
         if finished {
             self.audio_bridge.trigger_cue(UiSoundCue::ConfirmAck);
-            self.push_log("GUIDE: FIRST MISSION COMPLETE — YOUR NEXT GOALS ARE LISTED UNDER THE TABS. OPEN F7 TO BEGIN");
+            self.push_log("GUIDE: FIRST MISSION COMPLETE — WHAT YOU CAN DO NEXT IS LISTED UNDER THE TABS");
         }
 
         let t_base = self.truth.mission_time_sec;
@@ -3898,6 +3904,89 @@ mod tests {
         play_campaign(midnight);
     }
 
+    /// Waits for the end of chapter `after`, then times the calibration star and prints it on F4.
+    fn spend_a_quiet_watch(app: &mut LunarTerminalApp, after: u8) {
+        run_until(app, "a quiet watch", 120.0, |a| a.on_quiet_watch() && a.campaign.chapter == after);
+        for cmd in ["CALIBRATE TRACKER", "SLEW 53.24 54.57", "BFO 14.2", "DM 26.76", "FOLD 0.7145"] {
+            app.execute_command(cmd);
+        }
+        let locked = |a: &LunarTerminalApp| a.locked_target() == Some(crate::timing::REFERENCE);
+        run_until(app, "the calibration star", 90.0, locked);
+        app.execute_command("CALIBRATE CLOCK");
+        run_until(app, "the calibration star again", 90.0, locked);
+        app.execute_command("TIME");
+        run_until(app, "one thing done", 40.0, |a| a.progress.watch.done == ["timing"]);
+        // One thing is not enough, however long it is left.
+        wait(app, 30.0);
+        assert_eq!(app.campaign.chapter, after);
+        run_until(app, "a lock to print", 90.0, locked);
+        let mode = app.inst.mode;
+        app.switch_mode(InstrumentMode::PolarizationScope);
+        app.execute_command("PRINT");
+        app.switch_mode(mode);
+        run_until(app, "the next chapter", 40.0, |a| a.campaign.chapter == after + 1);
+        assert!(!app.on_quiet_watch());
+    }
+
+    #[test]
+    fn test_a_quiet_watch_offers_what_is_new_and_survives_a_save() {
+        for after in 1..=4 {
+            let mut app = night_app(after);
+            app.tutorial.active = false;
+            app.campaign.chapter_completed[after as usize - 1] = true;
+            // This much has been done already, and is not what the watch should suggest first.
+            app.progress.planets.push("GJ 1214 b".into());
+            wait(&mut app, 0.1);
+            assert!(app.on_quiet_watch());
+            assert!(app.card.take().is_some_and(|c| c.kicker == "A QUIET WATCH"));
+            let goals = app.objectives();
+            assert_eq!(goals.len(), 4);
+            assert!(goals.iter().all(|(text, done)| !done && !text.contains("planet")), "{goals:?}");
+            assert!(!app.hint().is_empty());
+
+            // Finding two of one kind is still one thing, and it counts without being suggested.
+            app.progress.planets.push("K2-18 b".into());
+            wait(&mut app, 0.1);
+            app.progress.planets.push("WASP-39 b".into());
+            wait(&mut app, 25.0);
+            assert_eq!(app.progress.watch.done, ["planet"]);
+            assert_eq!(app.objectives().len(), 5);
+
+            let file = temp_file(&format!("watch-{after}.json"));
+            app.save_state_json(file.to_str().unwrap());
+            assert_eq!(newest_save(&[file.clone()]).unwrap().1, "A quiet watch");
+            let mut back = offline_app();
+            back.load_state_json(file.to_str().unwrap());
+            fs::remove_file(&file).unwrap();
+            assert!(back.on_quiet_watch() && back.campaign.chapter == after);
+            assert_eq!(back.progress.watch.done, ["planet"]);
+
+            let ctx = theme::context();
+            for page in ["ROSTER", "UPKEEP", "STORES", "AIRLOCK"] {
+                back.execute_command(&format!("STATION {page}"));
+                draw_frames(&mut back, &ctx, 2);
+            }
+            run_until(&mut back, "the next chapter", 30.0, |a| a.campaign.chapter == after + 1);
+            wait(&mut back, 0.1);
+            assert_eq!(back.progress.cards_seen, after + 1);
+        }
+    }
+
+    #[test]
+    fn test_a_save_from_before_the_watches_goes_straight_on() {
+        let mut app = night_app(3);
+        wait(&mut app, 1.0);
+        let mut old: serde_json::Value = serde_json::from_str(&app.state_json().unwrap()).unwrap();
+        old["progress"].as_object_mut().unwrap().remove("watch");
+        let file = temp_file("before-watches.json");
+        fs::write(&file, old.to_string()).unwrap();
+        let mut back = offline_app();
+        back.load_state_json(file.to_str().unwrap());
+        fs::remove_file(&file).unwrap();
+        wait(&mut back, 1.0);
+        assert!(!back.on_quiet_watch() && back.campaign.chapter == 3);
+    }
+
     fn play_campaign(start: f64) {
         let mut app = offline_app_with(random_anomaly(7));
         app.truth.mission_time_sec = start;
@@ -3906,7 +3995,7 @@ mod tests {
         }
         run_until(&mut app, "relay rise", 300.0, relay_up);
         app.execute_command("REPLY ALPHA-09");
-        run_until(&mut app, "chapter 2", 60.0, |a| a.campaign.chapter == 2);
+        spend_a_quiet_watch(&mut app, 1);
 
         // Small slider errors on either side must not decide the result.
         app.cosmo.fg_spectral_index = 2.553;
@@ -3915,13 +4004,16 @@ mod tests {
         app.cosmo.clear_buffer();
         app.update_simulation(0.03);
         assert_eq!(app.campaign.chapter, 2, "trough found with no data");
-        run_until(&mut app, "chapter 3", 120.0, |a| a.campaign.chapter == 3);
+        assert!(!app.comms.directives[1].received, "an order in the middle of chapter 2");
+        spend_a_quiet_watch(&mut app, 2);
 
+        // The radiators may still be in from a meteor shower, and a warm detector hears nothing.
+        run_until(&mut app, "a cold detector", 200.0, |a| a.facility.radiators_deployed && a.inst.cryo_temp_k < 6.0);
         find_anomaly_from_instruments(&mut app);
         run_until(&mut app, "relay rise", 300.0, relay_up);
         app.execute_command("DECRYPT");
         app.execute_command("REPLY SIGMA-42");
-        run_until(&mut app, "chapter 4", 60.0, |a| a.campaign.chapter == 4);
+        spend_a_quiet_watch(&mut app, 3);
 
         let spoof = |a: &LunarTerminalApp| {
             a.inspector.frames.iter().find(|f| f.spoof_flag).map(|f| f.frame_id)
@@ -3935,7 +4027,7 @@ mod tests {
         run_until(&mut app, "relay rise", 300.0, relay_up);
         app.execute_command("DECRYPT");
         app.execute_command("REPLY OMEGA-00");
-        run_until(&mut app, "chapter 5", 60.0, |a| a.campaign.chapter == 5);
+        spend_a_quiet_watch(&mut app, 4);
 
         app.aim_at_anomaly();
         run_until(&mut app, "whole message", 240.0, |a| {
@@ -3977,7 +4069,7 @@ mod tests {
             run_until(&mut app, step.title, 200.0, |a| a.tutorial.step > idx);
         }
         assert!(!app.tutorial.active);
-        assert_eq!(app.campaign.chapter, 2);
+        assert!(app.on_quiet_watch() && app.campaign.chapter == 1);
         assert!(!app.logs.iter().any(|l| l.contains("ERR:")));
     }
 
@@ -4864,6 +4956,18 @@ mod tests {
         app.on_title = true;
         app.game_started = false;
         shoot("title", &mut app);
+
+        for after in 1..=4 {
+            let mut app = night_app(after);
+            app.tutorial.active = false;
+            app.campaign.chapter_completed[after as usize - 1] = true;
+            wait(&mut app, 0.1);
+            shoot(&format!("watch-card-{after}"), &mut app);
+            app.card = None;
+            app.progress.pulsars.push("B1919+21".into());
+            wait(&mut app, 0.1);
+            shoot(&format!("watch-{after}"), &mut app);
+        }
 
         let mut app = night_app(3);
         app.tutorial.active = false;

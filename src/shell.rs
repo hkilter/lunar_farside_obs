@@ -93,6 +93,9 @@ impl LunarTerminalApp {
             }
             return v;
         }
+        if self.on_quiet_watch() {
+            return self.watch_objectives();
+        }
         match self.campaign.chapter {
             1 => vec![
                 item("Lock on to pulsar B0329+54 (F1)", self.fold.is_locked() && self.inst.angular_separation(53.24, 54.57) < 6.0),
@@ -312,7 +315,11 @@ impl LunarTerminalApp {
                 ui.add_space(4.0);
                 let title = if let Some(late) = self.progress.late_chapter() {
                     format!("{late:02} {}", chapter_name(late).to_uppercase())
-                } else if done { "FREE OBSERVING".to_string() } else { format!("{chapter:02} {}", chapter_name(chapter).to_uppercase()) };
+                } else if done {
+                    "FREE OBSERVING".to_string()
+                } else if self.on_quiet_watch() {
+                    "QUIET WATCH: ANY TWO".to_string()
+                } else { format!("{chapter:02} {}", chapter_name(chapter).to_uppercase()) };
                 ui.label(display(title, 9.5, ink));
                 ui.add_space(8.0);
                 for (text, ok) in self.objectives() {

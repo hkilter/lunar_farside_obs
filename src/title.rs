@@ -215,6 +215,8 @@ impl LunarTerminalApp {
                     format!("Chapter {late}: {}", chapter_name(late))
                 } else if self.progress.message.ending.is_some() {
                     "Free observing".to_string()
+                } else if self.on_quiet_watch() {
+                    "A quiet watch".to_string()
                 } else {
                     format!("Chapter {}: {}", self.campaign.chapter, chapter_name(self.campaign.chapter))
                 };

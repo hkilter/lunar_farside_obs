@@ -43,6 +43,7 @@ mod truth;
 mod tube;
 mod tutorial;
 mod types;
+mod watch;
 mod weather;
 
 use app::LunarTerminalApp;

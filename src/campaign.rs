@@ -115,9 +115,8 @@ impl CampaignManager {
             let sep_ref = inst.angular_separation(53.24, 54.57);
             if sep_ref < 6.0 && fold.is_locked() && comms.directives[0].replied {
                 self.chapter_completed[0] = true;
-                self.chapter = 2;
                 logs_out.push(
-                    "CAMPAIGN [CH.01 COMPLETE]: REFERENCE PULSAR CALIBRATED — ADVANCING TO CH.02 (21-CM DARK AGES)"
+                    "CAMPAIGN [CH.01 COMPLETE]: REFERENCE PULSAR CALIBRATED"
                         .into(),
                 );
             }
@@ -126,9 +125,8 @@ impl CampaignManager {
         if self.chapter == 2 && !self.chapter_completed[1] {
             if cosmo.trough_snr > TROUGH_SIGMA {
                 self.chapter_completed[1] = true;
-                self.chapter = 3;
                 logs_out.push(
-                    "CAMPAIGN [CH.02 COMPLETE]: 21-CM ABSORPTION TROUGH RESOLVED — ADVANCING TO CH.03 (ANOMALY-09)"
+                    "CAMPAIGN [CH.02 COMPLETE]: 21-CM ABSORPTION TROUGH RESOLVED"
                         .into(),
                 );
             }
@@ -137,9 +135,8 @@ impl CampaignManager {
         if self.chapter == 3 && !self.chapter_completed[2] {
             if anomaly_stage >= 2 && comms.directives[1].replied {
                 self.chapter_completed[2] = true;
-                self.chapter = 4;
                 logs_out.push(
-                    "CAMPAIGN [CH.03 COMPLETE]: ANOMALY-09 CHARACTERIZED — ADVANCING TO CH.04 (CONTAINMENT)"
+                    "CAMPAIGN [CH.03 COMPLETE]: ANOMALY-09 CHARACTERIZED"
                         .into(),
                 );
             }
@@ -151,9 +148,8 @@ impl CampaignManager {
                 && comms.directives[2].replied
             {
                 self.chapter_completed[3] = true;
-                self.chapter = 5;
                 logs_out.push(
-                    "CAMPAIGN [CH.04 COMPLETE]: NODE 2 IS BACK AND THE FALSE FRAMES ARE SAFE — ADVANCING TO CH.05 (THE MESSAGE)"
+                    "CAMPAIGN [CH.04 COMPLETE]: NODE 2 IS BACK AND THE FALSE FRAMES ARE SAFE"
                         .into(),
                 );
             }
