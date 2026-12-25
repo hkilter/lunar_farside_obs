@@ -49,6 +49,8 @@ pub struct Progress {
     pub creaks: crate::creaks::Creaks,
     pub records: crate::station::Records,
     pub watch: crate::watch::Watch,
+    /// Screens still under a dust cover. None in games begun before there were any.
+    pub covers: Vec<crate::types::InstrumentMode>,
 }
 
 impl Progress {

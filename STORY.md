@@ -437,7 +437,7 @@ I knocked back straight away.
 
 ## The steps, without the story
 
-`HINT` tells you the next one at any time. The anomaly's place, frequency and beat are different in
+`HINT` helps with the next one at any time, and the third time you ask it gives the whole answer. Screens under a dust cover open with a click. The anomaly's place, frequency and beat are different in
 every game.
 
 | Chapter | What to do |

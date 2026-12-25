@@ -82,7 +82,7 @@ pub struct Ninth {
     /// The six strips from top to bottom, by mast.
     pub order: [u8; 6],
     /// Seconds Perdix has worked on the mast.
-    lifting: f32,
+    pub(crate) lifting: f32,
     /// Hints asked for at the door.
     pub hints: u32,
     /// The six strips are on the board after they have been put in order.

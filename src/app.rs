@@ -77,6 +77,8 @@ pub struct LunarTerminalApp {
     pub seismic_vaults: [VecDeque<f32>; 3],
     pub photometer_buffer: VecDeque<f32>,
     pub scope_trail: VecDeque<[f32; 2]>,
+    /// How many hints each problem has had.
+    pub(crate) hints_given: std::collections::BTreeMap<String, u8>,
     pub logs: VecDeque<String>,
     pub cmd_input: String,
     pub(crate) cmd_history: Vec<String>,
@@ -281,6 +283,7 @@ impl LunarTerminalApp {
             seismic_vaults,
             photometer_buffer,
             scope_trail,
+            hints_given: Default::default(),
             logs,
             cmd_input: String::new(),
             cmd_history: Vec::new(),
@@ -336,6 +339,7 @@ impl LunarTerminalApp {
     }
 
     pub(crate) fn switch_mode(&mut self, mode: InstrumentMode) {
+        self.uncover(mode);
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.tube.change_screen();
@@ -480,6 +484,7 @@ impl LunarTerminalApp {
         new.inst.crt_steady = self.inst.crt_steady;
         new.inst.crt_phosphor = self.inst.crt_phosphor;
         new.last_frame_time = self.last_frame_time;
+        new.progress.covers = crate::covers::all();
         new.autosave_path = self.autosave_path.take();
         // Keep the game being replaced, in case this was a mistake.
         if let Some(path) = new.autosave_path.as_ref().filter(|p| p.exists()) {
@@ -660,7 +665,9 @@ impl LunarTerminalApp {
         self.update_watch(dt);
         if self.campaign.chapter > self.progress.cards_seen {
             self.progress.cards_seen = self.campaign.chapter;
-            self.card = Some(story::chapter_card(self.campaign.chapter));
+            let mut card = story::chapter_card(self.campaign.chapter);
+            card.body.extend(self.uncover_all(crate::covers::wanted(self.campaign.chapter, false)));
+            self.card = Some(card);
         }
         self.since_autosave_sec += dt;
         if self.since_autosave_sec > AUTOSAVE_SEC {
@@ -1069,7 +1076,7 @@ impl LunarTerminalApp {
         }
     }
 
-    fn hint(&self) -> String {
+    pub(crate) fn hint(&self) -> String {
         if let Some(hint) = self.creaks_hint() {
             return hint;
         }
@@ -1800,7 +1807,7 @@ impl LunarTerminalApp {
                 }
             }
             "HINT" => {
-                let hint = self.hint();
+                let hint = self.next_hint();
                 self.push_log(&format!("HINT: {hint}"));
                 self.progress.ninth.hints += (self.progress.ninth.stage == crate::ninth::Stage::Door) as u32;
             }
@@ -3973,6 +3980,72 @@ mod tests {
     }
 
     #[test]
+    fn test_covers_come_off_with_the_story_or_with_a_click() {
+        use InstrumentMode::*;
+        let mut app = offline_app();
+        assert!(app.progress.covers.is_empty(), "covers outside a new game");
+        app.new_game();
+        app.use_live_data = false;
+        app.game_started = true;
+        app.tutorial.active = false;
+        assert_eq!(app.progress.covers.len(), crate::shell::TABS.len() - 3);
+        assert!([VlfRadioArray, CommsUplink, Archive].iter().all(|m| !app.is_covered(*m)));
+
+        // Nothing is locked.
+        let ctx = theme::context();
+        wait(&mut app, 0.1);
+        assert!(app.card.take().is_some_and(|c| c.button == "TAKE THE CHAIR"));
+        click_on(&mut app, &ctx, "POLAR");
+        assert!(app.inst.mode == PolarizationScope && !app.is_covered(PolarizationScope));
+        assert!(app.logs.iter().any(|l| l.contains("COVERS: POLAR")));
+
+        let json = serde_json::to_string(&app.progress).unwrap();
+        let back: story::Progress = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.covers, app.progress.covers);
+
+        // By chapter 5 the story has taken off the rest.
+        for after in 1..=4 {
+            app.campaign.chapter_completed[after as usize - 1] = true;
+            wait(&mut app, 0.1);
+            for x in app.progress.covers.iter() {
+                assert!(!crate::covers::wanted(after, true).contains(x));
+            }
+            app.campaign.chapter = after + 1;
+            app.card = None;
+            wait(&mut app, 0.1);
+            assert!(app.card.is_some());
+        }
+        assert!(app.progress.covers.is_empty(), "{:?}", app.progress.covers);
+    }
+
+    #[test]
+    fn test_hints_give_the_answer_only_the_third_time() {
+        let ask = |a: &mut LunarTerminalApp| {
+            a.execute_command("HINT");
+            a.logs.back().unwrap().clone()
+        };
+        let mut app = night_app(2);
+        let said: Vec<String> = (0..4).map(|_| ask(&mut app)).collect();
+        assert!(said[0].contains("F7") && !said[0].contains("2.55"), "{said:?}");
+        assert!(!said[1].contains("2.55") && said[1] != said[0], "{said:?}");
+        assert!(said[2].contains("2.55") && said[3].contains("2.55"), "{said:?}");
+
+        // Another problem starts from the beginning.
+        app.campaign.chapter = 4;
+        assert!(ask(&mut app).contains("F9"));
+        app.inspector.quarantined_count = 1;
+        assert!(ask(&mut app).contains("F8"));
+
+        // A watch has its own, for whatever is on the screen.
+        let mut app = night_app(1);
+        app.campaign.chapter_completed[0] = true;
+        wait(&mut app, 0.1);
+        app.switch_mode(InstrumentMode::TransitPhotometer);
+        let said: Vec<String> = (0..3).map(|_| ask(&mut app)).collect();
+        assert!(said[0].contains("F3") && !said[1].contains("MEASURE'") && said[2].contains("'MEASURE'"), "{said:?}");
+    }
+
+    #[test]
     fn test_a_save_from_before_the_watches_goes_straight_on() {
         let mut app = night_app(3);
         wait(&mut app, 1.0);
@@ -4956,6 +5029,17 @@ mod tests {
         app.on_title = true;
         app.game_started = false;
         shoot("title", &mut app);
+
+        let mut app = offline_app();
+        app.progress.covers = crate::covers::all();
+        app.progress.cards_seen = 1;
+        app.tutorial.active = false;
+        app.inst.crt_steady = true;
+        wait(&mut app, 12.0);
+        shoot("covers", &mut app);
+        app.campaign.chapter_completed[0] = true;
+        wait(&mut app, 0.1);
+        shoot("covers-off", &mut app);
 
         for after in 1..=4 {
             let mut app = night_app(after);

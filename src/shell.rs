@@ -102,7 +102,7 @@ impl LunarTerminalApp {
                 item("Send REPLY ALPHA-09", replied(0)),
             ],
             2 => vec![
-                item("F7: beta 2.55, gain 1.00", (self.cosmo.fg_spectral_index - 2.55).abs() < 0.02 && (self.cosmo.fg_gain_scale - 1.0).abs() < 0.02),
+                item("Take the Galaxy away (F7)", (self.cosmo.fg_spectral_index - 2.55).abs() < 0.02 && (self.cosmo.fg_gain_scale - 1.0).abs() < 0.02),
                 item("Clear the buffer once the relay sets", self.cosmo.rfi_contamination < RFI_LIMIT),
                 (format!("Find the dip: {:.1} of {TROUGH_SIGMA} sigma", self.cosmo.trough_snr.max(0.0)), false),
             ],
@@ -255,11 +255,16 @@ impl LunarTerminalApp {
                         // Each screen has a key. The one showing is the orange one.
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 42.0), egui::Sense::click());
                         let here = self.inst.mode == mode;
+                        let covered = self.is_covered(mode);
                         let p = ui.painter();
                         let cap = if here { Cap::Orange } else { Cap::Dark };
                         let (face, ink) = keycap(p, rect, cap, resp.hovered(), resp.is_pointer_button_down_on(), true);
-                        p.text(face.left_top() + Vec2::new(7.0, 5.0), Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink.gamma_multiply(0.6));
-                        p.text(face.center_bottom() - Vec2::new(0.0, 6.0), Align2::CENTER_BOTTOM, wide(name), display_font(8.5), ink);
+                        if covered {
+                            crate::covers::paint(p, rect, hotkey, name, resp.hovered());
+                        } else {
+                            p.text(face.left_top() + Vec2::new(7.0, 5.0), Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink.gamma_multiply(0.6));
+                            p.text(face.center_bottom() - Vec2::new(0.0, 6.0), Align2::CENTER_BOTTOM, wide(name), display_font(8.5), ink);
+                        }
                         let alert = match mode {
                             InstrumentMode::Archive => !self.progress.unread.is_empty() || self.progress.letters.unread(),
                             InstrumentMode::CommsUplink => self.comms.directives.iter().any(|d| d.received && !d.decrypted),
@@ -275,6 +280,7 @@ impl LunarTerminalApp {
                         };
                         // A lamp in the corner of the key, which blinks when something is waiting there
                         led(p, face.right_top() + Vec2::new(-10.0, 9.0), RED, alert && blink);
+                        let about = if covered { format!("Under a dust cover. Click to take it off. {about}") } else { about.to_string() };
                         if resp.on_hover_text(about).clicked() {
                             self.switch_mode(mode);
                         }
@@ -581,7 +587,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:"]) {
+    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM

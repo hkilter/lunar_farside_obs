@@ -103,7 +103,7 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 - After chapter 1: a pulsar, a drive, a planet, a letter. After 2: sunrise on F2, a planet, Jupiter, a letter. After 3: timing, a burst, a drive, a print of F4. After 4: a print of F4, the Earth over the rim, the station's records, Jupiter.
 - Chapters 8 to 10 stay as they are: that silence is already slow. Saves already past a chapter skip its watch.
 
-### B. Instruments wake up one at a time
+### B. Instruments wake up one at a time (built, in `src/covers.rs`)
 
 - New games start with F1, F11 and the archive. The other screens are under dust covers, and each watch uncovers two or three, with one line from Marit about each.
 - Nothing is locked: clicking a cover takes it off.
@@ -113,7 +113,7 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 - Each side measurement gives a line of Marit's log, a remark in Ilse's next letter or a change at the station, as well as a tally.
 - The story never needs them, but it notices them.
 
-### D. Hints that wait
+### D. Hints that wait (built, in `src/hints.rs`)
 
 - `HINT` first says where to look, then what to look for, and only the third time what to type.
 

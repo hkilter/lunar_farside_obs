@@ -23,7 +23,11 @@ cargo run --release
 
 The title screen has **Continue**, **New game** and the settings. **Esc** brings it back at any
 time. The game saves itself every minute and when you quit. The first chapter has a step-by-step
-guide; after that, the goals are listed under the tabs and **HINT** tells you what to do next.
+guide; after that, the goals are listed under the tabs and **HINT** helps with what to do next: first
+where to look, then what to look for, and the third time what to type.
+
+A new game starts with most of the screens under dust covers. The story takes them off a few at a time,
+and nothing is locked: click a cover, or press its key, and it comes off.
 
 After each of the first four chapters comes a **quiet watch**: Earth has no orders for you. Four things
 to try are listed under the tabs. Do any two different ones, or anything else that can be measured or
