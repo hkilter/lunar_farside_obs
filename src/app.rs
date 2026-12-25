@@ -29,7 +29,6 @@ use crate::types::{
 };
 use eframe::egui;
 use egui::{Color32, FontId, Key, Pos2, Rect, RichText, Stroke, Vec2};
-use egui_plot::{Line, Plot, PlotPoints};
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 use rand_distr::{Distribution, Normal};
@@ -2196,47 +2195,6 @@ impl LunarTerminalApp {
         theme::recolour(&painter, picture, self.inst.crt_phosphor);
     }
 
-    fn draw_waterfall_sized(&self, ui: &mut egui::Ui, height: f32) {
-        let desired_size = Vec2::new(ui.available_width(), height);
-        let (rect, _response) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
-        let painter = ui.painter_at(rect);
-
-        painter.rect_filled(rect, 0.0, WELL);
-
-        let cols = FFT_SIZE / 2;
-        let rows = self.waterfall_history.len();
-        let cell_w = rect.width() / cols as f32;
-        let cell_h = rect.height() / rows as f32;
-
-        for (r_idx, row) in self.waterfall_history.iter().enumerate() {
-            let age_decay = self
-                .inst
-                .crt_persistence
-                .powf((r_idx as f32) * 0.06)
-                .clamp(0.35, 1.0);
-            let y = rect.top() + r_idx as f32 * cell_h;
-            for (c_idx, &db) in row.iter().enumerate() {
-                let norm = (((db + 42.0) / 32.0) * age_decay).clamp(0.0, 1.0);
-                let color = heat(norm);
-
-                let cell_rect = Rect::from_min_size(
-                    egui::pos2(rect.left() + c_idx as f32 * cell_w, y),
-                    Vec2::new(cell_w.ceil(), cell_h.ceil()),
-                );
-                painter.rect_filled(cell_rect, 0.0, color);
-            }
-        }
-
-        let bfo_x = rect.left() + (self.inst.bfo_freq_mhz / BAND_MHZ) * rect.width();
-        painter.line_segment(
-            [egui::pos2(bfo_x, rect.top()), egui::pos2(bfo_x, rect.bottom())],
-            Stroke::new(1.2, Color32::from_rgba_unmultiplied(120, 245, 160, 200)),
-        );
-
-        self.apply_crt_overlay(&painter, rect);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
-    }
-
     fn draw_polarization_scope(&self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
@@ -3235,68 +3193,8 @@ impl LunarTerminalApp {
 
                     ui.vertical(|ui| {
                         ui.set_width(right_w);
-                        let half_h = ((avail_h - 52.0) * 0.5).max(120.0);
-
-                        ui.label(
-                            RichText::new("SPECTRUM NOW (dB AGAINST MHz)")
-                                .font(FontId::monospace(11.5))
-                                .strong(),
-                        );
-                        let psd_points: PlotPoints = self
-                            .latest_spectrum_db
-                            .iter()
-                            .enumerate()
-                            .map(|(k, &db)| {
-                                let freq_mhz =
-                                    (k as f64 / (FFT_SIZE / 2) as f64) * BAND_MHZ as f64;
-                                [freq_mhz, db as f64]
-                            })
-                            .collect();
-
-                        Plot::new("fft_psd_plot")
-                            .height(half_h)
-                            .include_y(-60.0)
-                            .include_y(-10.0)
-                            .show(ui, |plot_ui| {
-                                plot_ui.line(
-                                    Line::new(psd_points)
-                                        .color(GREEN)
-                                        .width(1.5),
-                                );
-                            });
-
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "PULSE FOLD: PERIOD {:.4}s, {} SAMPLES, {:.2}σ{}",
-                                self.fold.fold_period_sec,
-                                self.fold.total_samples,
-                                self.fold.snr_sigma,
-                                if self.fold.is_locked() {
-                                    " LOCKED"
-                                } else if self.fold.is_ready() {
-                                    ""
-                                } else {
-                                    " ACQUIRING"
-                                }
-                            ))
-                            .font(FontId::monospace(11.5))
-                            .strong(),
-                        );
-                        let fold_points: PlotPoints = self.fold.normalized_profile().into();
-                        Plot::new("epoch_fold_plot")
-                            .height(half_h)
-                            .include_x(0.0)
-                            .include_x(1.0)
-                            .include_y(-0.05)
-                            .include_y(1.1)
-                            .show(ui, |plot_ui| {
-                                plot_ui.line(
-                                    Line::new(fold_points)
-                                        .color(AMBER)
-                                        .width(1.8),
-                                );
-                            });
+                        let (rect, response) = ui.allocate_exact_size(Vec2::new(right_w, avail_h), egui::Sense::hover());
+                        self.draw_analyser(&ui.painter_at(rect), rect, response.hover_pos());
                     });
                 });
             }

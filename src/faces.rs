@@ -1,13 +1,13 @@
-//! The small details of real equipment on the F2, F4 to F7 and F10 screens: scales, reticles, station marks
+//! The small details of real equipment on the F1 to F7 and F10 screens: scales, reticles, station marks
 //! and catalogue stars on the glass, and the labels stuck to the moulding around it.
 
 use crate::app::{LunarTerminalApp, AUTOLOCK_MIN_SNR};
-use crate::instruments::{BlindSearchMatrix, CosmologyPipeline, TROUGH_SIGMA};
+use crate::instruments::{BlindSearchMatrix, CosmologyPipeline, FOLD_LOCK_SIGMA, TROUGH_SIGMA};
 use crate::observatory::wrap_lon;
 use crate::theme::*;
 use crate::timing::MAX_DRIFT_US;
 use crate::recorder::two_turns;
-use crate::types::{InstrumentMode, SCOPE_BRIGHT_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE};
+use crate::types::{InstrumentMode, BAND_MHZ, FFT_SIZE, SCOPE_BRIGHT_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 use std::f32::consts::TAU;
 
@@ -165,66 +165,69 @@ fn round_step(span: f32, parts: f32) -> f32 {
     [1.0, 2.0, 5.0, 10.0].map(|k| k * ten).into_iter().find(|s| *s >= rough * 0.999).unwrap_or(10.0 * ten)
 }
 
-/// A graph ruled in megahertz, with the redshift that hydrogen's line would need along the top.
-struct Graph {
-    r: Rect,
-    y: (f32, f32),
+/// A ruled graph. Either scale may run backwards.
+pub struct Graph {
+    pub r: Rect,
+    pub x: (f32, f32),
+    pub y: (f32, f32),
+}
+
+/// The multiples of `step` between two ends, as whole numbers.
+fn marks(ends: (f32, f32), step: f32) -> std::ops::RangeInclusive<i32> {
+    (ends.0.min(ends.1) / step - 0.001).ceil() as i32..=(ends.0.max(ends.1) / step + 0.001).floor() as i32
+}
+
+/// A number on a scale with this step, with no more decimals than it needs.
+fn on_scale(v: f32, step: f32) -> String {
+    if step >= 1000.0 && v.abs() > 0.5 {
+        return format!("{:.0}k", v / 1000.0);
+    }
+    format!("{v:.*}", (-(step * 1.001).log10().floor()).max(0.0) as usize)
 }
 
 impl Graph {
-    const MHZ: (f32, f32) = (10.0, 28.0);
-
-    fn at(&self, mhz: f32, v: f32) -> Pos2 {
-        let x = (mhz - Self::MHZ.0) / (Self::MHZ.1 - Self::MHZ.0);
-        let y = (v - self.y.0) / (self.y.1 - self.y.0);
-        Pos2::new(self.r.left() + x * self.r.width(), self.r.bottom() - y.clamp(0.0, 1.0) * self.r.height())
+    pub fn at(&self, x: f32, y: f32) -> Pos2 {
+        let part = |v: f32, ends: (f32, f32)| ((v - ends.0) / (ends.1 - ends.0)).clamp(0.0, 1.0);
+        self.r.left_bottom() + Vec2::new(part(x, self.x) * self.r.width(), -part(y, self.y) * self.r.height())
     }
 
-    fn rule(&self, p: &egui::Painter, step: f32) {
-        let (r, tick) = (self.r, Stroke::new(1.0, EDGE));
-        for k in 0..=36 {
-            let mhz = Self::MHZ.0 + k as f32 * 0.5;
-            let x = self.at(mhz, 0.0).x;
-            let long = k % 4 == 0;
-            p.vline(x, r.bottom()..=r.bottom() + if long { 7.0 } else { 4.0 }, tick);
+    /// Ticks and numbers under the graph, with `parts` small steps to each numbered one.
+    pub fn rule_x(&self, p: &egui::Painter, step: f32, parts: i32) {
+        let fine = step / parts as f32;
+        for k in marks(self.x, fine) {
+            let x = self.at(k as f32 * fine, 0.0).x;
+            let long = k % parts == 0;
+            p.vline(x, self.r.bottom()..=self.r.bottom() + if long { 7.0 } else { 4.0 }, Stroke::new(1.0, EDGE));
             if long {
-                p.vline(x, r.y_range(), Stroke::new(1.0, GRID));
-                small(p, Pos2::new(x, r.bottom() + 9.0), Align2::CENTER_TOP, format!("{mhz:.0}"), TEXT);
+                p.vline(x, self.r.y_range(), Stroke::new(1.0, GRID));
+                small(p, Pos2::new(x, self.r.bottom() + 9.0), Align2::CENTER_TOP, on_scale(k as f32 * fine, step), TEXT);
             }
         }
-        for z in [50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 140.0] {
-            let x = self.at(HYDROGEN_MHZ / (1.0 + z), 0.0).x;
-            p.vline(x, r.top() - 6.0..=r.top(), tick);
-            small(p, Pos2::new(x, r.top() - 7.0), Align2::CENTER_BOTTOM, format!("{z:.0}"), DIM);
-        }
-        for k in (self.y.0 / step).round() as i32..=(self.y.1 / step).round() as i32 {
-            let v = k as f32 * step;
-            let y = self.at(Self::MHZ.0, v).y;
-            p.hline(r.x_range(), y, Stroke::new(1.0, GRID));
-            p.hline(r.left() - 6.0..=r.left(), y, tick);
-            let text = if step >= 1000.0 && k != 0 { format!("{:.0}k", v / 1000.0) } else { format!("{v:.0}") };
-            small(p, Pos2::new(r.left() - 9.0, y), Align2::RIGHT_CENTER, text, TEXT);
-        }
-        p.rect_stroke(r, 0.0, tick);
     }
 
-    fn trace(&self, p: &egui::Painter, values: &[f32], stroke: Stroke) {
-        let points = values.iter().enumerate().map(|(i, v)| self.at(CosmologyPipeline::freq_mhz(i), *v)).collect();
-        p.add(egui::Shape::line(points, stroke));
+    pub fn rule_y(&self, p: &egui::Painter, step: f32) {
+        for k in marks(self.y, step) {
+            let y = self.at(self.x.0, k as f32 * step).y;
+            p.hline(self.r.x_range(), y, Stroke::new(1.0, GRID));
+            p.hline(self.r.left() - 6.0..=self.r.left(), y, Stroke::new(1.0, EDGE));
+            small(p, Pos2::new(self.r.left() - 9.0, y), Align2::RIGHT_CENTER, on_scale(k as f32 * step, step), TEXT);
+        }
+        p.rect_stroke(self.r, 0.0, Stroke::new(1.0, EDGE));
     }
 
-    /// The value under the pointer.
-    fn read(&self, p: &egui::Painter, values: &[f32], pointer: Option<Pos2>, unit: &str) {
+    fn trace(&self, p: &egui::Painter, points: &[[f32; 2]], stroke: Stroke) {
+        p.add(egui::Shape::line(points.iter().map(|v| self.at(v[0], v[1])).collect(), stroke));
+    }
+
+    /// The point nearest the pointer, in words.
+    fn read(&self, p: &egui::Painter, points: &[[f32; 2]], pointer: Option<Pos2>, words: impl Fn([f32; 2]) -> String) {
         let Some(pos) = pointer.filter(|pos| self.r.contains(*pos)) else { return };
-        let part = (pos.x - self.r.left()) / self.r.width();
-        let bin = (part * (values.len().max(1) - 1) as f32).round() as usize;
-        let Some(v) = values.get(bin) else { return };
-        let mhz = CosmologyPipeline::freq_mhz(bin);
-        let at = self.at(mhz, *v);
+        let off = |v: &[f32; 2]| (self.at(v[0], v[1]).x - pos.x).abs();
+        let Some(v) = points.iter().min_by(|a, b| off(a).total_cmp(&off(b))) else { return };
+        let at = self.at(v[0], v[1]);
         p.vline(at.x, self.r.y_range(), Stroke::new(1.0, AMBER.gamma_multiply(0.5)));
         p.circle_stroke(at, 4.0, Stroke::new(1.2, AMBER));
-        let text = format!("{mhz:.1} MHz  {v:.0} {unit}");
-        p.text(self.r.right_bottom() - Vec2::new(8.0, 6.0), Align2::RIGHT_BOTTOM, text, FontId::monospace(11.0), AMBER);
+        p.text(self.r.right_bottom() - Vec2::new(8.0, 6.0), Align2::RIGHT_BOTTOM, words(*v), FontId::monospace(11.0), AMBER);
     }
 }
 
@@ -264,8 +267,23 @@ const FIELD_BEAMS: f32 = 2.5;
 /// The width at half height of the spot that CLEAN puts back for each point, in cells.
 const BEAM_CELLS: f32 = 1.25 * 2.355;
 
+/// The levels the waterfall draws darkest and brightest.
+const FAINT_DB: f32 = -42.0;
+const BRIGHT_DB: f32 = -10.0;
 /// The rest frequency of hydrogen's 21-cm line.
 const HYDROGEN_MHZ: f32 = 1420.4;
+
+/// A scale bar in Earths side by side. `radius` is how wide half an Earth is drawn.
+pub fn earths_bar(p: &egui::Painter, right_bottom: Pos2, radius: f32) {
+    let earths = round_step(44.0 / (2.0 * radius), 1.0);
+    let w = earths * 2.0 * radius;
+    let y = right_bottom.y - 13.0;
+    p.hline(right_bottom.x - w..=right_bottom.x, y, Stroke::new(1.5, TEXT));
+    for x in [right_bottom.x - w, right_bottom.x] {
+        p.vline(x, y - 4.0..=y, Stroke::new(1.2, TEXT));
+    }
+    small(p, right_bottom, Align2::RIGHT_BOTTOM, format!("{earths:.0} EARTHS"), TEXT);
+}
 
 /// Embossed plastic tape, stuck to the moulding by somebody who worked here.
 fn tape(p: &egui::Painter, right_top: Pos2, text: &str, color: Color32) {
@@ -282,6 +300,8 @@ impl LunarTerminalApp {
     /// The maker's lettering and the operators' labels, on the moulding and not on the glass.
     pub(crate) fn draw_labels(&self, p: &egui::Painter, glass: Rect) {
         let (name, note, color) = match self.inst.mode {
+            InstrumentMode::VlfRadioArray => ("SPECTROGRAPH   0 TO 30 MHz", "IF IT BLINKS IN TIME, FOLD IT", Color32::from_rgb(120, 78, 24)),
+            InstrumentMode::TransitPhotometer => ("PHOTOMETER   ONE STAR AT A TIME", "WAIT FOR A FEW ORBITS", Color32::from_rgb(30, 84, 84)),
             InstrumentMode::Seismometer => ("SEISMIC RECORDER   3 CHANNELS", "ONE VAULT ALWAYS HEARS IT FIRST", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::PolarizationScope => ("POLARIMETER   LINEAR", "IF IT SCRIBBLES IT'S ONLY SKY", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::BlindSearchMatrix => ("PERIOD SEARCH   1024 TRIALS", "MOVE SLOWLY AND WATCH THE NUMBER", Color32::from_rgb(44, 44, 46)),
@@ -648,6 +668,158 @@ impl LunarTerminalApp {
         }
     }
 
+    /// The radio sky falling past, with its frequency underneath and the colours' strengths beside it.
+    pub(crate) fn draw_waterfall_sized(&self, ui: &mut egui::Ui, height: f32) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        let g = Graph {
+            r: Rect::from_min_max(rect.min + Vec2::new(8.0, 9.0), rect.max - Vec2::new(54.0, 34.0)),
+            x: (0.0, BAND_MHZ),
+            y: (0.0, 1.0),
+        };
+        g.rule_x(&p, 5.0, 5);
+        p.rect_filled(g.r, 0.0, WELL);
+        let cell = Vec2::new(g.r.width() / (FFT_SIZE / 2) as f32, g.r.height() / self.waterfall_history.len().max(1) as f32);
+        let shade_of = |db: f32| ((db - FAINT_DB) / (BRIGHT_DB - FAINT_DB)).clamp(0.0, 1.0);
+        for (r, row) in self.waterfall_history.iter().enumerate() {
+            let fade = self.inst.crt_persistence.powf(r as f32 * 0.06).clamp(0.35, 1.0);
+            for (c, db) in row.iter().enumerate() {
+                let at = g.r.min + Vec2::new(c as f32 * cell.x, r as f32 * cell.y);
+                let level = ((db - FAINT_DB) / (BRIGHT_DB - FAINT_DB) * fade).clamp(0.0, 1.0);
+                p.rect_filled(Rect::from_min_size(at, cell.ceil()).intersect(g.r), 0.0, heat(level));
+            }
+        }
+        p.rect_stroke(g.r, 0.0, Stroke::new(1.0, EDGE));
+        small(&p, g.r.center_bottom() + Vec2::new(0.0, 21.0), Align2::CENTER_TOP, "MHz", DIM);
+
+        // The receiver's pointer
+        let x = g.at(self.inst.bfo_freq_mhz, 0.0).x;
+        p.vline(x, g.r.y_range(), Stroke::new(1.2, Color32::from_rgba_unmultiplied(120, 245, 160, 200)));
+        for (y, d) in [(g.r.top(), -1.0), (g.r.bottom(), 1.0)] {
+            let points = vec![Pos2::new(x, y), Pos2::new(x - 5.0, y + d * 8.0), Pos2::new(x + 5.0, y + d * 8.0)];
+            p.add(egui::Shape::convex_polygon(points, AMBER, Stroke::NONE));
+        }
+
+        // What the colours mean, for the newest line
+        let wedge = Rect::from_min_max(Pos2::new(g.r.right() + 12.0, g.r.top() + 14.0), Pos2::new(g.r.right() + 22.0, g.r.bottom()));
+        let bands = 32;
+        for k in 0..bands {
+            let h = wedge.height() / bands as f32;
+            let at = Pos2::new(wedge.left(), wedge.bottom() - (k + 1) as f32 * h);
+            p.rect_filled(Rect::from_min_size(at, Vec2::new(wedge.width(), h.ceil())), 0.0, heat(k as f32 / (bands - 1) as f32));
+        }
+        p.rect_stroke(wedge, 0.0, Stroke::new(1.0, EDGE));
+        for db in [-40.0, -30.0, -20.0, -10.0] {
+            let y = wedge.bottom() - shade_of(db) * wedge.height();
+            p.hline(wedge.right()..=wedge.right() + 4.0, y, Stroke::new(1.0, EDGE));
+            small(&p, Pos2::new(wedge.right() + 7.0, y), Align2::LEFT_CENTER, format!("{db:.0}"), TEXT);
+        }
+        small(&p, Pos2::new(wedge.left(), g.r.top()), Align2::LEFT_TOP, "dB", DIM);
+    }
+
+    /// The spectrum analyser, and the pulse folded from it.
+    pub(crate) fn draw_analyser(&self, p: &egui::Painter, rect: Rect, pointer: Option<Pos2>) {
+        let half = rect.height() / 2.0;
+        let title = |y: f32, text: &str| p.text(Pos2::new(rect.left(), y), Align2::LEFT_TOP, text, FontId::monospace(11.5), TEXT);
+
+        title(rect.top(), "SPECTRUM NOW (dB AGAINST MHz)");
+        let mhz = |k: usize| k as f32 / (FFT_SIZE / 2) as f32 * BAND_MHZ;
+        let now: Vec<[f32; 2]> = self.latest_spectrum_db.iter().enumerate().map(|(k, db)| [mhz(k), *db]).collect();
+        let peaks: Vec<[f32; 2]> = (0..FFT_SIZE / 2)
+            .map(|k| [mhz(k), self.waterfall_history.iter().filter_map(|row| row.get(k)).copied().fold(-110.0, f32::max)])
+            .collect();
+        let top = peaks.iter().map(|v| v[1]).fold(-10.0, f32::max);
+        let g = Graph {
+            r: Rect::from_min_max(rect.min + Vec2::new(34.0, 20.0), Pos2::new(rect.right() - 10.0, rect.top() + half - 30.0)),
+            x: (0.0, BAND_MHZ),
+            y: (-60.0, (top / 10.0).ceil() * 10.0),
+        };
+        g.rule_x(p, 5.0, 5);
+        g.rule_y(p, 10.0);
+        g.trace(p, &peaks, Stroke::new(1.0, GREEN.gamma_multiply(0.35)));
+        g.trace(p, &now, Stroke::new(1.5, GREEN));
+        let tuned = g.at(self.inst.bfo_freq_mhz, 0.0).x;
+        p.extend(egui::Shape::dashed_line(&[Pos2::new(tuned, g.r.top()), Pos2::new(tuned, g.r.bottom())], Stroke::new(1.0, AMBER.gamma_multiply(0.7)), 4.0, 4.0));
+        small(p, g.r.right_top() + Vec2::new(-6.0, 5.0), Align2::RIGHT_TOP, "FAINT LINE: LOUDEST IN VIEW", DIM);
+        g.read(p, &now, pointer, |v| format!("{:.1} MHz  {:.0} dB", v[0], v[1]));
+
+        let y = rect.top() + half;
+        let f = &self.fold;
+        let state = if f.is_locked() { "LOCKED" } else if f.is_ready() { "" } else { "ACQUIRING" };
+        title(y, &format!("PULSE FOLD: PERIOD {:.4}s, {} SAMPLES, {:.2}σ {state}", f.fold_period_sec, f.total_samples, f.snr_sigma));
+        let g = Graph {
+            r: Rect::from_min_max(Pos2::new(rect.left() + 34.0, y + 20.0), Pos2::new(rect.right() - 10.0, rect.bottom() - 66.0)),
+            x: (0.0, 2.0),
+            y: (-0.08, 1.4),
+        };
+        g.rule_x(p, 0.5, 5);
+        g.rule_y(p, 0.5);
+        let turn: Vec<f32> = f.normalized_profile().iter().map(|v| v[1] as f32).collect();
+        let beats = two_turns(&turn);
+        let last = (beats.len().max(2) - 1) as f32;
+        let trace: Vec<[f32; 2]> = beats.iter().enumerate().map(|(i, v)| [i as f32 / last * 2.0, *v]).collect();
+        g.trace(p, &trace, Stroke::new(1.8, AMBER));
+        small(p, g.r.right_top() + Vec2::new(-6.0, 5.0), Align2::RIGHT_TOP, "TURNS OF THE STAR. THE SAME BEAT TWICE", DIM);
+        g.read(p, &trace, pointer, |v| format!("{:.2} TURNS  {:.3} s", v[0], v[0] * f.fold_period_sec));
+
+        let gauge = Rect::from_min_size(Pos2::new(g.r.left(), rect.bottom() - 26.0), Vec2::new(g.r.width(), 8.0));
+        small(p, gauge.left_top() - Vec2::new(0.0, 5.0), Align2::LEFT_BOTTOM, "STRENGTH OF THE BEAT, IN SIGMAS. PAST THE MARK IT LOCKS", DIM);
+        bar_gauge(p, gauge, f.snr_sigma, 5.0, 1.0, Some(FOLD_LOCK_SIGMA), if f.is_locked() { GREEN } else { AMBER });
+    }
+
+    /// The light of a star: every orbit on top of the last, and the light arriving now.
+    pub(crate) fn draw_light(&self, p: &egui::Painter, rect: Rect, pointer: Option<Pos2>) {
+        let hunt = &self.progress.hunt;
+        let depth = hunt.target().depth() * 100.0;
+        let ends = |points: &[[f32; 2]], lo: f32, hi: f32| (points.iter().map(|v| v[1]).fold(lo, f32::min), points.iter().map(|v| v[1]).fold(hi, f32::max));
+        let split = rect.top() + rect.height() * 0.64;
+
+        let folded: Vec<[f32; 2]> = hunt.folded().iter().map(|v| [v[0] as f32, v[1] as f32 * 100.0]).collect();
+        let g = Graph {
+            r: Rect::from_min_max(rect.min + Vec2::new(46.0, 16.0), Pos2::new(rect.right() - 12.0, split - 38.0)),
+            x: (0.0, 1.0),
+            y: ends(&folded, 100.0 - depth * 1.7, 100.0 + depth * 0.7),
+        };
+        small(p, Pos2::new(g.r.left(), rect.top()), Align2::LEFT_TOP, "PERCENT OF FULL LIGHT", DIM);
+        g.rule_x(p, 0.1, 5);
+        g.rule_y(p, round_step(g.y.1 - g.y.0, 8.0));
+        small(p, g.r.center_bottom() + Vec2::new(0.0, 22.0), Align2::CENTER_TOP, "PART OF ONE ORBIT", DIM);
+        for v in &folded {
+            p.circle_filled(g.at(v[0], v[1]), 2.3, BLUE);
+        }
+        // The player's line, and its depth marked off as on a drawing
+        let guess = 100.0 - hunt.guess_depth * 100.0;
+        let (full, floor) = (g.at(0.0, 100.0).y, g.at(0.0, guess).y);
+        p.extend(egui::Shape::dashed_line(&[Pos2::new(g.r.left(), full), Pos2::new(g.r.right(), full)], Stroke::new(1.0, DIM), 6.0, 5.0));
+        p.hline(g.r.x_range(), floor, Stroke::new(1.8, AMBER));
+        let x = g.at(0.1, 0.0).x;
+        p.vline(x, full..=floor, Stroke::new(1.0, AMBER));
+        if floor - full > 12.0 {
+            for (y, d) in [(full, 1.0), (floor, -1.0)] {
+                for side in [-3.0, 3.0] {
+                    p.line_segment([Pos2::new(x, y), Pos2::new(x + side, y + d * 5.0)], Stroke::new(1.0, AMBER));
+                }
+            }
+        }
+        small(p, Pos2::new(x + 7.0, floor + 5.0), Align2::LEFT_TOP, format!("{:.3}% DEEP", hunt.guess_depth * 100.0), AMBER);
+        g.read(p, &folded, pointer, |v| format!("{:.2} OF AN ORBIT  {:.3}%", v[0], v[1]));
+
+        let live = if self.truth.is_day() { "LIVE. DAYTIME: SCATTERED SUNLIGHT ADDS NOISE" } else { "LIVE. NIGHT: BEST CONDITIONS" };
+        p.text(Pos2::new(rect.left(), split), Align2::LEFT_TOP, live, FontId::monospace(10.5), DIM);
+        let raw: Vec<[f32; 2]> = self.photometer_buffer.iter().enumerate().map(|(i, v)| [i as f32, v * 100.0]).collect();
+        let g = Graph {
+            r: Rect::from_min_max(Pos2::new(rect.left() + 46.0, split + 20.0), rect.max - Vec2::new(12.0, 8.0)),
+            x: (0.0, raw.len().max(2) as f32 - 1.0),
+            y: ends(&raw, 98.0, 100.6),
+        };
+        small(p, Pos2::new(g.r.right(), split + 2.0), Align2::RIGHT_TOP, "NEWEST AT THE RIGHT", DIM);
+        for k in 1..10 {
+            p.vline(g.r.left() + g.r.width() * k as f32 / 10.0, g.r.y_range(), Stroke::new(1.0, GRID));
+        }
+        g.rule_y(p, round_step(g.y.1 - g.y.0, 6.0));
+        g.trace(p, &raw, Stroke::new(1.2, BLUE));
+    }
+
     /// The hydrogen receiver: the whole sky, what is left without the Galaxy, and how sure it is.
     pub(crate) fn draw_hydrogen(&self, p: &egui::Painter, rect: Rect, pointer: Option<Pos2>) {
         let s = &self.cosmo;
@@ -657,7 +829,19 @@ impl LunarTerminalApp {
                 Pos2::new(rect.left() + k * half + 46.0, rect.top() + 46.0),
                 Pos2::new(rect.left() + (k + 1.0) * half - 14.0, rect.bottom() - 76.0),
             ),
+            x: (10.0, 28.0),
             y,
+        };
+        let points = |values: &[f32]| -> Vec<[f32; 2]> { values.iter().enumerate().map(|(i, v)| [CosmologyPipeline::freq_mhz(i), *v]).collect() };
+        // Along the top, the redshift that hydrogen's line would need to land there
+        let rule = |g: &Graph, step: f32| {
+            g.rule_x(p, 2.0, 4);
+            g.rule_y(p, step);
+            for z in [50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 140.0] {
+                let x = g.at(HYDROGEN_MHZ / (1.0 + z), 0.0).x;
+                p.vline(x, g.r.top() - 6.0..=g.r.top(), Stroke::new(1.0, EDGE));
+                small(p, Pos2::new(x, g.r.top() - 7.0), Align2::CENTER_BOTTOM, format!("{z:.0}"), DIM);
+            }
         };
         let title = |g: &Graph, text: &str| {
             p.text(Pos2::new(g.r.left(), rect.top() + 6.0), Align2::LEFT_TOP, text, FontId::monospace(10.5), TEXT);
@@ -675,17 +859,19 @@ impl LunarTerminalApp {
         let (lo, hi, step) = fit(&s.raw_sky_k, 0.0, 1000.0);
         let sky = graph(0.0, (lo, hi));
         title(&sky, "THE GALAXY, IN THE WAY (KELVIN)");
-        sky.rule(p, step);
-        sky.trace(p, &s.raw_sky_k, Stroke::new(1.6, RED));
-        sky.read(p, &s.raw_sky_k, pointer, "K");
+        rule(&sky, step);
+        let raw = points(&s.raw_sky_k);
+        sky.trace(p, &raw, Stroke::new(1.6, RED));
+        sky.read(p, &raw, pointer, |v| format!("{:.1} MHz  {:.0} K", v[0], v[1]));
 
         let (lo, hi, step) = fit(&s.residual_mk, -260.0, 160.0);
         let left = graph(1.0, (lo, hi));
         title(&left, "WHAT IS LEFT (mK). LOOK FOR A DIP");
-        left.rule(p, step);
+        rule(&left, step);
         let zero = |mhz: f32| left.at(mhz, 0.0);
         p.extend(egui::Shape::dashed_line(&[zero(10.0), zero(28.0)], Stroke::new(1.0, DIM), 6.0, 5.0));
-        left.trace(p, &s.residual_mk, Stroke::new(1.6, GREEN));
+        let residual = points(&s.residual_mk);
+        left.trace(p, &residual, Stroke::new(1.6, GREEN));
         // How far noise alone throws a point, drawn to the graph's own scale
         let noise = s.noise_mk(self.inst.cryo_temp_k);
         let bar = noise / (hi - lo) * left.r.height();
@@ -697,7 +883,7 @@ impl LunarTerminalApp {
             }
         }
         small(p, at - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, format!("NOISE ±{noise:.0}"), AMBER);
-        left.read(p, &s.residual_mk, pointer, "mK");
+        left.read(p, &residual, pointer, |v| format!("{:.1} MHz  {:.0} mK", v[0], v[1]));
 
         let gauge = |g: &Graph, name: &str| {
             let y = rect.bottom() - 30.0;
@@ -795,6 +981,14 @@ mod tests {
         for (q, deg) in [([1.0, 0.0], 0.0), ([0.0, 1.0], 45.0), ([-1.0, 0.0], 90.0), ([0.0, -1.0], 135.0)] {
             assert!((angle_deg(q) - deg).abs() < 0.01, "{q:?}");
         }
+    }
+
+    #[test]
+    fn a_scale_may_run_backwards_and_shows_no_spare_decimals() {
+        let g = Graph { r: Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)), x: (0.0, 10.0), y: (2.0, 0.0) };
+        assert_eq!((g.at(5.0, 0.0), g.at(5.0, 2.0)), (Pos2::new(50.0, 0.0), Pos2::new(50.0, 100.0)));
+        assert_eq!(marks(g.y, 0.5), 0..=4);
+        assert_eq!([on_scale(0.5, 0.5), on_scale(99.8, 0.2), on_scale(5.0, 1.0), on_scale(20_000.0, 10_000.0)], ["0.5", "99.8", "5", "20k"]);
     }
 
     #[test]

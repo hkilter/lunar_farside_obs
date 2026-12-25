@@ -7,6 +7,7 @@ use crate::app::LunarTerminalApp;
 use crate::audio::UiSoundCue;
 use crate::story::Card;
 use crate::theme::*;
+use crate::faces::Graph;
 use crate::types::{InstrumentMode, BAND_MHZ};
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use rand::Rng;
@@ -243,6 +244,11 @@ impl LunarTerminalApp {
         ui.label(mono("FROZEN BUFFER, EARLIEST AT THE TOP, 4-30 MHz", 11.5, TEXT).strong());
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), (height - 96.0).max(120.0)), egui::Sense::hover());
         let p = ui.painter_at(rect);
+        let g = Graph { r: Rect::from_min_max(rect.min + Vec2::new(38.0, 6.0), rect.max - Vec2::new(8.0, 24.0)), x: (FLOOR_MHZ, BAND_MHZ), y: (WINDOW_SEC, 0.0) };
+        g.rule_x(&p, 5.0, 5);
+        g.rule_y(&p, 0.5);
+        p.text(rect.left_bottom(), egui::Align2::LEFT_BOTTOM, "s, MHz", egui::FontId::monospace(9.5), DIM);
+        let rect = g.r;
         const COLS: usize = 104;
         const ROWS: usize = 56;
         let cell = Vec2::new(rect.width() / COLS as f32, rect.height() / ROWS as f32);
@@ -253,7 +259,7 @@ impl LunarTerminalApp {
                 let noise = 0.14 + 0.24 * scatter((held.index * 9973 + r * COLS + c) as u32);
                 let on = (t - LEAD_SEC - delay_sec(b.dm, mhz_at(c as f32 + 0.5))).abs() < 0.04;
                 let at = rect.min + Vec2::new(c as f32 * cell.x, r as f32 * cell.y);
-                p.rect_filled(Rect::from_min_size(at, cell.ceil()), 0.0, heat(noise + if on { 0.5 } else { 0.0 }));
+                p.rect_filled(Rect::from_min_size(at, cell.ceil()).intersect(rect), 0.0, heat(noise + if on { 0.5 } else { 0.0 }));
             }
         }
         let curve: Vec<Pos2> = (0..=COLS)
@@ -267,7 +273,8 @@ impl LunarTerminalApp {
 
         ui.label(prose("Low notes arrive late: the gas on the way holds them back. Bend the green curve until it lies on the sweep.", 14.0, TEXT));
         ui.horizontal(|ui| {
-            ui.spacing_mut().slider_width = 260.0;
+            // The box, the word and the two buttons need the rest of the row.
+            ui.spacing_mut().slider_width = (ui.available_width() - 285.0).clamp(80.0, 260.0);
             ui.add(egui::Slider::new(&mut held.guess_dm, DIAL).text("DISPERSION").fixed_decimals(0));
             self.progress.bursts.held = Some(held);
             if ui.button(mono("RECORD", 12.0, AMBER)).clicked() {

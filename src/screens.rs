@@ -302,38 +302,8 @@ impl LunarTerminalApp {
         {
             let ui = &mut left;
             ui.label(mono(format!("BRIGHTNESS OF {}: {:.1} ORBITS LAID ON TOP OF EACH OTHER", star.name, self.progress.hunt.orbits()), 11.5, TEXT));
-            let folded = self.progress.hunt.folded();
-            let guess = 1.0 - self.progress.hunt.guess_depth as f64;
-            let h = (main.height() - 60.0) * 0.64;
-            Plot::new("folded_transit")
-                .height(h)
-                .include_y(1.0 - star.depth() as f64 * 1.7)
-                .include_y(1.0 + star.depth() as f64 * 0.7)
-                .include_x(0.0)
-                .include_x(1.0)
-                .allow_drag(false)
-                .allow_zoom(false)
-                .allow_scroll(false)
-                .show(ui, |pu| {
-                    pu.points(Points::new(PlotPoints::from(folded)).radius(2.3).color(BLUE));
-                    pu.hline(HLine::new(1.0).color(EDGE));
-                    pu.hline(HLine::new(guess).color(AMBER).width(1.8));
-                });
-            ui.label(mono(
-                if self.truth.is_day() { "LIVE. DAYTIME: SCATTERED SUNLIGHT ADDS NOISE" } else { "LIVE. NIGHT: BEST CONDITIONS" },
-                10.5,
-                DIM,
-            ));
-            let raw: PlotPoints = self.photometer_buffer.iter().enumerate().map(|(i, &v)| [i as f64, v as f64]).collect();
-            Plot::new("raw_transit")
-                .height((main.height() - h - 52.0).max(60.0))
-                .show_x(false)
-                .include_y(0.98)
-                .include_y(1.005)
-                .allow_drag(false)
-                .allow_zoom(false)
-                .allow_scroll(false)
-                .show(ui, |pu| pu.line(Line::new(raw).color(BLUE).width(1.2)));
+            let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+            self.draw_light(&ui.painter_at(rect), rect, response.hover_pos());
         }
 
         let ui = &mut side;
@@ -349,25 +319,27 @@ impl LunarTerminalApp {
                 }
             });
             // Star and planet to scale
-            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 138.0), egui::Sense::hover());
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 166.0), egui::Sense::hover());
             let p = ui.painter_at(r);
             p.rect_filled(r, 0.0, WELL);
             let star_r = 56.0;
+            let middle = r.center() - Vec2::new(0.0, 9.0);
             let hue = match star.star_radius_suns {
                 s if s > 0.9 => Color32::from_rgb(255, 226, 170),
                 s if s > 0.3 => Color32::from_rgb(255, 160, 100),
                 _ => Color32::from_rgb(236, 104, 72),
             };
             for (grow, a) in [(1.28, 0.06), (1.14, 0.14), (1.0, 1.0)] {
-                p.circle_filled(r.center(), star_r * grow, hue.gamma_multiply(a));
+                p.circle_filled(middle, star_r * grow, hue.gamma_multiply(a));
             }
             let phase = crate::truth::phase_at(self.truth.mission_time_sec, 20.0);
             let guessed = star.planet_radius_for(self.progress.hunt.guess_depth);
             let planet_r = guessed / (star.star_radius_suns * 109.1) * star_r;
-            let x = r.center().x + (phase - 0.5) / 0.0775 * star_r;
-            p.circle_filled(Pos2::new(x, r.center().y + 10.0), planet_r.max(0.8), Color32::from_rgb(12, 12, 18));
-            p.circle_stroke(Pos2::new(x, r.center().y + 10.0), planet_r.max(0.8), Stroke::new(0.8, DIM));
+            let x = middle.x + (phase - 0.5) / 0.0775 * star_r;
+            p.circle_filled(Pos2::new(x, middle.y + 10.0), planet_r.max(0.8), Color32::from_rgb(12, 12, 18));
+            p.circle_stroke(Pos2::new(x, middle.y + 10.0), planet_r.max(0.8), Stroke::new(0.8, DIM));
             p.text(r.left_bottom() + Vec2::new(6.0, -5.0), Align2::LEFT_BOTTOM, "to scale, with your measurement", FontId::proportional(10.5), DIM);
+            crate::faces::earths_bar(&p, r.right_bottom() - Vec2::new(8.0, 5.0), star_r / (star.star_radius_suns * 109.1));
 
             ui.label(prose("The planet blocks a little light each time it crosses. Move the amber line to the floor of the dip.", 14.0, TEXT));
             let mut percent = self.progress.hunt.guess_depth * 100.0;
