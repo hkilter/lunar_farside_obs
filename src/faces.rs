@@ -1,4 +1,4 @@
-//! The small details of real equipment on the F1 to F8, F10 and Atlas screens: scales, reticles, station marks
+//! The small details of real equipment on the F1 to F11 and Atlas screens: scales, reticles, station marks
 //! and catalogue stars on the glass, and the labels stuck to the moulding around it.
 
 use crate::app::{LunarTerminalApp, AUTOLOCK_MIN_SNR};
@@ -437,6 +437,8 @@ impl LunarTerminalApp {
             InstrumentMode::Cosmology21Cm => ("21-CM RECEIVER   10 TO 28 MHz", "KEEP IT COLD AND LEAVE IT ALONE", Color32::from_rgb(38, 72, 88)),
             InstrumentMode::RoverTelemetry => ("ROVER CONTROL   PERDIX", "DON'T LET HIM RUN FLAT", Color32::from_rgb(112, 52, 30)),
             InstrumentMode::PulsarAtlas => ("STAR ATLAS   THIRTEEN PULSARS", "THE SLOW ONES NEED LONGER", Color32::from_rgb(52, 56, 100)),
+            InstrumentMode::FrameInspector => ("PACKET MONITOR   32 BYTES A LINE", "OURS ALWAYS ADD UP", Color32::from_rgb(96, 36, 44)),
+            InstrumentMode::CommsUplink => ("EARTH LINK   VIA L2 RELAY", "NO RELAY, NO EARTH", Color32::from_rgb(34, 66, 104)),
             InstrumentMode::AstrometryClock => ("RUBIDIUM CLOCK   STAR TRACKER", "RUNS FAST - SET IT BEFORE YOU TIME", Color32::from_rgb(120, 34, 30)),
             _ => return,
         };
@@ -928,6 +930,121 @@ impl LunarTerminalApp {
             let at = rect.min + Vec2::new(8.0, 4.0 + k as f32 * 44.0);
             small(&p, at, Align2::LEFT_TOP, name, DIM);
             bar_gauge(&p, Rect::from_min_size(at + Vec2::new(0.0, 14.0), Vec2::new(rect.width() - 24.0, 8.0)), value, full, step, None, color);
+        }
+    }
+
+    /// The newest packet as it comes down the wire, with its parts marked off.
+    pub(crate) fn draw_packet_bits(&self, ui: &mut egui::Ui) {
+        let Some(frame) = self.inspector.frames.back() else { return };
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        let r = Rect::from_min_max(rect.min + Vec2::new(4.0, 24.0), rect.max - Vec2::new(4.0, 26.0));
+        let title = format!("PACKET {} ON THE WIRE, 256 BITS", frame.frame_id);
+        small(&p, rect.left_top() + Vec2::new(4.0, 6.0), Align2::LEFT_TOP, title, DIM);
+        let bit_w = r.width() / 256.0;
+        let level = |k: usize| if frame.bytes[k / 8] >> (7 - k % 8) & 1 == 1 { r.top() + 4.0 } else { r.bottom() - 6.0 };
+        for byte in 0..=32 {
+            let x = r.left() + byte as f32 * 8.0 * bit_w;
+            p.vline(x, r.y_range(), Stroke::new(1.0, GRID));
+        }
+        let mut wave = Vec::with_capacity(512);
+        for k in 0..256 {
+            for x in [k, k + 1] {
+                wave.push(Pos2::new(r.left() + x as f32 * bit_w, level(k)));
+            }
+        }
+        let fits = frame.computed_crc == frame.packet_crc;
+        p.add(egui::Shape::line(wave, Stroke::new(1.2, if fits { GREEN } else { RED })));
+        for (from, to, name) in [(0, 2, "MARK"), (2, 6, "NUMBER"), (6, 10, "CLOCK"), (10, 30, "DATA"), (30, 32, "SUM")] {
+            let x = |byte: usize| r.left() + byte as f32 * 8.0 * bit_w;
+            let (a, b, y) = (x(from) + 2.0, x(to) - 2.0, r.bottom() + 6.0);
+            p.hline(a..=b, y, Stroke::new(1.0, AMBER));
+            for end in [a, b] {
+                p.vline(end, y - 4.0..=y, Stroke::new(1.0, AMBER));
+            }
+            small(&p, Pos2::new((a + b) / 2.0, y + 4.0), Align2::CENTER_TOP, name, TEXT);
+        }
+    }
+
+    /// Where the two spacecraft are in the sky, and when the relay comes and goes.
+    pub(crate) fn draw_passes(&self, p: &egui::Painter, rect: Rect, lro_deg: f32) {
+        let low = 96.0_f32.max(rect.height() * 0.27);
+        let dial = Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.bottom() - low - 18.0));
+        let c = Pos2::new(dial.center().x.floor() + 0.5, dial.center().y.floor() + 0.5);
+        let rad = (dial.width().min(dial.height()) * 0.5 - 24.0).max(24.0);
+        for up in [0.0, 30.0, 60.0] {
+            let r = (90.0 - up) / 90.0 * rad;
+            p.circle_stroke(c, r, Stroke::new(if up == 0.0 { 1.3 } else { 0.85 }, if up == 0.0 { EDGE } else { GRID }));
+            small(p, c + Vec2::new(4.0, -r - 1.0), Align2::LEFT_BOTTOM, format!("{up:.0}°"), DIM);
+        }
+        for d in [Vec2::X, Vec2::Y] {
+            p.line_segment([c - d * rad, c + d * rad], Stroke::new(1.0, GRID));
+        }
+        for deg in (0..360).step_by(10) {
+            let out = Vec2::angled((deg as f32).to_radians());
+            p.line_segment([c + out * rad, c + out * (rad + if deg % 30 == 0 { 8.0 } else { 4.0 })], Stroke::new(1.0, EDGE));
+        }
+        small(p, dial.left_bottom() + Vec2::new(12.0, -4.0), Align2::LEFT_BOTTOM, "OUTER RING: THE HORIZON", DIM);
+        // Things below the horizon wait just outside it.
+        let at = |up: f32, turn: f32| c + Vec2::new(turn.cos(), -turn.sin()) * ((90.0 - up.clamp(-8.0, 90.0)) / 90.0 * rad);
+        let t = self.truth.mission_time_sec;
+        let tau = std::f64::consts::TAU;
+        let relay_turn = |t: f64| 2.1 - (t * 0.015).rem_euclid(tau) as f32;
+
+        let relay = self.truth.l2_relay_elevation_deg;
+        let dark = self.progress.eclipse.relay_is_dark() || self.is_off(crate::seventh::RELAY);
+        if !dark {
+            // The rest of this pass, or the whole of the next one
+            let up: Vec<f64> = (0..150).map(|k| k as f64 * 2.0).skip_while(|s| self.truth.relay_elevation_in(*s) <= 0.0).take_while(|s| self.truth.relay_elevation_in(*s) > 0.0).collect();
+            let road: Vec<Pos2> = up.iter().map(|s| at(self.truth.relay_elevation_in(*s), relay_turn(t + s))).collect();
+            p.extend(egui::Shape::dashed_line(&road, Stroke::new(1.0, GREEN.gamma_multiply(0.6)), 4.0, 4.0));
+        }
+        let lro = at(lro_deg, (t * 0.03).rem_euclid(tau) as f32 + 0.6);
+        let l2 = at(relay, relay_turn(t));
+        for (pos, name, up, color) in [(lro, "LRO", lro_deg, if lro_deg > 0.0 { BLUE } else { RED }), (l2, "L2-SAT", relay, if relay > 0.0 { GREEN } else { AMBER })] {
+            // A spacecraft: a box with two panels
+            p.rect_filled(Rect::from_center_size(pos, Vec2::splat(5.0)), 0.0, color);
+            for side in [-7.0, 7.0] {
+                p.rect_stroke(Rect::from_center_size(pos + Vec2::new(side, 0.0), Vec2::new(7.0, 4.0)), 0.0, Stroke::new(1.0, color));
+            }
+            let left = pos.x > c.x + rad * 0.4;
+            let (dx, align) = if left { (-14.0, Align2::RIGHT_CENTER) } else { (14.0, Align2::LEFT_CENTER) };
+            p.text(pos + Vec2::new(dx, -7.0), align, format!("{name} ({up:+.1}°)"), FontId::monospace(10.0), color);
+        }
+
+        let g = Graph {
+            r: Rect::from_min_max(Pos2::new(rect.left() + 38.0, rect.bottom() - low + 4.0), rect.max - Vec2::new(14.0, 34.0)),
+            x: (0.0, 300.0),
+            y: (-50.0, 50.0),
+        };
+        small(p, Pos2::new(g.r.left(), g.r.top() - 4.0), Align2::LEFT_BOTTOM, "RELAY FORECAST, DEGREES UP", DIM);
+        g.rule_x(p, 60.0, 6);
+        g.rule_y(p, 25.0);
+        small(p, g.r.center_bottom() + Vec2::new(0.0, 21.0), Align2::CENTER_TOP, "SECONDS FROM NOW", DIM);
+        p.line_segment([g.at(0.0, 0.0), g.at(300.0, 0.0)], Stroke::new(1.2, EDGE));
+        if dark {
+            p.rect_filled(Rect::from_center_size(g.at(150.0, 25.0), Vec2::new(200.0, 13.0)), 0.0, WELL);
+            p.text(g.at(150.0, 25.0), Align2::CENTER_CENTER, "NO FORECAST. THE RELAY IS DARK", FontId::monospace(10.5), RED);
+            return;
+        }
+        for k in 0..150 {
+            let s = k as f64 * 2.0;
+            let (a, b) = (self.truth.relay_elevation_in(s), self.truth.relay_elevation_in(s + 2.0));
+            let up = a > 0.0;
+            p.line_segment([g.at(s as f32, a), g.at(s as f32 + 2.0, b)], Stroke::new(1.5, if up { GREEN } else { AMBER }));
+            if up != (b > 0.0) {
+                let (word, color) = if up { ("SETS", AMBER) } else { ("RISES", GREEN) };
+                let x = g.at(s as f32 + 1.0, 0.0);
+                p.circle_filled(x, 2.5, color);
+                // On the side of the crossing that the curve leaves empty
+                let (dx, dy, align) = match up {
+                    true if x.x > g.r.right() - 70.0 => (-6.0, 4.0, Align2::RIGHT_TOP),
+                    true => (6.0, -3.0, Align2::LEFT_BOTTOM),
+                    false if x.x > g.r.right() - 70.0 => (-6.0, -3.0, Align2::RIGHT_BOTTOM),
+                    false => (6.0, 4.0, Align2::LEFT_TOP),
+                };
+                small(p, x + Vec2::new(dx, dy), align, format!("{word} {:.0} s", s + 1.0), color);
+            }
         }
     }
 

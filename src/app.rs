@@ -2656,8 +2656,16 @@ impl LunarTerminalApp {
                 .color(DIM),
         );
 
+        ui.label(theme::mono(
+            format!("{:<6}{:<9}{:<8}{:<6}| {:<12}| {:<12}| {:<60}| {:<6} OURS", "NO.", "FROM", "", "MARK", "NUMBER", "CLOCK", "DATA", "SUM"),
+            10.0,
+            DIM,
+        ));
         let mut quarantine_target = None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        let room = ui.available_height();
+        // Eighteen packets need this much. What is left under them is for the newest one.
+        let bits = room > 525.0;
+        egui::ScrollArea::vertical().max_height(if bits { room - 102.0 } else { room }).show(ui, |ui| {
             for f in self.inspector.frames.iter().rev() {
                 let crc_ok = f.computed_crc == f.packet_crc;
                 let row_col = if f.quarantined {
@@ -2670,7 +2678,7 @@ impl LunarTerminalApp {
 
                 let mut hex_str = String::with_capacity(96);
                 for (idx, b) in f.bytes.iter().enumerate() {
-                    if idx == 2 || idx == 10 || idx == 30 {
+                    if idx == 2 || idx == 6 || idx == 10 || idx == 30 {
                         hex_str.push_str("| ");
                     }
                     hex_str.push_str(&format!("{:02X} ", b));
@@ -2682,17 +2690,16 @@ impl LunarTerminalApp {
                     } else if !crc_ok {
                         "[FALSE]"
                     } else {
-                        "[OK]    "
+                        "[OK]"
                     };
                     ui.label(
                         RichText::new(format!(
-                            "#{} {:<8} {} {} {:04X}/{:04X}",
+                            "{:<6}{:<9}{:<8}{} {:04X}",
                             f.frame_id,
                             f.subsystem,
                             status_tag,
                             hex_str,
-                            f.computed_crc,
-                            f.packet_crc
+                            f.computed_crc
                         ))
                         .font(FontId::monospace(10.0))
                         .color(row_col),
@@ -2708,6 +2715,10 @@ impl LunarTerminalApp {
                 });
             }
         });
+
+        if bits {
+            self.draw_packet_bits(ui);
+        }
 
         if let Some(id) = quarantine_target {
             self.execute_command(&format!("QUARANTINE {}", id));
@@ -2871,7 +2882,7 @@ impl LunarTerminalApp {
 
                                     ui.add_space(3.0);
                                     let body_text = if !d.received {
-                                        "[NO CARRIER — ADVANCE CAMPAIGN OR ANOMALY STAGE]"
+                                        "[NO CARRIER. NOTHING ON THIS CHANNEL YET]"
                                     } else if d.decrypted {
                                         d.decrypted_text.as_str()
                                     } else {
@@ -2936,7 +2947,7 @@ impl LunarTerminalApp {
             ui.vertical(|ui| {
                 ui.set_width(right_w);
                 ui.label(
-                    RichText::new("CRATER DAEDALUS SKY HORIZON (LRO & L2 RELAY)")
+                    RichText::new("THE SKY OVER DAEDALUS (LRO & L2 RELAY)")
                         .font(FontId::monospace(11.0))
                         .strong(),
                 );
@@ -2946,61 +2957,7 @@ impl LunarTerminalApp {
                 let painter = ui.painter_at(rect);
                 painter.rect_filled(rect, 0.0, WELL);
 
-                let center = rect.center();
-                let rad = (rect.width().min(rect.height()) * 0.42).max(24.0);
-                let grat = Stroke::new(0.85, GRID);
-                for f in [0.33, 0.66, 1.0] {
-                    painter.circle_stroke(center, rad * f, grat);
-                }
-                painter.line_segment(
-                    [Pos2::new(center.x - rad, center.y), Pos2::new(center.x + rad, center.y)],
-                    grat,
-                );
-                painter.line_segment(
-                    [Pos2::new(center.x, center.y - rad), Pos2::new(center.x, center.y + rad)],
-                    grat,
-                );
-
-                let lro_r = ((90.0 - snap.lro_elevation_deg.clamp(-30.0, 90.0)) / 90.0) * rad;
-                let lro_az = (self.truth.mission_time_sec * 0.03).rem_euclid(std::f64::consts::TAU) as f32 + 0.6;
-                let lro_pos = Pos2::new(
-                    center.x + lro_r * lro_az.cos(),
-                    center.y - lro_r * lro_az.sin(),
-                );
-                let lro_col = if snap.lro_elevation_deg > 0.0 {
-                    BLUE
-                } else {
-                    RED
-                };
-                painter.circle_filled(lro_pos, 4.5, lro_col);
-                painter.text(
-                    lro_pos + Vec2::new(7.0, -5.0),
-                    egui::Align2::LEFT_CENTER,
-                    format!("LRO ({:+.1}°)", snap.lro_elevation_deg),
-                    FontId::monospace(10.0),
-                    lro_col,
-                );
-
-                let l2_r =
-                    ((90.0 - self.truth.l2_relay_elevation_deg.clamp(-30.0, 90.0)) / 90.0) * rad;
-                let l2_az = -((self.truth.mission_time_sec * 0.015).rem_euclid(std::f64::consts::TAU) as f32) + 2.1;
-                let l2_pos = Pos2::new(
-                    center.x + l2_r * l2_az.cos(),
-                    center.y - l2_r * l2_az.sin(),
-                );
-                let l2_col = if self.truth.l2_relay_elevation_deg > 0.0 {
-                    GREEN
-                } else {
-                    AMBER
-                };
-                painter.circle_stroke(l2_pos, 5.0, Stroke::new(1.4, l2_col));
-                painter.text(
-                    l2_pos + Vec2::new(7.0, -5.0),
-                    egui::Align2::LEFT_CENTER,
-                    format!("L2-SAT ({:+.1}°)", self.truth.l2_relay_elevation_deg),
-                    FontId::monospace(10.0),
-                    l2_col,
-                );
+                self.draw_passes(&painter, rect, snap.lro_elevation_deg);
 
                 self.apply_crt_overlay(&painter, rect);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));

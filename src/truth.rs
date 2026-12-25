@@ -221,12 +221,17 @@ impl UniverseTruth {
         (self.mission_time_sec - self.active_quake.origin_time_sec).max(0.0) as f32
     }
 
+    /// How high the relay will stand this many seconds from now, if nothing gets in its way.
+    pub fn relay_elevation_in(&self, sec: f64) -> f32 {
+        45.0 * ((self.mission_time_sec + sec) * RELAY_RATE).sin() as f32
+    }
+
     pub fn step(&mut self, dt: f64, anomaly_stage: u8) {
         self.mission_time_sec += dt;
         // Keep absolute time in f64; only narrow bounded results.
         let t = self.mission_time_sec;
 
-        self.l2_relay_elevation_deg = 45.0 * (t * RELAY_RATE).sin() as f32;
+        self.l2_relay_elevation_deg = self.relay_elevation_in(0.0);
         self.update_sun();
 
         // Solar CME periodic shock cycle (~65s period)
