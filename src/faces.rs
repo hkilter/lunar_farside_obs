@@ -12,7 +12,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 use std::f32::consts::TAU;
 
 /// Bright stars the tracker steers by: name, right ascension and declination in degrees, magnitude.
-const STARS: [(&str, f32, f32, f32); 56] = [
+const STARS: [(&str, f32, f32, f32); 66] = [
     ("SIRIUS", 101.29, -16.72, -1.46), ("CANOPUS", 95.99, -52.70, -0.74), ("RIGIL KENT", 219.90, -60.83, -0.27),
     ("ARCTURUS", 213.92, 19.18, -0.05), ("VEGA", 279.23, 38.78, 0.03), ("CAPELLA", 79.17, 46.00, 0.08),
     ("RIGEL", 78.63, -8.20, 0.13), ("PROCYON", 114.83, 5.22, 0.34), ("ACHERNAR", 24.43, -57.24, 0.46),
@@ -32,6 +32,10 @@ const STARS: [(&str, f32, f32, f32); 56] = [
     ("DENEBOLA", 177.26, 14.57, 2.13), ("ALMACH", 30.97, 42.33, 2.26), ("ALPHECCA", 233.67, 26.71, 2.23),
     ("SCHEDAR", 10.13, 56.54, 2.24), ("CAPH", 2.29, 59.15, 2.28), ("SHERATAN", 28.66, 20.81, 2.64),
     ("NAVI", 14.18, 60.72, 2.47), ("RUCHBAH", 21.45, 60.24, 2.68),
+    ("GACRUX", 187.79, -57.11, 1.63), ("MIAPLACIDUS", 138.30, -69.72, 1.68), ("ALNAIR", 332.06, -46.96, 1.74),
+    ("REGOR", 122.38, -47.34, 1.78), ("KAUS AUSTRALIS", 276.04, -34.38, 1.85), ("AVIOR", 125.63, -59.51, 1.86),
+    ("SARGAS", 264.33, -43.00, 1.87), ("ATRIA", 252.17, -69.03, 1.92), ("PEACOCK", 306.41, -56.73, 1.94),
+    ("ALSEPHINA", 131.18, -54.71, 1.96),
 ];
 
 /// Half the width of the tracker's view, in degrees.
