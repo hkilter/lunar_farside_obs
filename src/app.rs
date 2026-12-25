@@ -2697,9 +2697,9 @@ impl LunarTerminalApp {
         );
         ui.horizontal(|ui| {
             ui.add(egui::Slider::new(&mut self.cosmo.fg_spectral_index, 2.00..=3.10).text("BETA"))
-                .on_hover_text("How steeply the Galaxy fades with frequency. Right value: about 2.55");
+                .on_hover_text("How steeply the Galaxy fades with frequency");
             ui.add(egui::Slider::new(&mut self.cosmo.fg_gain_scale, 0.70..=1.30).text("GAIN"))
-                .on_hover_text("How bright the Galaxy is. Right value: about 1.00");
+                .on_hover_text("How bright the Galaxy is");
             if ui.button("CLEAR BUFFER").clicked() {
                 self.cosmo.clear_buffer();
                 self.push_log("COSMO: 21-CM INTEGRATION BUFFER FLUSHED");
