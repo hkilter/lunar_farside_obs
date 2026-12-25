@@ -515,6 +515,15 @@ impl CosmologyPipeline {
         }
     }
 
+    pub fn freq_mhz(bin: usize) -> f32 {
+        10.0 + (bin as f32 / (COSMO_BINS - 1) as f32) * 18.0
+    }
+
+    /// How far each point scatters. Four times the data halves it.
+    pub fn noise_mk(&self, detector_k: f32) -> f32 {
+        420.0 / self.integrated_hours.max(0.5).sqrt() * (detector_k / 4.2)
+    }
+
     pub fn clear_buffer(&mut self) {
         self.integrated_hours = 0.0;
         self.rfi_contamination = 0.0;
@@ -536,8 +545,7 @@ impl CosmologyPipeline {
             self.rfi_contamination = (self.rfi_contamination + dt * 0.08).min(1.0);
         }
 
-        let radiometer_noise_mk =
-            (420.0 / (self.integrated_hours.max(0.5)).sqrt()) * (inst.cryo_temp_k / 4.2);
+        let radiometer_noise_mk = self.noise_mk(inst.cryo_temp_k);
         let noise_dist = Normal::new(0.0, radiometer_noise_mk).unwrap();
 
         let true_beta = 2.55_f32;
@@ -551,7 +559,7 @@ impl CosmologyPipeline {
         let fg_fitted = fg_err < 0.35;
 
         for i in 0..COSMO_BINS {
-            let freq_mhz = 10.0 + (i as f32 / (COSMO_BINS - 1) as f32) * 18.0;
+            let freq_mhz = Self::freq_mhz(i);
             let ratio = freq_mhz / 15.0;
             let true_fg_k = fg_ref_k * ratio.powf(-true_beta);
             let cosmo_21cm_mk = -165.0 * (-0.5 * ((freq_mhz - 16.8) / 2.1).powi(2)).exp();

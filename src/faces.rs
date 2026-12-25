@@ -1,13 +1,13 @@
-//! The small details of real equipment on the F2, F4, F5 and F10 screens: scales, reticles, station marks
+//! The small details of real equipment on the F2, F4 to F7 and F10 screens: scales, reticles, station marks
 //! and catalogue stars on the glass, and the labels stuck to the moulding around it.
 
 use crate::app::{LunarTerminalApp, AUTOLOCK_MIN_SNR};
-use crate::instruments::BlindSearchMatrix;
+use crate::instruments::{BlindSearchMatrix, CosmologyPipeline, TROUGH_SIGMA};
 use crate::observatory::wrap_lon;
 use crate::theme::*;
 use crate::timing::MAX_DRIFT_US;
 use crate::recorder::two_turns;
-use crate::types::{InstrumentMode, SCOPE_BRIGHT_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN};
+use crate::types::{InstrumentMode, SCOPE_BRIGHT_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 use std::f32::consts::TAU;
 
@@ -158,6 +158,115 @@ fn angle_deg(q: [f32; 2]) -> f32 {
     (q[1].atan2(q[0]).to_degrees() / 2.0).rem_euclid(180.0)
 }
 
+/// A step of 1, 2 or 5 and noughts that cuts `span` into about `parts`.
+fn round_step(span: f32, parts: f32) -> f32 {
+    let rough = (span / parts).max(1e-6);
+    let ten = 10.0_f32.powf(rough.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].map(|k| k * ten).into_iter().find(|s| *s >= rough * 0.999).unwrap_or(10.0 * ten)
+}
+
+/// A graph ruled in megahertz, with the redshift that hydrogen's line would need along the top.
+struct Graph {
+    r: Rect,
+    y: (f32, f32),
+}
+
+impl Graph {
+    const MHZ: (f32, f32) = (10.0, 28.0);
+
+    fn at(&self, mhz: f32, v: f32) -> Pos2 {
+        let x = (mhz - Self::MHZ.0) / (Self::MHZ.1 - Self::MHZ.0);
+        let y = (v - self.y.0) / (self.y.1 - self.y.0);
+        Pos2::new(self.r.left() + x * self.r.width(), self.r.bottom() - y.clamp(0.0, 1.0) * self.r.height())
+    }
+
+    fn rule(&self, p: &egui::Painter, step: f32) {
+        let (r, tick) = (self.r, Stroke::new(1.0, EDGE));
+        for k in 0..=36 {
+            let mhz = Self::MHZ.0 + k as f32 * 0.5;
+            let x = self.at(mhz, 0.0).x;
+            let long = k % 4 == 0;
+            p.vline(x, r.bottom()..=r.bottom() + if long { 7.0 } else { 4.0 }, tick);
+            if long {
+                p.vline(x, r.y_range(), Stroke::new(1.0, GRID));
+                small(p, Pos2::new(x, r.bottom() + 9.0), Align2::CENTER_TOP, format!("{mhz:.0}"), TEXT);
+            }
+        }
+        for z in [50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 140.0] {
+            let x = self.at(HYDROGEN_MHZ / (1.0 + z), 0.0).x;
+            p.vline(x, r.top() - 6.0..=r.top(), tick);
+            small(p, Pos2::new(x, r.top() - 7.0), Align2::CENTER_BOTTOM, format!("{z:.0}"), DIM);
+        }
+        for k in (self.y.0 / step).round() as i32..=(self.y.1 / step).round() as i32 {
+            let v = k as f32 * step;
+            let y = self.at(Self::MHZ.0, v).y;
+            p.hline(r.x_range(), y, Stroke::new(1.0, GRID));
+            p.hline(r.left() - 6.0..=r.left(), y, tick);
+            let text = if step >= 1000.0 && k != 0 { format!("{:.0}k", v / 1000.0) } else { format!("{v:.0}") };
+            small(p, Pos2::new(r.left() - 9.0, y), Align2::RIGHT_CENTER, text, TEXT);
+        }
+        p.rect_stroke(r, 0.0, tick);
+    }
+
+    fn trace(&self, p: &egui::Painter, values: &[f32], stroke: Stroke) {
+        let points = values.iter().enumerate().map(|(i, v)| self.at(CosmologyPipeline::freq_mhz(i), *v)).collect();
+        p.add(egui::Shape::line(points, stroke));
+    }
+
+    /// The value under the pointer.
+    fn read(&self, p: &egui::Painter, values: &[f32], pointer: Option<Pos2>, unit: &str) {
+        let Some(pos) = pointer.filter(|pos| self.r.contains(*pos)) else { return };
+        let part = (pos.x - self.r.left()) / self.r.width();
+        let bin = (part * (values.len().max(1) - 1) as f32).round() as usize;
+        let Some(v) = values.get(bin) else { return };
+        let mhz = CosmologyPipeline::freq_mhz(bin);
+        let at = self.at(mhz, *v);
+        p.vline(at.x, self.r.y_range(), Stroke::new(1.0, AMBER.gamma_multiply(0.5)));
+        p.circle_stroke(at, 4.0, Stroke::new(1.2, AMBER));
+        let text = format!("{mhz:.1} MHz  {v:.0} {unit}");
+        p.text(self.r.right_bottom() - Vec2::new(8.0, 6.0), Align2::RIGHT_BOTTOM, text, FontId::monospace(11.0), AMBER);
+    }
+}
+
+/// A bar that fills along a ruled scale from nought to `full`, with a mark at `need`.
+fn bar_gauge(p: &egui::Painter, r: Rect, value: f32, full: f32, step: f32, need: Option<f32>, color: Color32) {
+    let x = |v: f32| r.left() + (v / full).clamp(0.0, 1.0) * r.width();
+    p.rect_stroke(r, 0.0, Stroke::new(1.0, EDGE));
+    p.rect_filled(Rect::from_min_max(r.min + Vec2::splat(2.0), Pos2::new(x(value).max(r.left() + 2.0), r.bottom() - 2.0)), 0.0, color.gamma_multiply(0.7));
+    for k in 0..=(full / step).round() as i32 {
+        let v = k as f32 * step;
+        p.vline(x(v), r.bottom()..=r.bottom() + 4.0, Stroke::new(1.0, EDGE));
+        small(p, Pos2::new(x(v), r.bottom() + 5.0), Align2::CENTER_TOP, format!("{v:.0}"), DIM);
+    }
+    if let Some(need) = need {
+        p.vline(x(need), r.top() - 5.0..=r.bottom() + 3.0, Stroke::new(1.6, AMBER));
+    }
+}
+
+/// A cut from east to west through the brightest point of an image. Ghosts are the bumps beside it.
+fn draw_cut(p: &egui::Painter, r: Rect, grid: &[[f32; UV_GRID_SIZE]; UV_GRID_SIZE]) {
+    let best = |row: &[f32; UV_GRID_SIZE]| row.iter().copied().fold(0.0, f32::max);
+    let Some(row) = grid.iter().max_by(|a, b| best(a).total_cmp(&best(b))) else { return };
+    for k in 0..=4 {
+        p.hline(r.x_range(), r.top() + r.height() * k as f32 / 4.0, Stroke::new(1.0, GRID));
+        p.hline(r.left() - 4.0..=r.left(), r.top() + r.height() * k as f32 / 4.0, Stroke::new(1.0, EDGE));
+    }
+    let cell = r.width() / UV_GRID_SIZE as f32;
+    let points = row.iter().enumerate().map(|(x, v)| Pos2::new(r.right() - (x as f32 + 0.5) * cell, r.bottom() - v * r.height()));
+    p.add(egui::Shape::line(points.collect(), Stroke::new(1.4, GREEN)));
+    small(p, r.left_top() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, "1", DIM);
+    small(p, r.left_bottom() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, "0", DIM);
+    small(p, r.center_bottom() + Vec2::new(0.0, 4.0), Align2::CENTER_TOP, "A CUT THROUGH THE BRIGHTEST POINT", DIM);
+}
+
+/// How many of an antenna's beams the image is wide. `InterferometerSystem::update` lays it out so.
+const FIELD_BEAMS: f32 = 2.5;
+/// The width at half height of the spot that CLEAN puts back for each point, in cells.
+const BEAM_CELLS: f32 = 1.25 * 2.355;
+
+/// The rest frequency of hydrogen's 21-cm line.
+const HYDROGEN_MHZ: f32 = 1420.4;
+
 /// Embossed plastic tape, stuck to the moulding by somebody who worked here.
 fn tape(p: &egui::Painter, right_top: Pos2, text: &str, color: Color32) {
     let ink = Color32::from_rgb(236, 234, 226);
@@ -176,6 +285,8 @@ impl LunarTerminalApp {
             InstrumentMode::Seismometer => ("SEISMIC RECORDER   3 CHANNELS", "ONE VAULT ALWAYS HEARS IT FIRST", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::PolarizationScope => ("POLARIMETER   LINEAR", "IF IT SCRIBBLES IT'S ONLY SKY", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::BlindSearchMatrix => ("PERIOD SEARCH   1024 TRIALS", "MOVE SLOWLY AND WATCH THE NUMBER", Color32::from_rgb(44, 44, 46)),
+            InstrumentMode::InterferometerUv => ("INTERFEROMETER   5 MASTS", "GHOSTS MOVE. REAL THINGS STAY PUT", Color32::from_rgb(86, 52, 92)),
+            InstrumentMode::Cosmology21Cm => ("21-CM RECEIVER   10 TO 28 MHz", "KEEP IT COLD AND LEAVE IT ALONE", Color32::from_rgb(38, 72, 88)),
             InstrumentMode::AstrometryClock => ("RUBIDIUM CLOCK   STAR TRACKER", "RUNS FAST - SET IT BEFORE YOU TIME", Color32::from_rgb(120, 34, 30)),
             _ => return,
         };
@@ -407,6 +518,198 @@ impl LunarTerminalApp {
         Some((BlindSearchMatrix::dm_for_row(r), BlindSearchMatrix::period_for_col(c)))
     }
 
+    /// The array's three pictures: what the pairs of masts measure, the image that makes, and the image
+    /// with the ghosts taken out.
+    pub(crate) fn draw_image(&self, p: &egui::Painter, rect: Rect) {
+        let gap = 34.0;
+        let third = (rect.width() - 36.0 - 2.0 * gap) / 3.0;
+        let side = third.min(rect.height() - 56.0).max(40.0);
+        let top = rect.top() + 28.0;
+        let left = |k: usize| rect.left() + 28.0 + k as f32 * (third + gap) + (third - side) / 2.0;
+        // What is left under the squares holds the plan of the masts and a cut through each image.
+        let below = |k: usize| Rect::from_min_max(Pos2::new(left(k), top + side + 44.0), Pos2::new(left(k) + side, rect.bottom() - 22.0));
+        let extra = below(0).height() > 46.0;
+
+        self.draw_pairs(p, Rect::from_min_size(Pos2::new(left(0), top), Vec2::splat(side)));
+        if extra {
+            self.draw_mast_plan(p, below(0));
+        }
+        let i = &self.interferometer;
+        let stale = if i.clean_enabled { "" } else { "OFF. AN OLD PICTURE" };
+        for (k, title, note, grid) in [(1, "RAW IMAGE, WITH GHOSTS", "", &i.dirty_map), (2, "CLEANED IMAGE", stale, &i.clean_map)] {
+            let r = Rect::from_min_size(Pos2::new(left(k), top), Vec2::splat(side));
+            self.draw_sky_square(p, r, title, note, grid, k == 2);
+            if extra {
+                draw_cut(p, below(k), grid);
+            }
+        }
+    }
+
+    /// Every pair of masts, as a point: how far apart it is in wavelengths, and which way it lies.
+    fn draw_pairs(&self, p: &egui::Painter, r: Rect) {
+        const REACH: f32 = 60.0;
+        let c = Pos2::new(r.center().x.floor() + 0.5, r.center().y.floor() + 0.5);
+        let rad = r.width() / 2.0;
+        p.text(r.left_top() - Vec2::new(0.0, 6.0), Align2::LEFT_BOTTOM, "WHAT EACH PAIR SEES (u, v)", FontId::monospace(10.0), TEXT);
+        for d in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+            p.line_segment([c, c + d * rad], Stroke::new(1.0, GRID));
+            for k in 1..=12 {
+                let half = d.rot90() * if k % 4 == 0 { 4.5 } else { 2.0 };
+                let at = c + d * rad * k as f32 / 12.0;
+                p.line_segment([at - half, at + half], Stroke::new(1.0, EDGE));
+            }
+        }
+        let len = self.interferometer.uv_tracks.len().max(1) as f32;
+        for (k, snap) in self.interferometer.uv_tracks.iter().enumerate() {
+            let color = GREEN.gamma_multiply(0.86 * (k + 1) as f32 / len);
+            for uv in snap.iter().filter(|uv| **uv != [0.0, 0.0]) {
+                let at = Vec2::new(uv[0], -uv[1]) / REACH;
+                p.circle_filled(c + at.clamp(-Vec2::splat(1.0), Vec2::splat(1.0)) * rad, 2.0, color);
+            }
+        }
+        for lambda in [20.0, 40.0, 60.0] {
+            p.circle_stroke(c, rad * lambda / REACH, Stroke::new(0.85, GRID));
+            small(p, c + Vec2::new(rad * lambda / REACH - 4.0, 6.0), Align2::RIGHT_TOP, format!("{lambda:.0}"), DIM);
+        }
+        small(p, r.center_bottom() + Vec2::new(0.0, 9.0), Align2::CENTER_TOP, "WAVELENGTHS APART", DIM);
+    }
+
+    /// The masts from above, and which are working.
+    fn draw_mast_plan(&self, p: &egui::Painter, r: Rect) {
+        let scale = (r.height() / 960.0).min(r.width() * 0.6 / 1040.0);
+        let at = |m: [f32; 2]| Pos2::new(r.left() + 500.0 * scale + 14.0 + m[0] * scale, r.center().y - m[1] * scale);
+        let (masts, on) = (&self.interferometer.node_xy_m, &self.inst.array_nodes_online);
+        for i in 0..masts.len() {
+            for j in i + 1..masts.len() {
+                if on[i] && on[j] {
+                    p.line_segment([at(masts[i]), at(masts[j])], Stroke::new(1.0, GRID));
+                }
+            }
+        }
+        for (k, m) in masts.iter().enumerate() {
+            if on[k] {
+                p.circle_filled(at(*m), 3.0, GREEN);
+            } else {
+                p.circle_stroke(at(*m), 3.5, Stroke::new(1.2, RED));
+            }
+            small(p, at(*m) + Vec2::new(6.0, -5.0), Align2::LEFT_CENTER, k, TEXT);
+        }
+        let bar = Pos2::new(r.right() - 500.0 * scale - 4.0, r.center().y);
+        p.hline(bar.x..=bar.x + 500.0 * scale, bar.y, Stroke::new(1.5, TEXT));
+        for x in [0.0, 250.0, 500.0] {
+            p.vline(bar.x + x * scale, bar.y - 4.0..=bar.y, Stroke::new(1.2, TEXT));
+        }
+        small(p, bar + Vec2::new(250.0 * scale, 4.0), Align2::CENTER_TOP, "500 m", TEXT);
+        small(p, r.right_top() - Vec2::new(4.0, 0.0), Align2::RIGHT_TOP, "THE MASTS", DIM);
+    }
+
+    /// An image of the sky, ruled in degrees from the middle. East is to the left.
+    fn draw_sky_square(&self, p: &egui::Painter, r: Rect, title: &str, note: &str, grid: &[[f32; UV_GRID_SIZE]; UV_GRID_SIZE], beam: bool) {
+        let cell = r.width() / UV_GRID_SIZE as f32;
+        for (gy, row) in grid.iter().enumerate() {
+            for (gx, v) in row.iter().enumerate() {
+                let at = Pos2::new(r.right() - (gx + 1) as f32 * cell, r.bottom() - (gy + 1) as f32 * cell);
+                p.rect_filled(Rect::from_min_size(at, Vec2::splat(cell.ceil())).intersect(r), 0.0, heat(*v));
+            }
+        }
+        p.rect_stroke(r, 0.0, Stroke::new(1.0, EDGE));
+        p.text(r.left_top() - Vec2::new(0.0, 6.0), Align2::LEFT_BOTTOM, title, FontId::monospace(10.0), TEXT);
+        small(p, r.right_top() - Vec2::new(0.0, 6.0), Align2::RIGHT_BOTTOM, note, AMBER);
+
+        // The outer cells' middles are the edges of the field.
+        let field = self.inst.beamwidth_deg * FIELD_BEAMS;
+        let per_deg = (r.width() - cell) / field;
+        let step = round_step(field, 5.0);
+        let most = (field / 2.0 / step) as i32;
+        for k in -most * 2..=most * 2 {
+            let off = k as f32 * step / 2.0 * per_deg;
+            let long = if k % 2 == 0 { 6.0 } else { 3.0 };
+            p.vline(r.center().x + off, r.bottom()..=r.bottom() + long, Stroke::new(1.0, EDGE));
+            p.hline(r.left() - long..=r.left(), r.center().y + off, Stroke::new(1.0, EDGE));
+            if k % 2 == 0 {
+                let deg = k as f32 * step / 2.0;
+                let text = if k == 0 { "0".into() } else if step < 1.0 { format!("{deg:+.1}") } else { format!("{deg:+.0}") };
+                small(p, Pos2::new(r.center().x - off, r.bottom() + 8.0), Align2::CENTER_TOP, &text, TEXT);
+                small(p, Pos2::new(r.left() - 8.0, r.center().y - off), Align2::RIGHT_CENTER, &text, TEXT);
+            }
+        }
+        small(p, Pos2::new(r.center().x, r.bottom() + 21.0), Align2::CENTER_TOP, "DEGREES FROM THE MIDDLE", DIM);
+        small(p, r.left_center() + Vec2::new(5.0, 0.0), Align2::LEFT_CENTER, "E", TEXT);
+        small(p, r.center_top() + Vec2::new(0.0, 4.0), Align2::CENTER_TOP, "N", TEXT);
+        for d in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+            p.line_segment([r.center() + d * 9.0, r.center() + d * 16.0], Stroke::new(1.0, AMBER));
+        }
+        if beam {
+            // The smallest thing the cleaned image can show, as on any radio map
+            let at = r.left_bottom() + Vec2::new(1.0, -1.0) * (BEAM_CELLS / 2.0 * cell + 6.0);
+            p.circle(at, BEAM_CELLS / 2.0 * cell, WELL, Stroke::new(1.3, AMBER));
+            let deg = BEAM_CELLS * cell / per_deg;
+            small(p, at + Vec2::new(BEAM_CELLS / 2.0 * cell + 6.0, 0.0), Align2::LEFT_CENTER, format!("SHARPEST {deg:.1}°"), AMBER);
+        }
+    }
+
+    /// The hydrogen receiver: the whole sky, what is left without the Galaxy, and how sure it is.
+    pub(crate) fn draw_hydrogen(&self, p: &egui::Painter, rect: Rect, pointer: Option<Pos2>) {
+        let s = &self.cosmo;
+        let half = rect.width() / 2.0;
+        let graph = |k: f32, y: (f32, f32)| Graph {
+            r: Rect::from_min_max(
+                Pos2::new(rect.left() + k * half + 46.0, rect.top() + 46.0),
+                Pos2::new(rect.left() + (k + 1.0) * half - 14.0, rect.bottom() - 76.0),
+            ),
+            y,
+        };
+        let title = |g: &Graph, text: &str| {
+            p.text(Pos2::new(g.r.left(), rect.top() + 6.0), Align2::LEFT_TOP, text, FontId::monospace(10.5), TEXT);
+            small(p, g.r.left_top() + Vec2::new(-16.0, -7.0), Align2::RIGHT_BOTTOM, "z", DIM);
+            small(p, g.r.left_bottom() + Vec2::new(-9.0, 9.0), Align2::RIGHT_TOP, "MHz", DIM);
+        };
+        // Whole steps, so that the scale holds still while the noise moves
+        let fit = |values: &[f32], lo: f32, hi: f32| {
+            let lo = values.iter().copied().fold(lo, f32::min);
+            let hi = values.iter().copied().fold(hi, f32::max);
+            let step = round_step(hi - lo, 7.0);
+            ((lo / step).floor() * step, (hi / step).ceil() * step, step)
+        };
+
+        let (lo, hi, step) = fit(&s.raw_sky_k, 0.0, 1000.0);
+        let sky = graph(0.0, (lo, hi));
+        title(&sky, "THE GALAXY, IN THE WAY (KELVIN)");
+        sky.rule(p, step);
+        sky.trace(p, &s.raw_sky_k, Stroke::new(1.6, RED));
+        sky.read(p, &s.raw_sky_k, pointer, "K");
+
+        let (lo, hi, step) = fit(&s.residual_mk, -260.0, 160.0);
+        let left = graph(1.0, (lo, hi));
+        title(&left, "WHAT IS LEFT (mK). LOOK FOR A DIP");
+        left.rule(p, step);
+        let zero = |mhz: f32| left.at(mhz, 0.0);
+        p.extend(egui::Shape::dashed_line(&[zero(10.0), zero(28.0)], Stroke::new(1.0, DIM), 6.0, 5.0));
+        left.trace(p, &s.residual_mk, Stroke::new(1.6, GREEN));
+        // How far noise alone throws a point, drawn to the graph's own scale
+        let noise = s.noise_mk(self.inst.cryo_temp_k);
+        let bar = noise / (hi - lo) * left.r.height();
+        let at = Pos2::new(left.r.right() - 18.0, left.r.top() + 12.0 + bar.min(left.r.height() * 0.4));
+        if bar < left.r.height() * 0.4 {
+            p.vline(at.x, at.y - bar..=at.y + bar, Stroke::new(1.3, AMBER));
+            for y in [-bar, bar] {
+                p.hline(at.x - 4.0..=at.x + 4.0, at.y + y, Stroke::new(1.3, AMBER));
+            }
+        }
+        small(p, at - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, format!("NOISE ±{noise:.0}"), AMBER);
+        left.read(p, &s.residual_mk, pointer, "mK");
+
+        let gauge = |g: &Graph, name: &str| {
+            let y = rect.bottom() - 30.0;
+            small(p, Pos2::new(g.r.left(), y - 6.0), Align2::LEFT_BOTTOM, name, DIM);
+            Rect::from_min_max(Pos2::new(g.r.left(), y), Pos2::new(g.r.right(), y + 9.0))
+        };
+        // The receiver stops counting at 500 hours, and the dip at 18.
+        bar_gauge(p, gauge(&sky, "HOURS OF DATA"), s.integrated_hours, 500.0, 100.0, None, GREEN);
+        let sure = s.trough_snr > TROUGH_SIGMA;
+        bar_gauge(p, gauge(&left, "HOW SURE THE DIP IS, IN SIGMAS. PAST THE MARK IS ENOUGH"), s.trough_snr, 18.0, 3.0, Some(TROUGH_SIGMA), if sure { GREEN } else { AMBER });
+    }
+
     /// What the star tracker sees, and how far the clock is out.
     pub(crate) fn draw_tracker(&self, p: &egui::Painter, rect: Rect) {
         let rad = (rect.width().min(rect.height()) * 0.5 - 26.0).max(24.0);
@@ -491,6 +794,13 @@ mod tests {
     fn half_a_turn_of_the_waves_is_once_round_the_dial() {
         for (q, deg) in [([1.0, 0.0], 0.0), ([0.0, 1.0], 45.0), ([-1.0, 0.0], 90.0), ([0.0, -1.0], 135.0)] {
             assert!((angle_deg(q) - deg).abs() < 0.01, "{q:?}");
+        }
+    }
+
+    #[test]
+    fn scales_go_up_in_round_steps() {
+        for (span, step) in [(420.0, 100.0), (52_000.0, 10_000.0), (12.5, 2.0), (1.4, 0.2)] {
+            assert!((round_step(span, 7.0) / step - 1.0).abs() < 0.01, "{span}: {}", round_step(span, 7.0));
         }
     }
 

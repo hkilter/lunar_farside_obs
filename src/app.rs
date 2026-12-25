@@ -23,7 +23,7 @@ use crate::tube::Tube;
 use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
-    FacilityState, InstrumentMode, InstrumentState, BAND_MHZ, COSMO_BINS, FFT_SIZE,
+    FacilityState, InstrumentMode, InstrumentState, BAND_MHZ, FFT_SIZE,
     SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
     WATERFALL_ROWS,
 };
@@ -2301,38 +2301,6 @@ impl LunarTerminalApp {
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
     }
 
-    fn render_sky_grid(
-        painter: &egui::Painter,
-        rect: Rect,
-        grid: &[[f32; UV_GRID_SIZE]; UV_GRID_SIZE],
-        title: &str,
-    ) {
-        painter.rect_filled(rect, 0.0, WELL);
-        let cw = rect.width() / UV_GRID_SIZE as f32;
-        let ch = rect.height() / UV_GRID_SIZE as f32;
-        for gy in 0..UV_GRID_SIZE {
-            // Row 0 is the lowest declination, and north is up.
-            let y = rect.bottom() - (gy + 1) as f32 * ch;
-            for gx in 0..UV_GRID_SIZE {
-                let b = grid[gy][gx];
-                let col = heat(b);
-                let cr = Rect::from_min_size(
-                    Pos2::new(rect.left() + gx as f32 * cw, y),
-                    Vec2::new(cw.ceil(), ch.ceil()),
-                );
-                painter.rect_filled(cr, 0.0, col);
-            }
-        }
-        painter.text(
-            rect.left_top() + Vec2::new(6.0, 5.0),
-            egui::Align2::LEFT_TOP,
-            title,
-            FontId::monospace(10.0),
-            TEXT,
-        );
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
-    }
-
     fn draw_interferometer_view(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
@@ -2352,70 +2320,10 @@ impl LunarTerminalApp {
             );
         });
 
-        let total_w = ui.available_width();
-        let avail_h = ui.available_height();
-        let third_w = ((total_w - 16.0) / 3.0).max(160.0);
-
-        ui.horizontal(|ui| {
-            let (uv_rect, _) =
-                ui.allocate_exact_size(Vec2::new(third_w, avail_h), egui::Sense::hover());
-            let uv_painter = ui.painter_at(uv_rect);
-            uv_painter.rect_filled(uv_rect, 0.0, WELL);
-
-            let c = uv_rect.center();
-            let rad = (uv_rect.width().min(uv_rect.height()) * 0.43).max(20.0);
-            let grat = Stroke::new(0.8, GRID);
-            for f in [0.33, 0.66, 1.0] {
-                uv_painter.circle_stroke(c, rad * f, grat);
-            }
-
-            let max_uv = 60.0_f32;
-            let track_len = self.interferometer.uv_tracks.len();
-            for (t_idx, snap) in self.interferometer.uv_tracks.iter().enumerate() {
-                let age = (t_idx + 1) as f32 / track_len.max(1) as f32;
-                let alpha = (age * 220.0) as u8;
-                let col = Color32::from_rgba_unmultiplied(0, 230, 145, alpha);
-                for uv in snap.iter() {
-                    if uv[0] == 0.0 && uv[1] == 0.0 {
-                        continue;
-                    }
-                    let px = c.x + (uv[0] / max_uv).clamp(-1.0, 1.0) * rad;
-                    let py = c.y - (uv[1] / max_uv).clamp(-1.0, 1.0) * rad;
-                    uv_painter.circle_filled(Pos2::new(px, py), 2.0, col);
-                }
-            }
-            uv_painter.text(
-                uv_rect.left_top() + Vec2::new(6.0, 5.0),
-                egui::Align2::LEFT_TOP,
-                "(u,v) VISIBILITY TRACKS",
-                FontId::monospace(10.0),
-                TEXT,
-            );
-            self.apply_crt_overlay(&uv_painter, uv_rect);
-            uv_painter.rect_stroke(uv_rect, 0.0, Stroke::new(1.0, EDGE));
-
-            let (dirty_rect, _) =
-                ui.allocate_exact_size(Vec2::new(third_w, avail_h), egui::Sense::hover());
-            let dirty_painter = ui.painter_at(dirty_rect);
-            Self::render_sky_grid(
-                &dirty_painter,
-                dirty_rect,
-                &self.interferometer.dirty_map,
-                "RAW IMAGE, WITH GHOSTS",
-            );
-            self.apply_crt_overlay(&dirty_painter, dirty_rect);
-
-            let (clean_rect, _) =
-                ui.allocate_exact_size(Vec2::new(third_w, avail_h), egui::Sense::hover());
-            let clean_painter = ui.painter_at(clean_rect);
-            Self::render_sky_grid(
-                &clean_painter,
-                clean_rect,
-                &self.interferometer.clean_map,
-                "CLEANED IMAGE",
-            );
-            self.apply_crt_overlay(&clean_painter, clean_rect);
-        });
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        self.draw_image(&painter, rect);
+        self.apply_crt_overlay(&painter, rect);
     }
 
     fn draw_triaxial_seismic_view(&mut self, ui: &mut egui::Ui) {
@@ -2590,68 +2498,10 @@ impl LunarTerminalApp {
             }
         });
 
-        let total_w = ui.available_width();
-        let avail_h = ui.available_height();
-        let half_w = ((total_w - 10.0) * 0.5).max(260.0);
-
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(half_w);
-                ui.label(
-                    RichText::new("THE GALAXY, IN THE WAY (KELVIN, MHz)")
-                        .font(FontId::monospace(10.5)),
-                );
-                let fg_pts: PlotPoints = self
-                    .cosmo
-                    .raw_sky_k
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &k)| {
-                        let freq = 10.0 + (i as f64 / (COSMO_BINS - 1) as f64) * 18.0;
-                        [freq, k as f64]
-                    })
-                    .collect();
-                Plot::new("cosmo_fg_plot")
-                    .height((avail_h - 24.0).max(160.0))
-                    .show(ui, |plot_ui| {
-                        plot_ui.line(
-                            Line::new(fg_pts)
-                                .color(RED)
-                                .width(1.6),
-                        );
-                    });
-            });
-
-            ui.vertical(|ui| {
-                ui.set_width(half_w);
-                ui.label(
-                    RichText::new("WHAT IS LEFT (mK). LOOK FOR -165 AT 16.8 MHz")
-                        .font(FontId::monospace(10.5))
-                        .strong(),
-                );
-                let res_pts: PlotPoints = self
-                    .cosmo
-                    .residual_mk
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &mk)| {
-                        let freq = 10.0 + (i as f64 / (COSMO_BINS - 1) as f64) * 18.0;
-                        [freq, mk as f64]
-                    })
-                    .collect();
-                Plot::new("cosmo_res_plot")
-                    .height((avail_h - 24.0).max(160.0))
-                    .include_y(-260.0)
-                    .include_y(160.0)
-                    .show(ui, |plot_ui| {
-                        plot_ui.line(
-                            Line::new(res_pts)
-                                .color(GREEN)
-                                .width(1.8),
-                        );
-                    });
-            });
-        });
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        self.draw_hydrogen(&painter, rect, response.hover_pos());
+        self.apply_crt_overlay(&painter, rect);
     }
 
     fn draw_rover_console(&mut self, ui: &mut egui::Ui) {
