@@ -24,7 +24,7 @@ use crate::truth::{phase_at, UniverseTruth};
 use crate::tutorial::{StepAction, Tutorial, STEPS};
 use crate::types::{
     FacilityState, InstrumentMode, InstrumentState, BAND_MHZ, FFT_SIZE,
-    SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEARCH_DM_BINS, SEARCH_P_BINS, SEISMIC_LEN, UV_GRID_SIZE,
+    SAMPLE_RATE_MHZ, SCOPE_TRAIL_LEN, SEISMIC_LEN,
     WATERFALL_ROWS,
 };
 use eframe::egui;
@@ -3203,6 +3203,7 @@ impl LunarTerminalApp {
 mod tests {
     use crate::incidents::Incidents;
     use crate::screens::ArchiveTab;
+    use crate::types::{SEARCH_DM_BINS, SEARCH_P_BINS, UV_GRID_SIZE};
     use super::*;
 
     /// A realistic start time: the app seeds mission time from the Unix clock.

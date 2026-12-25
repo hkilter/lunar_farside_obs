@@ -119,7 +119,6 @@ pub struct MoonNow {
     image_url: String,
 }
 
-#[cfg(test)]
 /// One row of NASA's table of the Moon for every hour of a year.
 #[derive(serde::Deserialize)]
 struct MoonHour {
@@ -129,6 +128,7 @@ struct MoonHour {
     distance: f32,
 }
 
+#[cfg(test)]
 impl MoonNow {
     pub fn sample() -> Self {
         Self {
