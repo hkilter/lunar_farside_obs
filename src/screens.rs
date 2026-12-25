@@ -748,12 +748,17 @@ impl LunarTerminalApp {
         let mut m = ui.new_child(egui::UiBuilder::new().max_rect(medals));
         m.label(mono(format!("COMMENDATIONS  {}/{}", self.progress.medals.len(), MEDALS.len()), 11.0, AMBER));
         egui::ScrollArea::vertical().id_salt("medals").auto_shrink(false).show(&mut m, |ui| {
-            let rows = MEDALS.len().div_ceil(6);
+            // Six to a row, or as many as the longest one leaves room for
+            let (name_font, how_font) = (FontId::proportional(13.5), FontId::proportional(10.5));
+            let wide = |text: &str, font: &FontId| ui.painter().layout_no_wrap(text.into(), font.clone(), DIM).size().x;
+            let longest = MEDALS.iter().map(|m| wide(m.name, &name_font).max(wide(m.how, &how_font))).fold(0.0, f32::max);
+            let across = ((ui.available_width() / (31.0 + longest + 8.0)) as usize).clamp(1, 6);
+            let rows = MEDALS.len().div_ceil(across);
             let (grid, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), rows as f32 * 41.0), egui::Sense::hover());
-            let w = grid.width() / 6.0;
+            let w = grid.width() / across as f32;
             for (i, medal) in MEDALS.iter().enumerate() {
                 let have = self.progress.medals.iter().any(|id| id == medal.id);
-                let c = grid.min + Vec2::new((i % 6) as f32 * w, (i / 6) as f32 * 41.0);
+                let c = grid.min + Vec2::new((i % across) as f32 * w, (i / across) as f32 * 41.0);
                 let p = ui.painter();
                 let o = c + Vec2::new(13.0, 16.0);
                 // A lamp behind a cut-cornered window, lit once the commendation is earned
@@ -764,8 +769,8 @@ impl LunarTerminalApp {
                 } else {
                     p.add(egui::Shape::convex_polygon(notched(lamp, 6.0), Color32::TRANSPARENT, Stroke::new(1.0, EDGE)));
                 }
-                p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, FontId::proportional(13.5), if have { TEXT } else { DIM });
-                p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, FontId::proportional(10.5), DIM);
+                p.text(c + Vec2::new(31.0, 3.0), Align2::LEFT_TOP, medal.name, name_font.clone(), if have { TEXT } else { DIM });
+                p.text(c + Vec2::new(31.0, 20.0), Align2::LEFT_TOP, medal.how, how_font.clone(), DIM);
             }
         });
     }
