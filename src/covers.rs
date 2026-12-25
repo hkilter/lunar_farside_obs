@@ -77,23 +77,42 @@ impl LunarTerminalApp {
     }
 }
 
-/// A cloth over one of the screen keys, with the name showing through.
+/// A cap of cloudy plastic snapped over one of the screen keys, which shows through it.
 pub fn paint(p: &egui::Painter, key: Rect, hotkey: &str, name: &str, hovered: bool) {
-    let cloth = if hovered { Color32::from_rgb(206, 200, 184) } else { Color32::from_rgb(190, 184, 168) };
-    let fold = Color32::from_rgb(160, 154, 138);
-    let r = key.expand2(Vec2::new(1.0, 0.0));
-    let hem = |k: usize| Pos2::new(r.left() + r.width() * k as f32 / 8.0, r.bottom() - if k % 2 == 0 { 0.0 } else { 3.0 });
-    p.rect_filled(Rect::from_min_max(r.min, Pos2::new(r.right(), r.bottom() - 3.0)), 3.0, cloth);
-    for k in 0..8 {
-        let (a, b) = (hem(k), hem(k + 1));
-        let top = r.bottom() - 6.0;
-        p.add(Shape::convex_polygon(vec![Pos2::new(a.x, top), Pos2::new(b.x, top), b, a], cloth, Stroke::NONE));
+    // Adds exactly this much light. Color32::from_white_alpha would come out far brighter.
+    let white = |v: u8| Color32::from_rgba_premultiplied(v, v, v, v);
+    // It stands a little proud of the key all round, and clears when a hand is on it
+    let cap = key.expand2(Vec2::new(2.0, 1.5));
+    let milk = if hovered { 20 } else { 56 };
+    p.rect_filled(cap, 5.0, white(milk));
+    // The raised top, with sloping sides that catch the light above and lose it below
+    let top = cap.shrink2(Vec2::new(5.0, 4.5));
+    shade(p, Rect::from_min_max(cap.min + Vec2::new(4.0, 1.0), Pos2::new(cap.right() - 4.0, top.top())), white(70), white(10));
+    shade(p, Rect::from_min_max(Pos2::new(cap.left() + 4.0, top.bottom()), cap.max - Vec2::new(4.0, 1.0)), Color32::TRANSPARENT, Color32::from_black_alpha(80));
+    p.rect_stroke(top, 2.5, Stroke::new(1.0, white(34)));
+    p.rect_stroke(cap, 5.0, Stroke::new(1.0, white(if hovered { 190 } else { 110 })));
+    // A reflection across one end
+    let slant = |x: f32| [Pos2::new(top.left() + x + 9.0, top.top() + 1.0), Pos2::new(top.left() + x, top.bottom() - 1.0)];
+    for (from, to, light) in [(0.66, 0.78, 20), (0.81, 0.84, 16)] {
+        let ([a, d], [b, c]) = (slant(top.width() * from), slant(top.width() * to));
+        p.add(Shape::convex_polygon(vec![a, b, c, d], white(light), Stroke::NONE));
     }
-    for (k, down) in [(1, 0.62), (3, 0.78), (5, 0.7), (7, 0.55)] {
-        let x = hem(k).x;
-        p.line_segment([Pos2::new(x, r.bottom() - 4.0), Pos2::new(x + 2.0, r.top() + r.height() * down)], Stroke::new(1.0, fold));
+    // Dust, lying differently on each
+    let mut seed = hotkey.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let mut part = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16 & 0xFF) as f32 / 255.0
+    };
+    for _ in 0..11 {
+        let at = top.min + Vec2::new(part() * top.width(), part() * top.height());
+        p.circle_filled(at, 0.4 + 0.5 * part(), white(70));
     }
-    let ink = Color32::from_rgb(112, 106, 92);
-    p.text(r.left_top() + Vec2::new(8.0, 5.0), egui::Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink);
-    p.text(r.center() + Vec2::new(0.0, 3.0), egui::Align2::CENTER_CENTER, wide(name), display_font(8.5), ink);
+    // The key's own lettering, dulled by the plastic
+    let ink = Color32::from_rgb(226, 222, 212);
+    p.text(key.left_top() + Vec2::new(7.0, 5.0), egui::Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink.gamma_multiply(0.7));
+    p.text(key.center_bottom() - Vec2::new(0.0, 9.0), egui::Align2::CENTER_BOTTOM, wide(name), display_font(8.5), ink);
+    // The tab to lift it by
+    let tab = Rect::from_center_size(cap.center_bottom() + Vec2::new(0.0, 0.5), Vec2::new(26.0, 5.0));
+    p.rect_filled(tab, 2.0, Color32::from_rgb(142, 142, 135));
+    p.hline(tab.shrink(2.0).x_range(), tab.top() + 1.0, Stroke::new(1.0, white(70)));
 }
