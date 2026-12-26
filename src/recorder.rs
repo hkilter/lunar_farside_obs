@@ -194,6 +194,9 @@ impl LunarTerminalApp {
                     .collect();
                 Strip::new(self.progress.hunt.target().name, "ONE ORBIT", 4, &trace)
             }
+            InstrumentMode::PolarizationScope if self.progress.shields.on.is_some() => {
+                Strip::new("POLAR, CIRCULAR", "0 TO 8 MHz", 8, &self.progress.shields.by_frequency())
+            }
             InstrumentMode::PolarizationScope => {
                 let trace: Vec<f32> = self.scope_trail.iter().map(|q| q[0]).collect();
                 Strip::new("POLAR, STOKES Q", "LAST FEW SECONDS", 8, &trace)

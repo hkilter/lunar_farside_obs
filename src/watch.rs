@@ -33,8 +33,8 @@ pub struct Watch {
     pub done: Vec<String>,
     rested_sec: f32,
     /// Things nothing else keeps count of.
-    polar_prints: u32,
-    rim_prints: u32,
+    pub polar_prints: u32,
+    pub rim_prints: u32,
     records_read: u32,
     /// Pages of the station's records opened so far, one bit each.
     pages: u8,
@@ -158,6 +158,17 @@ const ACTIVITIES: &[Activity] = &[
         open: |_| true,
     },
     Activity {
+        id: "shield",
+        label: "Hear a world's field (F4)",
+        name: "listen to one of the worlds you measured, and see whether it has a field",
+        place: "F3 AND F4. YOU KNOW HOW BIG THAT WORLD IS, BUT NOT WHETHER ANYTHING MOVES INSIDE IT",
+        look: "A FIELD TURNS THE WAVES ONE WAY, ONCE AN ORBIT, UP TO ONE FREQUENCY AND NO HIGHER. SILENCE IS AN ANSWER TOO",
+        how: "ON F3 PICK A PLANET YOU HAVE MEASURED AND PRESS LISTEN. ON F4 TUNE FROM 1 TO 7 MHz, 20 SECONDS AT EACH STEP OF 2. DIVIDE WHERE IT STOPS BY 2.8, OR SAY CAN'T TELL",
+        mode: InstrumentMode::PolarizationScope,
+        count: |a| a.progress.shields.answered() as u32,
+        open: |a| a.world_to_hear().is_some(),
+    },
+    Activity {
         id: "rim",
         label: "Print the Earth (F1)",
         name: "print the band while the Earth is over the rim",
@@ -194,12 +205,12 @@ const ACTIVITIES: &[Activity] = &[
 ];
 
 /// What suits each watch best, for a player who hasn't done it yet.
-fn first_choices(after: u8) -> [&'static str; OFFERED] {
+fn first_choices(after: u8) -> &'static [&'static str] {
     match after {
-        1 => ["pulsar", "find", "planet", "letter"],
-        2 => ["sunrise", "planet", "jupiter", "letter"],
-        3 => ["timing", "burst", "find", "polar"],
-        _ => ["polar", "rim", "records", "jupiter"],
+        1 => &["pulsar", "find", "planet", "letter"],
+        2 => &["sunrise", "planet", "jupiter", "letter"],
+        3 => &["timing", "burst", "shield", "find", "polar"],
+        _ => &["polar", "shield", "rim", "records", "jupiter"],
     }
 }
 
@@ -253,7 +264,7 @@ impl LunarTerminalApp {
     fn choose_offers(&self) -> Vec<String> {
         let first = first_choices(self.campaign.chapter);
         let rest = ACTIVITIES.iter().map(|x| x.id).filter(|id| !first.contains(id));
-        let mut open: Vec<_> = first.into_iter().chain(rest).filter_map(activity).filter(|x| (x.open)(self)).collect();
+        let mut open: Vec<_> = first.iter().copied().chain(rest).filter_map(activity).filter(|x| (x.open)(self)).collect();
         // What is new to the player comes first. The sort keeps the order otherwise.
         open.sort_by_key(|x| (x.count)(self) > 0);
         open.iter().take(OFFERED).map(|x| x.id.to_string()).collect()

@@ -6,12 +6,11 @@ Nothing here is built yet, except where it says so. Check the science figures be
 
 Each one ends in a number the player works out by hand, and fits on a screen that already exists. Two need a new instrument.
 
-### 1. Worlds with shields (F3 + F4)
+### 1. Worlds with shields (built, in `src/shields.rs`)
 
-- **Do:** listen to the planets found on F3 for aurora radio. It is circularly polarised, so F4 separates it from the hiss. Find the frequency where it cuts off.
-- **Measure:** the planet's magnetic field, gauss = MHz / 2.8, and whether that world can keep its air.
-- **Why:** the story never sends anyone to F4.
-- **Real:** a main reason to want a far-side array. Detections so far are tentative, so the README must say the signals are invented.
+- Listen on F4 to a planet measured on F3, find where its one-sided radio stops, and divide by 2.8 for the field in gauss.
+- The two hot giants are silent, and the right answer is "can't tell". A field doesn't show whether a world keeps its air, so the game doesn't say so.
+- Marit has a note about it, and Ilse's next letter mentions the silence. It is offered in the quiet watches after chapters 3 and 4.
 
 ### 2. Ground radar line (F8)
 
@@ -108,9 +107,9 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 - New games start with F1, F11 and the archive. The other screens are under dust covers, and each watch uncovers two or three, with one line from Marit about each.
 - Nothing is locked: clicking a cover takes it off.
 
-### C. Exploring pays in story
+### C. Exploring pays in story (built, in `src/letters.rs`, `src/story.rs` and `src/station.rs`)
 
-- Each side measurement gives a line of Marit's log, a remark in Ilse's next letter or a change at the station, as well as a tally.
+- Each kind of side measurement gives a line of Marit's log, a remark in Ilse's next letter or a change at the station, as well as a tally. A new kind should too: `ASIDES`, `ENTRIES` and `rows` are the places.
 - The story never needs them, but it notices them.
 
 ### D. Hints that wait (built, in `src/hints.rs`)

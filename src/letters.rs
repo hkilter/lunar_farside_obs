@@ -155,6 +155,8 @@ pub struct Received {
     pub reply: Option<u8>,
     /// It came long after it was written.
     pub late: bool,
+    /// Which of `ASIDES` is in it, if any.
+    pub aside: String,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -218,8 +220,63 @@ impl Letters {
     }
 }
 
+/// Something Ilse has heard about: what the player measured, for its own sake.
+struct Aside {
+    id: &'static str,
+    heard: fn(&LunarTerminalApp) -> bool,
+    text: &'static str,
+}
+
+/// Each is mentioned once, at most one to a letter, the first of these first.
+const ASIDES: &[Aside] = &[
+    Aside {
+        id: "silent",
+        heard: |a| !a.progress.shields.silent.is_empty(),
+        text: "You were in the paper, by the way. A small piece, near the crossword: OPERATOR HEARS NOTHING FROM DISTANT WORLD. Pia thinks that's rude of it. I said perhaps it was talking the whole time, with the door shut.",
+    },
+    Aside {
+        id: "jupiter",
+        heard: |a| !a.progress.jupiter.recorded.is_empty(),
+        text: "Dad has read that you can say when there'll be a storm on Jupiter. He'd like you to do Saturday, for the washing.",
+    },
+    Aside {
+        id: "burst",
+        heard: |a| !a.progress.bursts.caught.is_empty(),
+        text: "The office played us that flash you caught. It's over before you've noticed. Pia asked how long it had been on its way, and I told her, and she made us all stand up and hear it again properly.",
+    },
+    Aside {
+        id: "field",
+        heard: |a| !a.progress.shields.measured.is_empty(),
+        text: "Pia has found out that one of your planets has a north. She wants to know who told it.",
+    },
+    Aside {
+        id: "planet",
+        heard: |a| !a.progress.planets.is_empty(),
+        text: "I hear you've measured a planet by its shadow. Pia has been round the garden with a ruler. The shed is bigger than we thought.",
+    },
+    Aside {
+        id: "timing",
+        heard: |a| a.progress.timing.stars_finished() > 0,
+        text: "Pia asked how anybody can tell that a star is running late. I said you look at it, and write it down, and look again. She has started on the kitchen clock. It's losing.",
+    },
+    Aside {
+        id: "pulsar",
+        heard: |a| !a.progress.pulsars.is_empty(),
+        text: "I looked up one of those lighthouse stars of yours. You can't see it from here, not without a dish. I went out and looked at where it is anyway.",
+    },
+];
+
 /// What letter `n` says, given what has been written back so far.
-fn body(a: &LunarTerminalApp, n: usize) -> String {
+pub(crate) fn body(a: &LunarTerminalApp, n: usize) -> String {
+    let text = letter(a, n);
+    let told = a.progress.letters.received.get(n).map_or("", |r| r.aside.as_str());
+    match (ASIDES.iter().find(|x| x.id == told), text.strip_suffix("\n\nIlse")) {
+        (Some(aside), Some(rest)) => format!("{rest}\n\n{}\n\nIlse", aside.text),
+        _ => text,
+    }
+}
+
+fn letter(a: &LunarTerminalApp, n: usize) -> String {
     let before = |k: usize| a.progress.letters.reply_to(k);
     // One of four openings: for each reply to the letter before, and for none
     let pick = |k: usize, by: [&'static str; 3], none: &'static str| before(k).and_then(|r| by.get(r as usize).copied()).unwrap_or(none);
@@ -338,8 +395,11 @@ impl LunarTerminalApp {
             return;
         }
         let late = n < 4 && self.progress.message.ending.is_some();
+        // Not in the first, which is only to see whether this is on, nor in one written long ago.
+        let told = |id: &str| self.progress.letters.received.iter().any(|r| r.aside == id);
+        let aside = ASIDES.iter().find(|x| n > 0 && !late && !told(x.id) && (x.heard)(self)).map_or("", |x| x.id);
         let l = &mut self.progress.letters;
-        l.received.push(Received { late, ..Default::default() });
+        l.received.push(Received { late, aside: aside.into(), ..Default::default() });
         l.due_since = None;
         l.eclipses_then = self.progress.eclipse.seen;
         // Not out of the hands of somebody reading another.
@@ -494,12 +554,16 @@ pub(crate) mod tests {
         LETTERS[n].replies[0]
     }
 
+    pub fn asides() -> Vec<(&'static str, &'static str)> {
+        ASIDES.iter().map(|x| (x.id, x.text)).collect()
+    }
+
     /// Every opening each letter can have.
     pub fn all_versions(a: &mut LunarTerminalApp) -> Vec<String> {
         let mut out = Vec::new();
         for n in 0..COUNT {
             for reply in [None, Some(0), Some(1), Some(2), Some(9)] {
-                a.progress.letters.received = vec![Received { read: true, reply, late: false }; COUNT];
+                a.progress.letters.received = vec![Received { read: true, reply, ..Default::default() }; COUNT];
                 out.push(body(a, n));
             }
         }

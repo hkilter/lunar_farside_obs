@@ -1517,6 +1517,7 @@ impl LunarTerminalApp {
         let latest_photo = self.progress.hunt.observe(t_base, dt, photo_noise);
         self.photometer_buffer.pop_front();
         self.photometer_buffer.push_back(latest_photo);
+        self.update_shields(t_base, dt);
 
         self.audio_bridge
             .enabled
@@ -1610,6 +1611,8 @@ impl LunarTerminalApp {
                 _ => self.push_log("ERR: USE MASTS STOW|RAISE"),
             },
             "MEASURE" => self.record_planet(),
+            "LISTEN" if parts.len() >= 2 => self.listen_to_world(&parts[1..].join(" ")),
+            "FIELD" => self.field_command(parts.get(1).copied().unwrap_or_default()),
             "LISTEN" => {
                 if story::hush(self.progress.played_sec) < 0.8 {
                     self.progress.felt_the_hush = true;
@@ -2210,7 +2213,10 @@ impl LunarTerminalApp {
         theme::recolour(&painter, picture, self.inst.crt_phosphor);
     }
 
-    fn draw_polarization_scope(&self, ui: &mut egui::Ui) {
+    fn draw_polarization_scope(&mut self, ui: &mut egui::Ui) {
+        if self.progress.shields.on.is_some() {
+            return self.draw_shields(ui);
+        }
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
@@ -2220,6 +2226,12 @@ impl LunarTerminalApp {
                 .font(FontId::monospace(11.5))
                 .strong(),
             );
+            let next = self.world_to_hear().map(|w| w.planet).or(self.progress.planets.last().map(|n| n.as_str())).map(str::to_string);
+            if let Some(planet) = next {
+                if ui.button(RichText::new("LISTEN TO A PLANET").font(FontId::monospace(11.0))).clicked() {
+                    self.execute_command(&format!("LISTEN {planet}"));
+                }
+            }
         });
 
         let desired_size = Vec2::new(ui.available_width(), ui.available_height());
@@ -4651,7 +4663,12 @@ mod tests {
         app.execute_command("STATION ROSTER");
         shoot("station-later", &mut app);
         app.execute_command("STATION STORES");
+        app.progress.pulsars = crate::pulsars::ATLAS.iter().take(4).map(|p| p.name.to_string()).collect();
+        app.progress.bursts.caught.push(crate::bursts::BURSTS[0].name.into());
         shoot("stores", &mut app);
+        app.execute_command("STATION UPKEEP");
+        shoot("upkeep", &mut app);
+        app.execute_command("STATION STORES");
         app.take_down_the_box();
         shoot("box", &mut app);
         app.card = None;
@@ -4687,6 +4704,27 @@ mod tests {
                 app.archive_open = "handover";
             }
             shoot(name, &mut app);
+        }
+
+        // A planet with a field, and one that keeps quiet
+        if only.is_empty() || only.contains("shields") {
+            let mut app = offline_app();
+            app.tutorial.active = false;
+            for s in crate::transit::STARS {
+                app.progress.planets.push(s.planet.into());
+            }
+            for (name, planet) in [("shields", "K2-18 b"), ("shields-silent", "HD 209458 b")] {
+                app.execute_command(&format!("LISTEN {planet}"));
+                wait(&mut app, 12.0);
+                for mhz in ["1", "3", "5", "7", "4.2"] {
+                    app.execute_command(&format!("BFO {mhz}"));
+                    wait(&mut app, if mhz == "4.2" { 8.0 } else { 20.0 });
+                }
+                app.card = None;
+                shoot(name, &mut app);
+            }
+            app.execute_command("FIELD UNKNOWN");
+            shoot("shields-card", &mut app);
         }
 
         // The tracker on its reference quasar
@@ -4858,9 +4896,10 @@ mod tests {
         shoot("logbook", &mut app);
         app.archive_tab = ArchiveTab::Strips;
         shoot("eclipse-strip", &mut app);
-        let post: Vec<_> = [Some(0), Some(1), None].into_iter().map(|reply| crate::letters::Received { read: true, reply, late: false }).collect();
+        let post: Vec<_> = [Some(0), Some(1), None].into_iter().map(|reply| crate::letters::Received { read: true, reply, ..Default::default() }).collect();
         app.progress.letters.received = post;
         app.letter_open = 2;
+        app.progress.letters.received[2].aside = "burst".into();
         app.execute_command("LETTERS");
         shoot("letters", &mut app);
 
@@ -5088,6 +5127,65 @@ mod tests {
         inst.remove("crt_glow").unwrap();
         inst.remove("crt_steady").unwrap();
         assert_eq!(load(&json, false), (true, false));
+    }
+
+    #[test]
+    fn test_a_world_is_heard_on_f4_and_a_silent_one_gets_its_own_answer() {
+        let mut app = quiet_app("shields");
+        app.execute_command("LISTEN GJ 1214 b");
+        assert!(app.progress.shields.on.is_none(), "listened before the size was known");
+        app.execute_command("FIELD 2.2");
+        assert!(app.progress.shields.measured.is_empty());
+        for planet in ["GJ 1214 b", "HD 209458 b"] {
+            app.progress.planets.push(planet.into());
+        }
+        let ctx = theme::context();
+        let listen = |app: &mut LunarTerminalApp, planet: &str| {
+            app.execute_command(&format!("LISTEN {planet}"));
+            assert_eq!(app.inst.mode, InstrumentMode::PolarizationScope);
+            wait(app, 12.0);
+            for mhz in [1.0, 3.0, 5.0, 7.0] {
+                app.execute_command(&format!("BFO {mhz}"));
+                wait(app, 20.0);
+                draw_frames(app, &ctx, 1);
+            }
+        };
+        listen(&mut app, "GJ 1214 b");
+        for wrong in ["UNKNOWN", "6.2", "1.0", "", "NAN", "-2"] {
+            app.execute_command(&format!("FIELD {wrong}"));
+            assert_eq!(app.progress.shields.answered(), 0, "{wrong}");
+        }
+        app.execute_command("FIELD 2.1");
+        assert_eq!(app.progress.shields.measured, ["GJ 1214 b"]);
+        assert!(app.card.take().is_some());
+        app.execute_command("PRINT");
+        assert!(app.progress.strips.iter().any(|s| s.title == "POLAR, CIRCULAR"));
+
+        listen(&mut app, "hd 209458");
+        app.execute_command("FIELD 2.1");
+        assert!(app.progress.shields.silent.is_empty());
+        app.execute_command("FIELD UNKNOWN");
+        assert_eq!(app.progress.shields.silent, ["HD 209458 b"]);
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "field") && app.progress.entries.iter().any(|e| e == "cantell"));
+
+        // The next letter from home has heard about the silence, and only that one.
+        assert_eq!(app.progress.letters.count(), 1);
+        app.progress.letters.received[0].read = true;
+        run_until(&mut app, "the next letter", 900.0, |a| a.progress.letters.count() == 2);
+        let said = |n| crate::letters::body(&app, n).contains("OPERATOR HEARS NOTHING");
+        assert!((0..7).all(|n| said(n) == (n == 1)));
+
+        // The answers and the planet being listened to are saved.
+        let mut back = offline_app();
+        let path = temp_file("shields-save.json");
+        app.save_state_json(path.to_str().unwrap());
+        back.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        assert_eq!(back.progress.shields.answered(), 2);
+        assert_eq!(back.progress.shields.on, Some(0));
+        draw_frames(&mut back, &ctx, 2);
     }
 
     #[test]
@@ -5822,7 +5920,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");
@@ -6032,6 +6130,77 @@ mod tests {
             assert!((0..4).all(|i| (0..i).all(|j| v[i] != v[j])), "letter {n}");
             assert_eq!(v[0], v[4]);
         }
+    }
+
+    #[test]
+    fn test_what_is_measured_for_its_own_sake_is_noticed() {
+        use crate::letters::tests::{asides, COUNT};
+        let mut app = offline_app();
+        app.campaign.chapter_completed = [true; 4];
+        app.campaign.chapter = 5;
+        app.progress.cards_seen = 5;
+        app.anomaly.stage = 2;
+        app.progress.message.read = [true; message::PAGE_COUNT];
+        let before = crate::station::tests::everything(&app);
+        let entry = |a: &LunarTerminalApp, id: &str| a.progress.entries.iter().any(|e| e == id);
+        wait(&mut app, 1.0);
+        let marit = ["names", "lateness", "twist", "street"];
+        assert!(marit.iter().all(|id| !entry(&app, id)));
+
+        app.progress.pulsars = crate::pulsars::ATLAS.iter().take(3).map(|p| p.name.to_string()).collect();
+        app.progress.planets.push("GJ 1214 b".into());
+        app.progress.shields.measured.push("GJ 1214 b".into());
+        app.progress.bursts.caught.push(crate::bursts::BURSTS[0].name.into());
+        app.progress.timing.points.insert("B1919+21".into(), vec![0.0; crate::timing::POINTS]);
+        app.progress.watch.polar_prints = 1;
+        app.progress.watch.rim_prints = 1;
+        app.progress.storm.ridden = true;
+        app.progress.nightly.nights = 1;
+        wait(&mut app, 2.0);
+        for id in marit {
+            assert!(entry(&app, id), "{id}");
+        }
+        let after = crate::station::tests::everything(&app);
+        assert_eq!(before.lines().zip(after.lines()).filter(|(a, b)| a != b).count(), 5);
+        assert!(has_line(&app, "the Earth on paper"));
+
+        // One remark to a letter, none twice, and none in the first. The fourth is the last there is a reason for.
+        for n in 0..4 {
+            wait(&mut app, 0.1);
+            app.progress.played_sec += 650.0;
+            for _ in 0..(400 * 30) {
+                if app.progress.letters.received.len() > n {
+                    break;
+                }
+                app.update_simulation(1.0 / 30.0);
+                app.card = None;
+            }
+            app.progress.letters.received[n].read = true;
+        }
+        let told: Vec<_> = app.progress.letters.received.iter().map(|r| r.aside.as_str()).collect();
+        assert_eq!(told, ["", "burst", "field", "planet"]);
+        for (id, text) in asides() {
+            for n in 0..COUNT {
+                let times = n < 4 && app.progress.letters.received[n].aside == id;
+                assert_eq!(crate::letters::body(&app, n).contains(text), times, "{id} in letter {n}");
+            }
+        }
+        // It is still in the letter after a save, and a letter from before there were any has none.
+        let json = app.state_json().unwrap();
+        let path = temp_file("asides.json");
+        fs::write(&path, &json).unwrap();
+        let mut back = offline_app();
+        back.load_state_json(path.to_str().unwrap());
+        assert_eq!(back.progress.letters.received[1].aside, "burst");
+        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        for r in old["progress"]["letters"]["received"].as_array_mut().unwrap() {
+            r.as_object_mut().unwrap().remove("aside").unwrap();
+        }
+        fs::write(&path, old.to_string()).unwrap();
+        back.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        assert_eq!(back.progress.letters.received.len(), 4);
+        assert!(back.progress.letters.received.iter().all(|r| r.aside.is_empty()));
     }
 
     #[test]

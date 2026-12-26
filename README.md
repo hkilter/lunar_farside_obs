@@ -43,7 +43,7 @@ The keys along the top are in three groups: **Receivers** (F1 to F7), **Station*
 | F1 | Radio | Waterfall, spectrum, and the pulse folded at the period you set. Fast radio bursts are caught and measured here |
 | F2 | Seismic | Moonquakes, and real earthquakes played through the vaults |
 | F3 | Planets | Measure six real planets from the shadows they cast |
-| F4 | Polar | Polarisation of the radio waves |
+| F4 | Polar | Polarisation of the radio waves, and the magnetic fields of the planets from F3 |
 | F5 | Search | Every period and dispersion at once; AUTOLOCK tunes to the best |
 | F6 | Image | Five masts combined into one picture |
 | F7 | 21-cm | Subtract the Galaxy to find the first hydrogen |
@@ -76,6 +76,10 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **Gravitational waves.** Time eight pulsars to the end and `COMPARE` them (ALL TOGETHER in the
   atlas). Take out the errors of the station clock and of the Moon's orbit, and see whether the
   pairs that are left follow the curve a gravitational wave would draw.
+- **Worlds with shields.** Once a planet's size is measured on F3, `LISTEN` to it on F4. A magnetic
+  field turns its radio waves one way, up to a frequency that gives the strength of the field. Tune
+  upward, an orbit at a time, find the edge and divide by 2.8. Or say that you can't tell, which is
+  sometimes the right answer.
 - **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
@@ -102,12 +106,14 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   finished it. The station has to stay switched off for them; `HINT` says what is still running.
   After the last chapter `WAKE ALL`, and there is post.
 - **Letters from home.** Your sister Ilse writes after chapter 1, and seven times in all. There are
-  three things to write back each time, and her next letter remembers which you chose. `LETTERS`
+  three things to write back each time, and her next letter remembers which you chose. She also hears about
+  some of what you measure. `LETTERS`
   opens them.
 - **The logbook.** It writes a line whenever something happens. Add your own with `LOG` and some
   words, and read it with `LOG` alone. `EXPORT LOGBOOK` copies it out to a file.
 - **The station's records.** `STATION` opens the roster, the upkeep list, the stores and the airlock
-  log. They keep themselves up to date, and nobody announces it when a line changes.
+  log. They keep themselves up to date, also with what you measure, and nobody announces it when a line
+  changes.
 - **Sunrise.** After chapter 2, look at F2 when the Sun comes up. `SUN NIGHT` and then `SUN DAY` brings
   a sunrise at once.
 - **Six calls from 1928.** After chapter 6, read the stores list carefully.
@@ -126,6 +132,10 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - The names, dispersions and distances of the fast radio bursts, and the kind of thing each
   pulsar's timing shows. The bursts' arrival here, and how long they take to cross the band, are
   the game's.
+- That a planet's magnetic field shows in its radio, at 2.8 MHz for every gauss, and that the air
+  boiling off a hot giant can keep the radio in, so that silence proves nothing. Nobody has surely
+  heard a planet of another star yet. The four fields measured here are invented, and an orbit takes
+  20 seconds.
 - The shortwave broadcast bands the Earth leaks at.
 - The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
   has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
@@ -179,7 +189,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

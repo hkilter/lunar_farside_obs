@@ -28,7 +28,7 @@ pub const STARS: &[Star] = &[
 ];
 
 /// One orbit, squeezed into this many seconds of play.
-const ORBIT_SEC: f32 = 20.0;
+pub const ORBIT_SEC: f32 = 20.0;
 pub const BINS: usize = 100;
 /// How close the measured radius must be.
 const TOLERANCE: f32 = 0.10;

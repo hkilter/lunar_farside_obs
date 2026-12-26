@@ -33,6 +33,7 @@ mod ripples;
 mod screens;
 mod seventh;
 mod shell;
+mod shields;
 #[cfg(test)]
 mod shots;
 mod sixth;

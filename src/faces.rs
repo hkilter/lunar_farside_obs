@@ -493,6 +493,7 @@ impl LunarTerminalApp {
             InstrumentMode::VlfRadioArray => ("SPECTROGRAPH   0 TO 30 MHz", "IF IT BLINKS IN TIME, FOLD IT", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::TransitPhotometer => ("PHOTOMETER   ONE STAR AT A TIME", "WAIT FOR A FEW ORBITS", Color32::from_rgb(30, 84, 84)),
             InstrumentMode::Seismometer => ("SEISMIC RECORDER   3 CHANNELS", "ONE VAULT ALWAYS HEARS IT FIRST", Color32::from_rgb(44, 62, 96)),
+            InstrumentMode::PolarizationScope if self.progress.shields.on.is_some() => ("POLARIMETER   CIRCULAR", "GIVE IT A WHOLE ORBIT AT EACH SETTING", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::PolarizationScope => ("POLARIMETER   LINEAR", "IF IT SCRIBBLES IT'S ONLY SKY", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::BlindSearchMatrix => ("PERIOD SEARCH   1024 TRIALS", "MOVE SLOWLY AND WATCH THE NUMBER", Color32::from_rgb(44, 44, 46)),
             InstrumentMode::InterferometerUv => ("INTERFEROMETER   5 MASTS", "GHOSTS MOVE. REAL THINGS STAY PUT", Color32::from_rgb(86, 52, 92)),

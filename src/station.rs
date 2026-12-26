@@ -4,10 +4,12 @@
 
 use crate::app::LunarTerminalApp;
 use crate::ninth::Stage as Last;
+use crate::pulsars::ATLAS;
 use crate::screens::ArchiveTab;
 use crate::seventh::{Stage as Late, KETTLE};
 use crate::sixth::Stage;
 use crate::theme::*;
+use crate::transit::STARS;
 use eframe::egui::{self, Rect};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -157,6 +159,20 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                     "CLOCK 4 MIN SLOW. NOT URGENT"
                 },
             ),
+            row(
+                "storms",
+                "MASTS, IN A PROTON STORM",
+                if p.storm.ridden { "STOW THEM. ADVICE NOT ALWAYS TAKEN" } else { "STOW THEM" },
+            ),
+            row(
+                "frame",
+                "DOOR FRAME, GALLEY",
+                &match p.bursts.caught.len() {
+                    0 => "SOUND".into(),
+                    1 => "1 PENCIL MARK. ONE FOR EACH BURST".into(),
+                    n => format!("{n} PENCIL MARKS. ONE FOR EACH BURST"),
+                },
+            ),
             row("hull", "HULL", if p.creaks.found { "TICKS AT SUNRISE. ONLY THE HOUSE" } else { "SAID TO TICK AT SUNRISE. NOT TRACED" }),
             row("plate", "FLOOR PLATE, DESK", if company { "WORN IN ONE PLACE. KNUCKLES" } else { "SOUND" }),
             row("summary", "SUMMARY", "ALL SYSTEMS WITHIN LIMITS"),
@@ -187,6 +203,32 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                     "0. SEE FOOTINGS"
                 } else {
                     "1, SCRAPPED. SIGNED FOR BY D.K."
+                },
+            ),
+            row(
+                "atlas",
+                "ATLAS, DESK COPY",
+                &match p.pulsars.len() {
+                    0 => format!("{} STARS. NONE TICKED", ATLAS.len()),
+                    n if n >= ATLAS.len() => "EVERY STAR TICKED. DO NOT REPLACE".into(),
+                    n => format!("{} STARS. {n} TICKED, IN PENCIL", ATLAS.len()),
+                },
+            ),
+            row(
+                "worlds",
+                "WORLDS, CARD INDEX",
+                &match (p.planets.len(), p.shields.silent.len()) {
+                    (0, _) => "NO WIDTHS FILLED IN".into(),
+                    (n, 0) => format!("{n} OF {} WIDTHS FILLED IN", STARS.len()),
+                    (n, k) => format!("{n} OF {} WIDTHS. {k} MARKED CAN'T TELL", STARS.len()),
+                },
+            ),
+            row(
+                "lists",
+                "NIGHT LISTS, TRAY",
+                &match p.nightly.nights {
+                    0 => "NONE HANDED IN".into(),
+                    n => format!("{n} HANDED IN. TRAY EMPTY AGAIN"),
                 },
             ),
             row("bolts", "BOLTS, LEFT-HAND DRAWER", "CUT BY HAND. NO ORDER ON FILE"),
@@ -329,6 +371,12 @@ impl LunarTerminalApp {
 
         let mut r = reading_desk(ui, reader);
         let mut take = false;
+        if done && self.desk.page == Page::Stores && self.box_is_waiting() {
+            // In sight however small the window is.
+            egui::TopBottomPanel::bottom("shelf_9").frame(egui::Frame::none().inner_margin(4.0)).show_separator_line(false).show_inside(&mut r, |ui| {
+                take = key(ui, "LOOK ON SHELF 9", Cap::Orange).clicked();
+            });
+        }
         egui::ScrollArea::vertical().id_salt("station").auto_shrink(false).show(&mut r, |ui| {
             for (text, color) in out {
                 let n = text.chars().count();
@@ -342,10 +390,6 @@ impl LunarTerminalApp {
                 left -= n;
                 ui.label(mono(if text.is_empty() { " ".into() } else { text }, 13.0, color));
                 ui.add_space(3.0);
-            }
-            if done && self.desk.page == Page::Stores && self.box_is_waiting() {
-                ui.add_space(14.0);
-                take = key(ui, "LOOK ON SHELF 9", Cap::Orange).clicked();
             }
         });
         if take {

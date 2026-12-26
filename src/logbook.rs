@@ -123,6 +123,9 @@ impl LunarTerminalApp {
         once("creaks", p.creaks.found, "Traced the ticking at sunrise. It is only the house.");
         once("box", p.echoes.taken, "Shelf 9 was not empty. A box of Wren's, with his mother's paper in it.");
         once("calls", p.echoes.done, "Measured six calls from 1928. They never were an echo.");
+        once("twist-paper", p.watch.polar_prints > 0, "Put the twist of a pulsar on paper.");
+        once("rim-paper", p.watch.rim_prints > 0, "Put the Earth on paper. Thin bright lines, like a street at night.");
+        once("ridden", p.storm.ridden, "Held a lock through a proton storm. Not advised.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
         once("eclipse-paper", p.eclipse.recorded, "Put an eclipse on paper, from the side that can't see it.");
@@ -133,6 +136,12 @@ impl LunarTerminalApp {
         }
         for s in STARS.iter().filter(|s| p.planets.iter().any(|n| n == s.name)) {
             add(&format!("planet {}", s.name), 1, format!("Measured {} from its shadow.", s.planet));
+        }
+        for n in &p.shields.measured {
+            add(&format!("field {n}"), 1, format!("{n} has a magnetic field. Something in there is moving."));
+        }
+        for n in &p.shields.silent {
+            add(&format!("field {n}"), 1, format!("Listened to {n}, and couldn't tell."));
         }
         for f in FINDS.iter().filter(|f| p.finds.iter().any(|id| id == f.id)) {
             add(&format!("find {}", f.id), 1, format!("Perdix found something: {}.", f.name));

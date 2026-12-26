@@ -328,6 +328,9 @@ impl LunarTerminalApp {
                 ui.add_space(4.0);
                 ui.label(prose(star.planet, 21.0, TEXT));
                 ui.label(mono(format!("{:.2} EARTHS WIDE, {} LIGHT YEARS AWAY", star.planet_radius_earths, star.light_years), 10.5, GREEN));
+                if big_button(ui, "LISTEN TO IT (F4)", true) {
+                    self.execute_command(&format!("LISTEN {}", star.planet));
+                }
                 ui.label(prose(star.story, 14.5, TEXT));
             }
         });
