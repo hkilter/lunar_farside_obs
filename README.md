@@ -21,12 +21,12 @@ Windows and Linux, with nothing to install. Or, with Rust:
 cargo run --release
 ```
 
-The title screen has **Continue**, **Save**, **Load**, **New game** and the settings. **Esc** brings it back at any
-time. The game saves itself every minute and when you quit. The first chapter has a step-by-step
+The title screen has **Continue**, **Save**, **Load**, **New game** and the settings for sound, picture
+and live data. **Esc** or the **MENU** key brings it back at any time. The game saves itself every minute and when you quit. The first chapter has a step-by-step
 guide; after that, the goals are listed under the tabs and **HINT** helps with what to do next: first
 where to look, then what to look for, and the third time what to type.
 
-A new game starts with most of the screens under dust covers. The story takes them off a few at a time,
+A new game starts with most of the screen keys under clear plastic dust covers. The story takes them off a few at a time,
 and nothing is locked: click a cover, or press its key, and it comes off.
 
 After each of the first four chapters comes a **quiet watch**: Earth has no orders for you. Four things
@@ -34,6 +34,9 @@ to try are listed under the tabs. Do any two different ones, or anything else th
 found, and the next chapter begins soon after.
 
 ## Screens
+
+The keys along the top are in three groups: **Receivers** (F1 to F7), **Station** (F8 to F11) and
+**Library** (F12 to Shift+F3).
 
 | Key | Screen | What it is for |
 | --- | --- | --- |
@@ -48,12 +51,12 @@ found, and the next chapter begins soon after.
 | F9 | Frames | Spot data that the station did not write |
 | F10 | Clock | Clock and star tracker |
 | F11 | Comms | Orders from Earth |
-| F12 | Live | The Sun, Earth and space weather right now |
+| F12 | Live | The real Sun, Moon, Earth, deep space and space weather right now |
 | Shift+F1 | Atlas | Thirteen real pulsars to find, lock on to, and time, and Jupiter's radio storms |
 | Shift+F2 | Decoder | Where messages are folded into pictures |
 | Shift+F3 | Archive | Notes, commendations, chart strips, the logbook, letters from home, and the station's own records |
 
-Every screen can also be opened by clicking its tab. Cmd and + or - (Ctrl on other systems) make
+Every screen can also be opened by clicking its key. Cmd and + or - (Ctrl on other systems) make
 everything larger or smaller.
 
 ## Commands
@@ -162,7 +165,9 @@ Saves and reports are written to the folder you start the game from: `daedalus_a
 
 ## Making a release
 
-Set the version in `Cargo.toml`, commit, and push a tag with the same number, such as `v0.1.0`. GitHub
+Set the version in `Cargo.toml` and run `cargo build`, so that `Cargo.lock` follows. Say what is new in
+`packaging/release-notes.md`, which becomes the text of the release page. Commit, and push `main` and a tag
+with the same number, such as `v0.2.0`. GitHub
 tests the game, builds it for all three systems and publishes the files. Pushing to a branch called
 `build` does the same without publishing.
 
