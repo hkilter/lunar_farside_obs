@@ -493,6 +493,7 @@ impl LunarTerminalApp {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => ("TAPE RECORDER   ONE NEIGHBOUR", "PRETEND YOU HAVE NEVER BEEN THERE", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::VlfRadioArray => ("SPECTROGRAPH   0 TO 30 MHz", "IF IT BLINKS IN TIME, FOLD IT", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::TransitPhotometer => ("PHOTOMETER   ONE STAR AT A TIME", "WAIT FOR A FEW ORBITS", Color32::from_rgb(30, 84, 84)),
+            InstrumentMode::Seismometer if self.progress.core.open => ("SEISMIC RECORDER   DEEP DRAWER", "ONE OF THEM ALONE SAYS NOTHING", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::Seismometer => ("SEISMIC RECORDER   3 CHANNELS", "ONE VAULT ALWAYS HEARS IT FIRST", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::PolarizationScope if self.progress.shields.on.is_some() => ("POLARIMETER   CIRCULAR", "GIVE IT A WHOLE ORBIT AT EACH SETTING", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::PolarizationScope => ("POLARIMETER   LINEAR", "IF IT SCRIBBLES IT'S ONLY SKY", Color32::from_rgb(38, 78, 58)),

@@ -41,7 +41,7 @@ The keys along the top are in three groups: **Receivers** (F1 to F7), **Station*
 | Key | Screen | What it is for |
 | --- | --- | --- |
 | F1 | Radio | Waterfall, spectrum, and the pulse folded at the period you set. Fast radio bursts are caught and measured here, and the Earth when it shows |
-| F2 | Seismic | Moonquakes, and real earthquakes played through the vaults |
+| F2 | Seismic | Moonquakes, near and deep, and real earthquakes played through the vaults |
 | F3 | Planets | Measure six real planets from the shadows they cast |
 | F4 | Polar | Polarisation of the radio waves, and the magnetic fields of the planets from F3 |
 | F5 | Search | Every period and dispersion at once; AUTOLOCK tunes to the best |
@@ -84,6 +84,14 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   pointing down. A buried stone draws an arch. Bend the curve onto it to get the speed of radio in the
   soil, and work out the depth: half the time, times the speed. There is something else down there,
   everywhere, that draws no arch. Once the story is over, try the place where the sixth mast stood.
+- **The heart of the Moon.** After chapter 2 there is a drawer on F2 (`DEEP`) with seven dated quakes from
+  a nest 900 km down, kept by those who were here before you. The eighth comes after ten minutes. Line up
+  the loud waves, leave out what comes from somewhere else, and look in the sum for a faint echo. Its
+  delay gives the size of the Moon's core. The ninth comes a month later, a real one, also while the game
+  is closed. Write something on it (`DEEP NOTE`).
+- **Power that looks after itself.** By night the station uses more than it makes. The auxiliary unit, a
+  fuel cell, starts when the battery is at 35% and stops when it is nearly full. `APU OFF` gives you the
+  battery to watch yourself.
 - **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
@@ -152,6 +160,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   soil (15 to 19 cm in a nanosecond, when it is as dry as on the Moon), and that lunar soil deepens by
   about a metre in a billion years. China's Yutu-2 rover has looked under the far side this way. What is
   buried here is invented.
+- That deep moonquakes come from the same nests over and over, about once a month, and that the Moon's
+  core, about 330 km in radius and liquid on the outside, was found in 2011 by laying old Apollo
+  recordings of them on top of each other. Here the nest is straight below, and the recordings are
+  made up, but the wait for the ninth is as long as it would be.
+- That a fuel cell makes power and drinking water out of hydrogen and oxygen, as on the Apollo ships.
 - The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
   has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
   years or more. The measurements here are made up to follow the curve.
@@ -204,7 +217,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

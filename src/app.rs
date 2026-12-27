@@ -351,6 +351,7 @@ impl LunarTerminalApp {
         self.uncover(mode);
         self.progress.stranger.open = false;
         self.progress.soundings.open = false;
+        self.progress.core.open = false;
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.tube.change_screen();
@@ -858,6 +859,7 @@ impl LunarTerminalApp {
         }
         load += self.progress.incidents.load_w();
         self.facility.load_w = load;
+        self.facility.generation_w += self.run_apu(self.facility.generation_w - load, dt);
         self.facility.net_power_w = self.facility.generation_w - self.facility.load_w;
 
         self.facility.battery_wh = (self.facility.battery_wh
@@ -884,7 +886,7 @@ impl LunarTerminalApp {
                 self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
                 // One minute of play uses an hour of battery.
                 self.push_log(&format!(
-                    "WARN: BATTERY LOW, EMPTY IN ABOUT {:.0} MIN — SWITCH OFF PREAMP HV WHEN YOU ARE NOT OBSERVING",
+                    "WARN: BATTERY LOW, EMPTY IN ABOUT {:.0} MIN — 'APU ON', OR SWITCH OFF PREAMP HV WHEN YOU ARE NOT OBSERVING",
                     (self.facility.battery_wh / -net).max(1.0)
                 ));
             }
@@ -1239,6 +1241,7 @@ impl LunarTerminalApp {
         self.update_seventh();
         self.update_ninth(dt);
         self.update_soundings(dt);
+        self.update_core(dt);
         self.update_echoes();
         self.update_jupiter(dt);
         self.update_facility(dt);
@@ -1503,7 +1506,7 @@ impl LunarTerminalApp {
             let seis_noise = Normal::new(0.0, 0.014).unwrap().sample(&mut self.rng);
             let cracks = self.progress.eclipse.motion(idx, holds_still);
             // Moonquakes stop too, in the middle of an eclipse.
-            let quake = if silent || self.progress.eclipse.is_still(holds_still) { 0.0 } else { p_wave + s_wave };
+            let quake = if silent || self.progress.eclipse.is_still(holds_still) { 0.0 } else { p_wave + s_wave + self.progress.core.swell() };
             let creak = if silent { 0.0 } else { self.progress.creaks.motion(t_base, *coords) };
             let val = quake + creak + earth_swell + tap + cracks + seis_noise;
             if idx == 0 {
@@ -1623,6 +1626,13 @@ impl LunarTerminalApp {
                     self.depth_command(metres);
                 }
             }
+            "APU" => self.apu_command(parts.get(1).copied()),
+            "DEEP" => self.deep_command(&parts[1..]),
+            "CORE" if parts.len() == 2 => {
+                if let Ok(km) = parts[1].parse::<f32>() {
+                    self.core_command(km);
+                }
+            }
             "EARTH" => self.earth_command(&parts[1..]),
             "FIELD" => self.field_command(parts.get(1).copied().unwrap_or_default()),
             "LISTEN" => {
@@ -1655,7 +1665,7 @@ impl LunarTerminalApp {
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT|ECLIPSE> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
-                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | STATION | COMPARE | JUPITER | FORECAST <SECONDS>");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | APU <ON|OFF> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | STATION | COMPARE | JUPITER | FORECAST <SECONDS>");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
@@ -1964,11 +1974,12 @@ impl LunarTerminalApp {
                     self.facility.optical_dust_pct
                 ));
                 self.push_log(&format!(
-                    "SUN: {}{} | SOLAR {:.0}W + ISOTOPE {:.0}W",
+                    "SUN: {}{} | SOLAR {:.0}W + ISOTOPE {:.0}W + AUX {:.0}W",
                     daedalus_sun_report(self.truth.sun_time()),
                     if self.truth.sun_simulated { " (PRACTICE)" } else { "" },
-                    self.facility.generation_w - ISOTOPE_POWER_W,
-                    ISOTOPE_POWER_W
+                    self.solar_w(),
+                    ISOTOPE_POWER_W,
+                    self.progress.apu.watts()
                 ));
                 self.push_log(&format!(
                     "FEED: {} | RB-DRIFT: {:+.2}us | CME-RM: +{:.2} rad/m^2",
@@ -2325,6 +2336,9 @@ impl LunarTerminalApp {
     }
 
     fn draw_triaxial_seismic_view(&mut self, ui: &mut egui::Ui) {
+        if self.progress.core.open {
+            return self.draw_core(ui);
+        }
         let total_w = ui.available_width();
         let avail_h = ui.available_height();
         let left_w = (total_w * 0.58).max(240.0);
@@ -2361,7 +2375,11 @@ impl LunarTerminalApp {
                 if knocking && crate::screens::big_button(ui, "KNOCK", true) {
                     self.execute_command("KNOCK");
                 }
-                let map_h = (avail_h - 24.0 - 176.0 - if knocking { 33.0 } else { 0.0 }).max(200.0);
+                let drawer = self.progress.core.is_waiting();
+                if drawer {
+                    self.draw_drawer_shelf(ui);
+                }
+                let map_h = (avail_h - 24.0 - 176.0 - if knocking { 33.0 } else { 0.0 } - if drawer { 26.0 } else { 0.0 }).max(200.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(right_w, map_h), egui::Sense::click());
                 let painter = ui.painter_at(rect);
@@ -3967,6 +3985,7 @@ mod tests {
         let mut app = offline_app();
         app.truth.mission_time_sec = noon_and_midnight().1;
         app.execute_command("LIBCOMP ON");
+        app.execute_command("APU OFF");
         app.facility.battery_wh = 700.0;
         run_until(&mut app, "empty battery", 900.0, |a| !a.inst.high_voltage_enabled);
         assert!(app.logs.iter().any(|l| l.contains("BATTERY LOW, EMPTY IN")));
@@ -3980,6 +3999,25 @@ mod tests {
         app.inst.cryo_active = false;
         run_until(&mut app, "recharge", 300.0, |a| a.facility.battery_wh > 605.0);
         assert!(app.logs.iter().any(|l| l.contains("BATTERY BACK TO 20%")));
+    }
+
+    #[test]
+    fn test_with_the_auxiliary_unit_a_night_needs_no_watching() {
+        let mut app = offline_app();
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        app.execute_command("LIBCOMP ON");
+        app.facility.battery_wh = 1300.0;
+        let mut lowest = f32::MAX;
+        for _ in 0..(40 * 60 * 10) {
+            app.update_simulation(0.1);
+            lowest = lowest.min(app.facility.battery_wh);
+        }
+        assert!(lowest > 900.0, "{lowest}");
+        assert!(app.inst.high_voltage_enabled && app.inst.cryo_active);
+        assert_eq!(log_count(&app, "THE AUXILIARY UNIT HAS STARTED"), 1);
+        assert_eq!(log_count(&app, "BATTERY LOW"), 0);
+        assert_eq!(app.solar_w(), 0.0);
+        assert!(app.progress.apu.water_l > 0.5);
     }
 
     #[test]
@@ -4760,6 +4798,35 @@ mod tests {
             shoot("shields-card", &mut app);
         }
 
+        // The drawer of deep quakes: as it comes, and lined up
+        if only.is_empty() || only.contains("deep") {
+            let mut app = quiet_app("deep");
+            app.tutorial.active = false;
+            wait(&mut app, 3.0);
+            app.card = None;
+            app.notices.clear();
+            app.execute_command("DEEP");
+            shoot("deep-seven", &mut app);
+            app.progress.core = crate::heart::Core::full();
+            app.switch_mode(InstrumentMode::Seismometer);
+            shoot("deep-shelf", &mut app);
+            app.execute_command("DEEP");
+            shoot("deep", &mut app);
+            app.progress.core.line_up();
+            shoot("deep-sum", &mut app);
+            app.progress.core.mark();
+            app.execute_command("CORE 330");
+            shoot("deep-card", &mut app);
+            app.card = None;
+            shoot("deep-due", &mut app);
+            app.progress.core.a_month_later();
+            wait(&mut app, 1.0);
+            shoot("deep-month", &mut app);
+            app.card = None;
+            app.execute_command("DEEP NOTE Still here, and so was I");
+            shoot("deep-ninth", &mut app);
+        }
+
         // Under the ground: a line half driven, one with its curve on the arch, and one over the plate
         if only.is_empty() || only.contains("line") {
             let mut app = quiet_app("line");
@@ -5276,6 +5343,102 @@ mod tests {
         assert_eq!(back.progress.shields.answered(), 2);
         assert_eq!(back.progress.shields.on, Some(0));
         draw_frames(&mut back, &ctx, 2);
+    }
+
+    #[test]
+    fn test_deep_quakes_are_laid_together_until_the_core_answers() {
+        let mut app = quiet_app("deep");
+        app.tutorial.active = false;
+        let ctx = theme::context();
+        app.execute_command("DEEP");
+        assert!(!app.progress.core.open);
+        app.execute_command("CORE 330");
+        // Seven were here already.
+        assert_eq!(log_count(&app, "SEVEN OLD DEEP QUAKES"), 0);
+        wait(&mut app, 1.0);
+        assert!(log_count(&app, "SEVEN OLD DEEP QUAKES") == 1 && !app.progress.core.is_full());
+        app.execute_command("CORE 330");
+        assert_eq!(log_count(&app, "NOT UNTIL THERE ARE EIGHT. "), 2);
+        run_until(&mut app, "the eighth", 700.0, |a| a.progress.core.is_full());
+        app.switch_mode(InstrumentMode::Seismometer);
+        draw_frames(&mut app, &ctx, 2);
+        click_on(&mut app, &ctx, "OPEN THE DRAWER");
+        assert!(app.progress.core.open);
+        app.execute_command("CORE 330");
+        assert!(!app.progress.core.found, "found before anything was lined up");
+        // The two of another shape
+        draw_frames(&mut app, &ctx, 2);
+        click_at(&mut app, &ctx, Pos2::new(700.0, 311.0));
+        assert_eq!(app.progress.core.state(3), (0.0, true, false));
+        app.execute_command("DEEP LEAVE 7");
+        // Dragging moves a recording and doesn't leave it out; the first stays.
+        for (y, moves) in [(261.0, true), (236.0, false)] {
+            let at = Pos2::new(600.0, y);
+            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            mouse(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+            mouse(&mut app, &ctx, vec![button(at, true)]);
+            for k in 1..=4 {
+                mouse(&mut app, &ctx, vec![egui::Event::PointerMoved(at - Vec2::new(10.0 * k as f32, 0.0))]);
+            }
+            mouse(&mut app, &ctx, vec![button(at - Vec2::new(40.0, 0.0), false)]);
+            let (slid, out, _) = app.progress.core.state(if moves { 1 } else { 0 });
+            assert!(!out && if moves { (-40.0..-15.0).contains(&slid) } else { slid == 0.0 }, "{slid}");
+        }
+        click_at(&mut app, &ctx, Pos2::new(700.0, 500.0));
+        assert!(app.progress.core.state(0).2, "the echo can't be marked");
+        for wrong in ["SLIDE", "SLIDE 9 3", "SLIDE 1 20", "SLIDE 2 NAN", "LEAVE 0", "HELLO"] {
+            app.execute_command(&format!("DEEP {wrong}"));
+        }
+        for (n, sec) in [(2, -23), (3, 18), (5, 29), (6, -34), (8, -19)] {
+            app.execute_command(&format!("DEEP SLIDE {n} {sec}"));
+        }
+        draw_frames(&mut app, &ctx, 2);
+        let path = temp_file("deep-save.json");
+        app.save_state_json(path.to_str().unwrap());
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        for wrong in ["507", "0", "NAN", "-3", "ABC"] {
+            app.execute_command(&format!("CORE {wrong}"));
+            assert!(!app.progress.core.found, "{wrong}");
+        }
+        app.execute_command("CORE 340");
+        assert!(app.progress.core.found && app.card.is_some());
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "core") && has_entry(&app, "core") && has_line(&app, "still warm"));
+        assert!(!has_entry(&app, "oneover"));
+        app.anomaly.stage = 2;
+        wait(&mut app, 1.0);
+        assert!(has_entry(&app, "oneover"));
+
+        // The ninth takes a month, also while the game is closed.
+        app.execute_command("DEEP NOTE too early");
+        assert!(!app.progress.core.has_ninth() && app.progress.core.note.is_empty());
+        app.progress.core.a_month_later();
+        wait(&mut app, 1.0);
+        assert!(app.progress.core.has_ninth() && app.card.is_some());
+        app.card = None;
+        app.execute_command("DEEP");
+        draw_frames(&mut app, &ctx, 2);
+        click_on(&mut app, &ctx, "WRITE ON THE NINTH");
+        assert_eq!(app.cmd_input, "DEEP NOTE ");
+        assert!(!has_entry(&app, "ninth"));
+        app.execute_command("DEEP NOTE Still here, and so was I");
+        assert_eq!(app.progress.core.note, "Still here, and so was I");
+        wait(&mut app, 1.0);
+        assert!(has_entry(&app, "ninth") && has_line(&app, "the ninth"));
+    }
+
+    #[test]
+    fn test_a_drawer_from_before_the_ninth_still_opens() {
+        let old = serde_json::json!({"taped": 5, "slid": [0.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "left_out": [false, false, false, true, false, false, false, false]});
+        let mut app = quiet_app("deep");
+        app.progress.core = serde_json::from_value(old).unwrap();
+        wait(&mut app, 1.0);
+        app.execute_command("DEEP SLIDE 7 5");
+        assert_eq!(app.progress.core.state(1), (4.0, false, false));
+        assert_eq!(app.progress.core.state(6).0, 5.0);
+        assert!(app.progress.core.state(3).1);
     }
 
     #[test]
@@ -6147,7 +6310,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

@@ -24,11 +24,11 @@ Each one ends in a number the player works out by hand, and fits on a screen tha
 - **Measure:** the shock's speed and arrival time, for a longer warning than today's 25 seconds.
 - **Real:** much of this band can't be heard from the Earth's surface.
 
-### 4. The heart of the Moon (F2)
+### 4. The heart of the Moon (built, in `src/heart.rs`)
 
-- **Do:** stack moonquakes from the same deep nest until a faint echo shows.
-- **Measure:** the size of the Moon's core, about 330 km in radius.
-- **Real:** the core was found this way in old Apollo recordings.
+- Seven dated deep quakes are in the drawer after chapter 2, from Wren's time and Marit's. The eighth comes after ten minutes of play, and the ninth after a real month; the player writes on it for whoever is next. `DEEP` opens the drawer on F2. Two are from another nest and have to be left out; the others are dragged into line until an echo shows in the sum.
+- The echo comes 225 seconds late: times 4.5 km a second, halved, taken from 837 km, leaves a core of 330 km.
+- A note sets the nest beside the anomaly: something that says the same thing every time may have more underneath.
 
 ### 5. One-flash particles (F6)
 

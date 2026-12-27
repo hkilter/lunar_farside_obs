@@ -184,6 +184,7 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                     (_, n) => format!("{n} STONES MEASURED. LEFT IN PLACE"),
                 },
             ),
+            row("core", "MOON, CENTRE OF", if p.core.found { "330 KM. RUNS WARM. NO ACTION NEEDED" } else { "NOT INSPECTED" }),
             row("hull", "HULL", if p.creaks.found { "TICKS AT SUNRISE. ONLY THE HOUSE" } else { "SAID TO TICK AT SUNRISE. NOT TRACED" }),
             row("plate", "FLOOR PLATE, DESK", if company { "WORN IN ONE PLACE. KNUCKLES" } else { "SOUND" }),
             row("summary", "SUMMARY", "ALL SYSTEMS WITHIN LIMITS"),
@@ -268,6 +269,11 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                 } else {
                     "0. NOT SIGNED FOR"
                 },
+            ),
+            reading(
+                "water",
+                "WATER, FROM AUX POWER",
+                if p.apu.water_l < 0.1 { "NONE YET".into() } else { format!("{:.1} L. GOOD FOR TEA", p.apu.water_l) },
             ),
             row("shelf8", "SHELF 8", "FILTERS. 0.9 KG"),
             row(

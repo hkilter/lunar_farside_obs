@@ -54,7 +54,7 @@ pub fn next_total(unix_sec: f64) -> Option<i64> {
     TOTAL.into_iter().find(|t| *t as f64 > unix_sec)
 }
 
-fn date(unix_sec: i64) -> String {
+pub(crate) fn date(unix_sec: i64) -> String {
     let (y, m, d, _) = utc_parts(unix_sec as f64);
     format!("{d:02}/{m:02}/{y}")
 }

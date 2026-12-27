@@ -461,6 +461,8 @@ every game.
 | Any time from chapter 4, once the Earth has shown over the rim twice | `EARTH FOLD 24.84`, `EARTH GAP 15.4`, `EARTH FOLD 24`. Then `EARTH ANSWER YES`, `UNKNOWN` or `KNOCK`: any of them is right |
 | Any time | `ROVER GOTO 200 0`, and when it is there `ROVER LINE`. When the line is done, `DEPTH 2.2` for the stone and `DEPTH 3.6` for the old floor. The stones are at other depths in other places |
 | After the morning after | `ROVER GOTO 110 -500`, `ROVER LINE`, `DEPTH 0.9` |
+| Any time from ten minutes after chapter 2 | `DEEP LEAVE 4`, `DEEP LEAVE 7`, `DEEP SLIDE 2 -24`, `DEEP SLIDE 3 17`, `DEEP SLIDE 5 29`, `DEEP SLIDE 6 -33`, `DEEP SLIDE 8 -19`. Then `CORE 330` |
+| 27 and a half real days after the eighth deep quake, once the core is found | `DEEP NOTE` and some words |
 | Any time after chapter 1 | `LETTERS` for the post. `SUN ECLIPSE`, then `PRINT` on F2 about a minute and a half after it becomes total |
 
 The other two endings, KEEP LISTENING and TELL EVERYONE, change Ilse's letters and the last card, but

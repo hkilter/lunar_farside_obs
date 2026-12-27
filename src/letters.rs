@@ -255,6 +255,11 @@ const ASIDES: &[Aside] = &[
         text: "Pia has found out that one of your planets has a north. She wants to know who told it.",
     },
     Aside {
+        id: "core",
+        heard: |a| a.progress.core.found,
+        text: "Dad says that you've found the Moon's heart, and that it's small, and still warm. He told it to the whole bus. He's been very gentle with everybody since.",
+    },
+    Aside {
         id: "under",
         heard: |a| a.progress.soundings.count() > 0,
         text: "Pia hears that you've found a stone nobody has ever seen, and left it where it was. She has buried one in the garden to even things up. She won't say where.",

@@ -202,6 +202,17 @@ const ACTIVITIES: &[Activity] = &[
         open: |a| !a.is_off(crate::seventh::RADAR),
     },
     Activity {
+        id: "core",
+        label: "Find the Moon's heart (F2)",
+        name: "lay the deep quakes on top of each other, and listen for the Moon's core",
+        place: "F2. THERE IS A DRAWER OF DEEP QUAKES. 'DEEP' OPENS IT",
+        look: "LINE UP THE LOUD WAVES AND LEAVE OUT WHAT HAS ANOTHER SHAPE. THEN LOOK ALONG THE SUM FOR THE SAME SHAPE, SMALLER",
+        how: "TYPE 'DEEP'. LEAVE OUT 4 AND 7, AND DRAG THE REST UNTIL THEIR LOUD WAVES ARE UNDER THE FIRST. THE ECHO COMES 225 SECONDS LATER: TIMES 4.5, HALVED, TAKEN FROM 837. 'CORE 330'",
+        mode: InstrumentMode::Seismometer,
+        count: |a| a.progress.core.found as u32,
+        open: |a| a.progress.core.is_full() && !a.progress.core.found,
+    },
+    Activity {
         id: "records",
         label: "Read STATION",
         name: "read all four pages of the station's records",
@@ -231,8 +242,8 @@ fn first_choices(after: u8) -> &'static [&'static str] {
     match after {
         1 => &["pulsar", "find", "planet", "letter"],
         2 => &["sunrise", "planet", "jupiter", "letter"],
-        3 => &["timing", "burst", "under", "shield", "find", "polar"],
-        _ => &["polar", "shield", "stranger", "rim", "records", "jupiter"],
+        3 => &["timing", "burst", "under", "core", "shield", "find", "polar"],
+        _ => &["polar", "core", "shield", "stranger", "rim", "records", "jupiter"],
     }
 }
 

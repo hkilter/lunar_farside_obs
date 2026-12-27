@@ -68,13 +68,16 @@ impl LunarTerminalApp {
                         self.execute_command(if stowed { "MASTS RAISE" } else { "MASTS STOW" });
                     }
                 });
-                ui.label(
-                    mono(format!("POWER IN: ISOTOPE {ISOTOPE_POWER_W:.0}W + SOLAR {:.0}W", self.facility.generation_w - ISOTOPE_POWER_W), 10.0, ENGRAVE_DIM),
-                );
+                let apu = self.progress.apu.watts();
+                ui.label(mono(format!("IN: ISOTOPE {ISOTOPE_POWER_W:.0}W + SOLAR {:.0}W + AUX {apu:.0}W", self.solar_w()), 10.0, ENGRAVE_DIM));
                 ui.columns(2, |cols| {
                     let ui = &mut cols[0];
                     switch(ui, &mut self.inst.cryo_active, "COOLER 175W").on_hover_text("Keeps the detector cold enough to observe");
                     switch(ui, &mut self.inst.high_voltage_enabled, "PREAMP HV 130W").on_hover_text("The array is deaf without it. Switch off to save power");
+                    let mut auto = !self.progress.apu.off;
+                    if switch(ui, &mut auto, "AUX POWER").on_hover_text("A fuel cell. It starts when the battery runs low, and stops when it is full").changed() {
+                        self.execute_command(if auto { "APU ON" } else { "APU OFF" });
+                    }
                     let ui = &mut cols[1];
                     switch(ui, &mut self.facility.radiators_deployed, "RADIATORS OUT").on_hover_text("They cool the bay, but meteor showers damage them");
                     let can_tx = self.truth.l2_relay_elevation_deg > 0.0 && self.facility.storage_mb > 0.1;

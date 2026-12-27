@@ -125,6 +125,8 @@ impl LunarTerminalApp {
         once("calls", p.echoes.done, "Measured six calls from 1928. They never were an echo.");
         once("twist-paper", p.watch.polar_prints > 0, "Put the twist of a pulsar on paper.");
         once("rim-paper", p.watch.rim_prints > 0, "Put the Earth on paper. Thin bright lines, like a street at night.");
+        once("core", p.core.found, "The Moon has a heart. 330 km, and still warm.");
+        once("ninth_quake", !p.core.note.is_empty(), "A month went by, and the ninth came. Wrote on it, and put it back.");
         once("stone", !p.soundings.stones.is_empty(), "Measured a stone nobody has seen, under the dust. Left it there.");
         once("old-floor", p.soundings.layer, "There is an older floor under this one, 3.6 m down.");
         once("stairs", p.soundings.steps, "Ran a line across the plate. It is only the top step.");

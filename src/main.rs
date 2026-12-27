@@ -3,6 +3,7 @@
 
 mod anomaly;
 mod app;
+mod apu;
 mod audio;
 mod bursts;
 mod campaign;
@@ -15,6 +16,7 @@ mod echoes;
 mod eclipse;
 mod faces;
 mod finds;
+mod heart;
 mod hints;
 mod incidents;
 mod instruments;
