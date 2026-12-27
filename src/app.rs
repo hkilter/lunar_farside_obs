@@ -349,6 +349,7 @@ impl LunarTerminalApp {
 
     pub(crate) fn switch_mode(&mut self, mode: InstrumentMode) {
         self.uncover(mode);
+        self.progress.stranger.open = false;
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.tube.change_screen();
@@ -1612,6 +1613,7 @@ impl LunarTerminalApp {
             },
             "MEASURE" => self.record_planet(),
             "LISTEN" if parts.len() >= 2 => self.listen_to_world(&parts[1..].join(" ")),
+            "EARTH" => self.earth_command(&parts[1..]),
             "FIELD" => self.field_command(parts.get(1).copied().unwrap_or_default()),
             "LISTEN" => {
                 if story::hush(self.progress.played_sec) < 0.8 {
@@ -3153,6 +3155,7 @@ impl LunarTerminalApp {
             let glass = theme::tube(ui.painter(), ui.max_rect().expand(theme::TUBE_MARGIN));
             let picture = theme::picture_start(ui.painter());
             match self.inst.mode {
+            InstrumentMode::VlfRadioArray if self.shows_earth_tape() => self.draw_stranger(ui),
             InstrumentMode::VlfRadioArray => {
                 let total_w = ui.available_width();
                 let avail_h = ui.available_height();
@@ -3165,6 +3168,10 @@ impl LunarTerminalApp {
                         let mut waterfall_h = avail_h - 24.0;
                         if self.progress.bursts.held.is_some() || !self.progress.bursts.caught.is_empty() {
                             self.draw_burst_shelf(ui);
+                            waterfall_h -= 26.0;
+                        }
+                        if self.progress.stranger.is_waiting() && self.progress.bursts.held.is_none() {
+                            self.draw_earth_shelf(ui);
                             waterfall_h -= 26.0;
                         }
                         if self.progress.bursts.held.is_some() {
@@ -4727,6 +4734,30 @@ mod tests {
             shoot("shields-card", &mut app);
         }
 
+        // The Earth's tape: before anything is found, with the land straight, and with the hours straight
+        if only.is_empty() || only.contains("earth") {
+            let mut app = quiet_app("earth");
+            app.tutorial.active = false;
+            for n in 0..2 {
+                app.progress.played_sec = n as f64 * 400.0 + 340.0;
+                wait(&mut app, 61.0);
+            }
+            app.card = None;
+            shoot("earth-shelf", &mut app);
+            app.execute_command("EARTH");
+            shoot("earth", &mut app);
+            app.execute_command("EARTH FOLD 24.84");
+            shoot("earth-card", &mut app);
+            app.card = None;
+            app.notices.clear();
+            shoot("earth-land", &mut app);
+            app.execute_command("EARTH GAP 15.4");
+            app.execute_command("EARTH FOLD 24");
+            app.card = None;
+            app.notices.clear();
+            shoot("earth-hours", &mut app);
+        }
+
         // The tracker on its reference quasar
         app.execute_command("SLEW 24.42 33.16");
         wait(&mut app, 8.0);
@@ -5186,6 +5217,69 @@ mod tests {
         assert_eq!(back.progress.shields.answered(), 2);
         assert_eq!(back.progress.shields.on, Some(0));
         draw_frames(&mut back, &ctx, 2);
+    }
+
+    #[test]
+    fn test_the_earth_is_taped_and_measured_like_a_stranger() {
+        use crate::stranger::Home;
+        let mut app = night_app(3);
+        app.progress.played_sec = 340.0;
+        wait(&mut app, 61.0);
+        app.execute_command("EARTH");
+        assert!(!app.progress.stranger.open && !app.progress.stranger.has_tape(), "taped before chapter 4");
+
+        let mut app = quiet_app("earth");
+        app.tutorial.active = false;
+        let ctx = theme::context();
+        let showing = |app: &mut LunarTerminalApp| {
+            app.progress.played_sec = (app.progress.played_sec / 400.0).floor() * 400.0 + 340.0;
+            wait(app, 61.0);
+        };
+        showing(&mut app);
+        assert!(log_count(&app, "ONE MORE SHOWING") == 1);
+        app.execute_command("EARTH FOLD 24.84");
+        assert_eq!(app.progress.stranger.found(), 0, "measured from one showing");
+        // The first is still there after a save.
+        let path = temp_file("earth-save.json");
+        app.save_state_json(path.to_str().unwrap());
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        showing(&mut app);
+        assert!(app.earth_can_be_read());
+
+        app.execute_command("EARTH");
+        assert!(app.shows_earth_tape());
+        draw_frames(&mut app, &ctx, 2);
+        for wrong in ["FOLD 23", "FOLD", "FOLD NAN", "GAP 15.4", "ANSWER YES", "ANSWER", "HELLO"] {
+            app.execute_command(&format!("EARTH {wrong}"));
+            assert_eq!((app.progress.stranger.found(), app.progress.stranger.answer), (0, None), "{wrong}");
+        }
+        app.execute_command("EARTH FOLD 24");
+        assert!(app.progress.stranger.hours && !app.progress.stranger.land);
+        app.execute_command("EARTH FOLD 24.8");
+        assert!(app.progress.stranger.land);
+        for wrong in ["9", "5.8", "24.5"] {
+            app.execute_command(&format!("EARTH GAP {wrong}"));
+            assert!(!app.progress.stranger.gap, "{wrong}");
+        }
+        // The picture itself can be clicked: right of the middle is the Pacific.
+        draw_frames(&mut app, &ctx, 2);
+        click_at(&mut app, &ctx, Pos2::new(706.0, 330.0));
+        assert!(app.progress.stranger.gap, "{:?}", app.logs.back());
+        app.execute_command("PRINT");
+        assert!(app.progress.strips.iter().any(|s| s.title == "THE EARTH, FOLDED"));
+        app.card = None;
+        app.execute_command("EARTH");
+        draw_frames(&mut app, &ctx, 2);
+        click_on(&mut app, &ctx, "KNOCK AND SEE");
+        assert_eq!(app.progress.stranger.answer, Some(Home::Knock));
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "neighbour") && has_entry(&app, "neighbour") && !has_entry(&app, "goingby"));
+        assert!(has_line(&app, "a report on a neighbour"));
+        app.switch_mode(InstrumentMode::VlfRadioArray);
+        assert!(!app.shows_earth_tape(), "F1 doesn't lead back to the sky");
+        draw_frames(&mut app, &ctx, 2);
     }
 
     #[test]
@@ -5920,7 +6014,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

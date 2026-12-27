@@ -235,6 +235,11 @@ const ASIDES: &[Aside] = &[
         text: "You were in the paper, by the way. A small piece, near the crossword: OPERATOR HEARS NOTHING FROM DISTANT WORLD. Pia thinks that's rude of it. I said perhaps it was talking the whole time, with the door shut.",
     },
     Aside {
+        id: "stranger",
+        heard: |a| a.progress.stranger.answer.is_some(),
+        text: "The office let us see your report on the Earth. Dad has checked it, and says it's fair. Pia read the last line out loud, IS ANYBODY HOME, and then went to the window and shouted that we were.",
+    },
+    Aside {
         id: "jupiter",
         heard: |a| !a.progress.jupiter.recorded.is_empty(),
         text: "Dad has read that you can say when there'll be a storm on Jupiter. He'd like you to do Saturday, for the washing.",

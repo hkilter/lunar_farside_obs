@@ -38,12 +38,11 @@ Each one ends in a number the player works out by hand, and fits on a screen tha
 - **Why:** the story never sends anyone to F6.
 - **Doubt:** the least certain fit, because a 30 MHz band is low for these flashes.
 
-### 6. Earth as a stranger (F1)
+### 6. Earth as a stranger (built, in `src/stranger.rs`)
 
-- **Do:** when the Earth's edge lifts over the rim, record its shortwave as if you had never heard of the place. Fold it, as you would a pulsar.
-- **Measure:** the length of its day, how its land is spread, and that somebody there keeps hours.
-- **Story:** this is what the visitors saw. The last line of the report asks: is anybody home?
-- **Doubt:** the rim only gives about a minute at a time, so it has to build up over several.
+- The recorder tapes the Earth by itself each time it shows over the rim, from chapter 4. Two showings are enough to measure. `EARTH` opens the tape on F1.
+- Fold it at 24.84 hours and the land stands straight; at 24.00 and the broadcasts do. The widest silence is the Pacific.
+- The last line of the report asks whether anybody is home, and any answer is right. A note after chapter 6 says who else must have this report.
 
 ### 7. The Moon's breath (new instrument: gas sniffer, on F2)
 

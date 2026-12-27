@@ -8,6 +8,7 @@ use crate::pulsars::ATLAS;
 use crate::screens::ArchiveTab;
 use crate::seventh::{Stage as Late, KETTLE};
 use crate::sixth::Stage;
+use crate::stranger::Home;
 use crate::theme::*;
 use crate::transit::STARS;
 use eframe::egui::{self, Rect};
@@ -221,6 +222,16 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                     (0, _) => "NO WIDTHS FILLED IN".into(),
                     (n, 0) => format!("{n} OF {} WIDTHS FILLED IN", STARS.len()),
                     (n, k) => format!("{n} OF {} WIDTHS. {k} MARKED CAN'T TELL", STARS.len()),
+                },
+            ),
+            row(
+                "neighbour",
+                "NEIGHBOURS, CARD INDEX",
+                match p.stranger.answer {
+                    None => "NO CARDS",
+                    Some(Home::Yes) => "1 CARD. SOMEBODY HOME",
+                    Some(Home::CantTell) => "1 CARD. CAN'T TELL IF HOME",
+                    Some(Home::Knock) => "1 CARD. KNOCK AND SEE",
                 },
             ),
             row(

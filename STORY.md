@@ -458,6 +458,7 @@ every game.
 | Any time after chapter 2 | `SUN NIGHT`, then `SUN DAY`. With F2 open, click on the map where the three amber circles cross: the middle |
 | Any time after chapter 6 | `STATION STORES`, and LOOK ON SHELF 9. On the paper, click where the three dots come back: 3, 5, 7, 11 and 13 seconds. For the sixth call press NOTHING |
 | Any time, once a planet is measured on F3 | `LISTEN GJ 1214 B`, then `BFO 1`, `BFO 3`, `BFO 5` and `BFO 7`, 20 seconds at each. `FIELD 2.2`. The others: TRAPPIST-1 e 0.5, LHS 1140 b 1.1, K2-18 b 1.7. For HD 209458 b and WASP-39 b, `FIELD UNKNOWN` |
+| Any time from chapter 4, once the Earth has shown over the rim twice | `EARTH FOLD 24.84`, `EARTH GAP 15.4`, `EARTH FOLD 24`. Then `EARTH ANSWER YES`, `UNKNOWN` or `KNOCK`: any of them is right |
 | Any time after chapter 1 | `LETTERS` for the post. `SUN ECLIPSE`, then `PRINT` on F2 about a minute and a half after it becomes total |
 
 The other two endings, KEEP LISTENING and TELL EVERYONE, change Ilse's letters and the last card, but

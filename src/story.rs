@@ -50,6 +50,7 @@ pub struct Progress {
     pub records: crate::station::Records,
     pub watch: crate::watch::Watch,
     pub shields: crate::shields::Shields,
+    pub stranger: crate::stranger::Stranger,
     /// Screens still under a dust cover. None in games begun before there were any.
     pub covers: Vec<crate::types::InstrumentMode>,
 }
@@ -408,6 +409,12 @@ pub const ENTRIES: &[Entry] = &[
     entry("street", "A street at night", "Marit Oyelaran, night 24", "Print F1 while the Earth is over the rim",
         "Earth came over the rim for a minute, and I printed it.\n\nYou can't make out a word. It's thin bright lines, each just where somebody agreed to put it, years ago, so as not to talk over the others. I had always thought of it as the racket we came here to get away from.\n\nOn paper it looks like a street with the lights on, seen from a train.\n\nI should have liked to wave.\n\nM.",
         |a| a.progress.watch.rim_prints > 0),
+    entry("neighbour", "Report on a neighbour", "Your notes", "Measure the Earth from its radio, on F1",
+        "It turns. Its land is in three crowds with water between, one stretch of it a quarter of the way round. Something there keeps hours, by the Sun, and is never late.\n\nThat's the whole report. I read it through as if it were about somebody else. I couldn't have told you from it that they're kind, or that they're tired, or that there's a plant by a window. Only that they get up at the same time every day.\n\nI've thought better of people on less.",
+        |a| a.progress.stranger.answer.is_some()),
+    entry("goingby", "What they had to go on", "Your notes", "File the report on the Earth, and finish chapter 6",
+        "I took out my report on the Earth again tonight.\n\nIt has struck me that somebody else must have one. They'd have had the turning, and the water, and the hours, long before they had anything else. They would have known for certain that there was somebody in.\n\nThey counted to thirteen and knocked all the same. You don't do that to find out whether anybody's home. You do it so that whoever is can decide.",
+        |a| a.progress.stranger.answer.is_some() && a.progress.sixth.stage == crate::sixth::Stage::Done),
     entry("creaks", "What Apollo 17 heard", "Station library", "Find out what ticks at sunrise",
         "In 1972 the last crew to walk on the Moon left four small microphones in the ground. For eight months, in 1976 and 1977, they were left listening, and they heard thousands of little moonquakes as the ground warmed and cooled.\n\nWhen people went through the tapes again, nearly fifty years later, they found a second kind, regular as an alarm clock, and only in the mornings. They worked out where it came from. It was the bottom half of the spacecraft, still standing where it had been left, stretching in the Sun.\n\nMarit has written in the margin: 'I should think it was glad to be asked.'",
         |a| a.progress.creaks.found),
@@ -445,6 +452,7 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "world", name: "Shadow Watcher", how: "Measure a planet", earned: |a| !a.progress.planets.is_empty() },
     Medal { id: "worlds", name: "Surveyor of Worlds", how: "Measure every planet", earned: |a| a.progress.planets.len() == STARS.len() },
     Medal { id: "field", name: "Something Turning", how: "Measure a planet's field", earned: |a| !a.progress.shields.measured.is_empty() },
+    Medal { id: "neighbour", name: "Next Door", how: "File a report on the Earth", earned: |a| a.progress.stranger.answer.is_some() },
     Medal { id: "night", name: "Night Owl", how: "Lock on to any pulse at night", earned: |a| !a.truth.is_day() && a.fold.is_locked() },
     Medal { id: "rover", name: "Friend of Perdix", how: "Repair Node 2 with the rover", earned: |a| a.inst.array_node_health[2] >= 95.0 },
     Medal { id: "finds", name: "No Stone Unturned", how: "Find everything out there", earned: |a| a.progress.finds.len() == FINDS.len() },

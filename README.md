@@ -40,7 +40,7 @@ The keys along the top are in three groups: **Receivers** (F1 to F7), **Station*
 
 | Key | Screen | What it is for |
 | --- | --- | --- |
-| F1 | Radio | Waterfall, spectrum, and the pulse folded at the period you set. Fast radio bursts are caught and measured here |
+| F1 | Radio | Waterfall, spectrum, and the pulse folded at the period you set. Fast radio bursts are caught and measured here, and the Earth when it shows |
 | F2 | Seismic | Moonquakes, and real earthquakes played through the vaults |
 | F3 | Planets | Measure six real planets from the shadows they cast |
 | F4 | Polar | Polarisation of the radio waves, and the magnetic fields of the planets from F3 |
@@ -90,6 +90,10 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **The Earth over the rim.** From chapter 4, the Moon's rocking lifts the Earth's edge over the
   crater rim for about a minute at a time. Its shortwave stations appear in the band and
   everything is noisier. The EARTH reading says when it is due.
+- **The Earth as a stranger.** The recorder tapes the Earth each time it shows. After two showings,
+  type `EARTH` and measure the place as if you had never heard of it: cut the tape into turns of the
+  right length and its land stands straight. Something else on the tape keeps a different day. The
+  report ends with a question.
 - **Proton storms.** By day, a storm gives 25 seconds of warning. `MASTS STOW` keeps the masts
   safe and leaves you deaf until it passes. Stay up and the masts wear; a mast worn too far
   switches off until Perdix repairs it, and fewer masts means more noise. With LIVE DATA on, an
@@ -137,6 +141,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   heard a planet of another star yet. The four fields measured here are invented, and an orbit takes
   20 seconds.
 - The shortwave broadcast bands the Earth leaks at.
+- That the Earth's land comes round every 24 hours and 50 minutes, seen from the Moon, while anything
+  that goes by the Sun repeats after 24. That a strip along the Earth's edge could be heard over the
+  crater's rim, and the times of the four broadcasts, are the game's, and 59 days take 400 seconds here.
 - The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
   has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
   years or more. The measurements here are made up to follow the curve.
@@ -189,7 +196,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

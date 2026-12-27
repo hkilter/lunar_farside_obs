@@ -180,6 +180,17 @@ const ACTIVITIES: &[Activity] = &[
         open: |a| a.campaign.chapter >= 4,
     },
     Activity {
+        id: "stranger",
+        label: "Measure the Earth (F1)",
+        name: "measure the Earth as if you had never heard of it",
+        place: "F1. THE RECORDER HAS TAPED THE EARTH EACH TIME IT SHOWED. 'EARTH' OPENS THE TAPE",
+        look: "CUT THE TAPE INTO TURNS OF THE RIGHT LENGTH AND SOMETHING STANDS STRAIGHT. THE WIDE COLUMNS AND THE THIN MARKS DON'T AGREE ON THE LENGTH",
+        how: "TYPE 'EARTH' AND SLIDE THE TURN TO 24.84 HOURS, WHERE THE WIDE COLUMNS STAND STRAIGHT, OR TO 24.00, WHERE THE THIN MARKS DO. THEN PRESS IT STANDS STRAIGHT",
+        mode: InstrumentMode::VlfRadioArray,
+        count: |a| a.progress.stranger.found() as u32,
+        open: |a| a.earth_can_be_read(),
+    },
+    Activity {
         id: "records",
         label: "Read STATION",
         name: "read all four pages of the station's records",
@@ -210,7 +221,7 @@ fn first_choices(after: u8) -> &'static [&'static str] {
         1 => &["pulsar", "find", "planet", "letter"],
         2 => &["sunrise", "planet", "jupiter", "letter"],
         3 => &["timing", "burst", "shield", "find", "polar"],
-        _ => &["polar", "shield", "rim", "records", "jupiter"],
+        _ => &["polar", "shield", "stranger", "rim", "records", "jupiter"],
     }
 }
 

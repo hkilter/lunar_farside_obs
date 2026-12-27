@@ -25,6 +25,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("DEBRIEF", "DEBRIEF", 0),
     cmd("LISTEN", "LISTEN [PLANET]", 0),
     cmd("FIELD", "FIELD <GAUSS|UNKNOWN>", 0),
+    cmd("EARTH", "EARTH [FOLD <HOURS>|GAP <HOURS>|ANSWER <YES|UNKNOWN|KNOCK>]", 0),
     cmd("SAVE", "SAVE [FILE]", 0),
     cmd("LOAD", "LOAD [FILE|PREVIOUS]", 0),
     cmd("EXPORT", "EXPORT [FILE|LOGBOOK]", 0),

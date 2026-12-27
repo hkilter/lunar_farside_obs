@@ -167,6 +167,9 @@ impl LunarTerminalApp {
     /// What the screen is drawing, ready for paper. None where there is no trace.
     fn current_trace(&self) -> Option<Strip> {
         let strip = match self.inst.mode {
+            InstrumentMode::VlfRadioArray if self.shows_earth_tape() => {
+                Strip::new("THE EARTH, FOLDED", "ONE TURN", 6, &self.progress.stranger.profile())
+            }
             InstrumentMode::VlfRadioArray | InstrumentMode::PulsarAtlas | InstrumentMode::Archive => {
                 let turn: Vec<f32> = self.fold.normalized_profile().iter().map(|p| p[1] as f32).collect();
                 let title = format!("FOLD {:.4} s", self.fold.fold_period_sec);

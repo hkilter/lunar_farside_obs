@@ -39,6 +39,7 @@ mod shots;
 mod sixth;
 mod station;
 mod story;
+mod stranger;
 mod theme;
 mod timing;
 mod title;

@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 /// The Moon rocks a little as it goes round. Every so often that lifts the Earth's edge over the
 /// rim, and its radio stations with it.
-const LEAK_EVERY_SEC: f64 = 400.0;
-const LEAK_LASTS_SEC: f64 = 55.0;
+pub const LEAK_EVERY_SEC: f64 = 400.0;
+pub const LEAK_LASTS_SEC: f64 = 55.0;
 /// Shortwave broadcast bands, which are the loudest thing the Earth has at these frequencies.
 pub const BROADCAST_MHZ: [f32; 6] = [6.1, 9.6, 11.8, 15.3, 17.8, 21.6];
 
@@ -75,8 +75,10 @@ impl LunarTerminalApp {
             self.push_log("WARN: THE MOON HAS ROCKED THE EARTH'S EDGE OVER THE RIM. ITS BROADCASTS ARE IN THE BAND FOR ABOUT A MINUTE");
         } else if !on && self.leak_was_on {
             self.push_log("EARTH IS BELOW THE RIM AGAIN. THE BAND IS CLEAN");
+            self.tape_is_in();
         }
         self.leak_was_on = on;
+        self.update_stranger();
     }
 
     pub(crate) fn stow_masts(&mut self, stow: bool) {

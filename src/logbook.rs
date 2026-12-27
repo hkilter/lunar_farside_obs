@@ -125,6 +125,10 @@ impl LunarTerminalApp {
         once("calls", p.echoes.done, "Measured six calls from 1928. They never were an echo.");
         once("twist-paper", p.watch.polar_prints > 0, "Put the twist of a pulsar on paper.");
         once("rim-paper", p.watch.rim_prints > 0, "Put the Earth on paper. Thin bright lines, like a street at night.");
+        once("earth-land", p.stranger.land, "The Earth's land comes round every 24 hours and 50 minutes, seen from here.");
+        once("earth-gap", p.stranger.gap, "A quarter of the Earth is silent. That will be the Pacific.");
+        once("earth-hours", p.stranger.hours, "Something on the Earth keeps hours, and goes by the Sun.");
+        once("earth-report", p.stranger.answer.is_some(), "Filed a report on a neighbour.");
         once("ridden", p.storm.ridden, "Held a lock through a proton storm. Not advised.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
