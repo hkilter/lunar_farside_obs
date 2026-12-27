@@ -12,12 +12,11 @@ Each one ends in a number the player works out by hand, and fits on a screen tha
 - The two hot giants are silent, and the right answer is "can't tell". A field doesn't show whether a world keeps its air, so the game doesn't say so.
 - Marit has a note about it, and Ilse's next letter mentions the silence. It is offered in the quiet watches after chapters 3 and 4.
 
-### 2. Ground radar line (F8)
+### 2. Ground radar line (built, in `src/soundings.rs`)
 
-- **Do:** drive Perdix in a straight line to get a picture of what is below. Buried things draw arches; bend a curve onto one.
-- **Measure:** depth, how fast radio travels in the soil, and roughly how old a layer is.
-- **Story:** after chapter 10, a line across the plate shows one more step down, and then another.
-- **Real:** China's Yutu-2 rover did this on the far side.
+- `ROVER LINE` drives 24 m wherever Perdix is. Bend a curve onto the arch for the speed of radio in the soil, then half the time times the speed is the depth.
+- Every place has its own stone. Under all of them, 3.6 m down, is an old surface, more than three billion years old.
+- The plate throws everything back until chapter 10 is over. After that, a line across it shows one more step down, and then another.
 
 ### 3. Racing a solar storm (F1)
 
@@ -98,7 +97,7 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 
 - After a chapter, Earth has nothing for you. The goals strip offers four things to look at, chosen from what the player hasn't tried.
 - Any two of them end the watch, and the next order comes. Never a bare timer. A way to skip a watch (`TURN IN`) was left out for now.
-- After chapter 1: a pulsar, a drive, a planet, a letter. After 2: sunrise on F2, a planet, Jupiter, a letter. After 3: timing, a burst, a drive, a print of F4. After 4: a print of F4, the Earth over the rim, the station's records, Jupiter.
+- After chapter 1: a pulsar, a drive, a planet, a letter. After 2: sunrise on F2, a planet, Jupiter, a letter. After 3: timing, a burst, a line on F8, a planet's field or a drive. After 4: a print of F4, the Earth over the rim, the station's records, Jupiter.
 - Chapters 8 to 10 stay as they are: that silence is already slow. Saves already past a chapter skip its watch.
 
 ### B. Instruments wake up one at a time (built, in `src/covers.rs`)

@@ -37,6 +37,7 @@ mod shields;
 #[cfg(test)]
 mod shots;
 mod sixth;
+mod soundings;
 mod station;
 mod story;
 mod stranger;

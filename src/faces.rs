@@ -499,6 +499,7 @@ impl LunarTerminalApp {
             InstrumentMode::BlindSearchMatrix => ("PERIOD SEARCH   1024 TRIALS", "MOVE SLOWLY AND WATCH THE NUMBER", Color32::from_rgb(44, 44, 46)),
             InstrumentMode::InterferometerUv => ("INTERFEROMETER   5 MASTS", "GHOSTS MOVE. REAL THINGS STAY PUT", Color32::from_rgb(86, 52, 92)),
             InstrumentMode::Cosmology21Cm => ("21-CM RECEIVER   10 TO 28 MHz", "KEEP IT COLD AND LEAVE IT ALONE", Color32::from_rgb(38, 72, 88)),
+            InstrumentMode::RoverTelemetry if self.progress.soundings.open => ("GROUND RADAR   60 ns DOWN", "HALF OF IT IS THE WAY BACK", Color32::from_rgb(112, 52, 30)),
             InstrumentMode::RoverTelemetry => ("ROVER CONTROL   PERDIX", "DON'T LET HIM RUN FLAT", Color32::from_rgb(112, 52, 30)),
             InstrumentMode::PulsarAtlas => ("STAR ATLAS   THIRTEEN PULSARS", "THE SLOW ONES NEED LONGER", Color32::from_rgb(52, 56, 100)),
             InstrumentMode::FrameInspector => ("PACKET MONITOR   32 BYTES A LINE", "OURS ALWAYS ADD UP", Color32::from_rgb(96, 36, 44)),

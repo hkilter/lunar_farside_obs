@@ -47,7 +47,7 @@ The keys along the top are in three groups: **Receivers** (F1 to F7), **Station*
 | F5 | Search | Every period and dispersion at once; AUTOLOCK tunes to the best |
 | F6 | Image | Five masts combined into one picture |
 | F7 | 21-cm | Subtract the Galaxy to find the first hydrogen |
-| F8 | Rover | Perdix: repairs, cleaning, and nine things lost in the crater |
+| F8 | Rover | Perdix: repairs, cleaning, nine things lost in the crater, and what is under the ground |
 | F9 | Frames | Spot data that the station did not write |
 | F10 | Clock | Clock and star tracker |
 | F11 | Comms | Orders from Earth |
@@ -80,6 +80,10 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   field turns its radio waves one way, up to a frequency that gives the strength of the field. Tune
   upward, an orbit at a time, find the edge and divide by 2.8. Or say that you can't tell, which is
   sometimes the right answer.
+- **Under the ground.** RUN A LINE on F8 (`ROVER LINE`) and Perdix drives 24 m with his radar
+  pointing down. A buried stone draws an arch. Bend the curve onto it to get the speed of radio in the
+  soil, and work out the depth: half the time, times the speed. There is something else down there,
+  everywhere, that draws no arch. Once the story is over, try the place where the sixth mast stood.
 - **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
@@ -144,6 +148,10 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - That the Earth's land comes round every 24 hours and 50 minutes, seen from the Moon, while anything
   that goes by the Sun repeats after 24. That a strip along the Earth's edge could be heard over the
   crater's rim, and the times of the four broadcasts, are the game's, and 59 days take 400 seconds here.
+- That a buried stone draws an arch on a ground radar, that the arch gives the speed of radio in the
+  soil (15 to 19 cm in a nanosecond, when it is as dry as on the Moon), and that lunar soil deepens by
+  about a metre in a billion years. China's Yutu-2 rover has looked under the far side this way. What is
+  buried here is invented.
 - The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
   has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
   years or more. The measurements here are made up to follow the curve.
@@ -196,7 +204,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

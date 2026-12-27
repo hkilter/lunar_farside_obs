@@ -191,6 +191,17 @@ const ACTIVITIES: &[Activity] = &[
         open: |a| a.earth_can_be_read(),
     },
     Activity {
+        id: "under",
+        label: "Look underground (F8)",
+        name: "run Perdix along a line, and see what is under the ground",
+        place: "F8. THE GROUND RADAR CAN LOOK STRAIGHT DOWN AS WELL",
+        look: "HAVE PERDIX RUN A LINE. A BURIED STONE DRAWS AN ARCH, AND THE WIDTH OF THE ARCH GIVES THE SPEED OF RADIO IN THE SOIL",
+        how: "ON F8 PRESS RUN A LINE. CLICK ON THE TOP OF THE ARCH, BEND THE CURVE ONTO IT, AND RECORD THE DEPTH: HALF THE TIME, TIMES THE SPEED",
+        mode: InstrumentMode::RoverTelemetry,
+        count: |a| a.progress.soundings.count() as u32,
+        open: |a| !a.is_off(crate::seventh::RADAR),
+    },
+    Activity {
         id: "records",
         label: "Read STATION",
         name: "read all four pages of the station's records",
@@ -220,7 +231,7 @@ fn first_choices(after: u8) -> &'static [&'static str] {
     match after {
         1 => &["pulsar", "find", "planet", "letter"],
         2 => &["sunrise", "planet", "jupiter", "letter"],
-        3 => &["timing", "burst", "shield", "find", "polar"],
+        3 => &["timing", "burst", "under", "shield", "find", "polar"],
         _ => &["polar", "shield", "stranger", "rim", "records", "jupiter"],
     }
 }

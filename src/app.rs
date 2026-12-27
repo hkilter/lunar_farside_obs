@@ -350,6 +350,7 @@ impl LunarTerminalApp {
     pub(crate) fn switch_mode(&mut self, mode: InstrumentMode) {
         self.uncover(mode);
         self.progress.stranger.open = false;
+        self.progress.soundings.open = false;
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.tube.change_screen();
@@ -650,7 +651,10 @@ impl LunarTerminalApp {
             .find(|f| finds::distance(f.at_m, here) < finds::REACH_M && !seen.iter().any(|id| id == f.id))
         {
             self.progress.finds.push(f.id.into());
-            self.rover.target_m = here;
+            // On a line he goes on to the end of it.
+            if !self.progress.soundings.running() {
+                self.rover.target_m = here;
+            }
             self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
             self.push_log(&format!("ROVER: PERDIX HAS FOUND SOMETHING: {}", f.name.to_uppercase()));
             self.card = Some(story::Card::new("PERDIX HAS FOUND SOMETHING", f.name, f.text, "CARRY ON"));
@@ -1234,6 +1238,7 @@ impl LunarTerminalApp {
         self.update_sixth(dt);
         self.update_seventh();
         self.update_ninth(dt);
+        self.update_soundings(dt);
         self.update_echoes();
         self.update_jupiter(dt);
         self.update_facility(dt);
@@ -1613,6 +1618,11 @@ impl LunarTerminalApp {
             },
             "MEASURE" => self.record_planet(),
             "LISTEN" if parts.len() >= 2 => self.listen_to_world(&parts[1..].join(" ")),
+            "DEPTH" if parts.len() == 2 => {
+                if let Ok(metres) = parts[1].parse::<f32>() {
+                    self.depth_command(metres);
+                }
+            }
             "EARTH" => self.earth_command(&parts[1..]),
             "FIELD" => self.field_command(parts.get(1).copied().unwrap_or_default()),
             "LISTEN" => {
@@ -1787,8 +1797,9 @@ impl LunarTerminalApp {
                     self.rover.task_progress_sec = 0.0;
                     self.push_log("ROVER: DEPLOYING ELECTROSTATIC DUST MITIGATION BRUSH");
                 }
+                "LINE" => self.run_line(),
                 "LIFT" => self.lift_mast(),
-                _ => self.push_log("ERR: USE ROVER GOTO <X> <Y> | REPAIR | CLEAN | LIFT"),
+                _ => self.push_log("ERR: USE ROVER GOTO <X> <Y> | REPAIR | CLEAN | LINE | LIFT"),
             },
             "AUDIT" => {
                 let mut flagged = 0;
@@ -2492,6 +2503,9 @@ impl LunarTerminalApp {
     }
 
     fn draw_rover_console(&mut self, ui: &mut egui::Ui) {
+        if self.progress.soundings.open {
+            return self.draw_soundings(ui);
+        }
         ui.label(
             RichText::new(format!(
                 "PERDIX   AT {:.0}, {:.0} m   BATTERY {:.0}%   {}",
@@ -2505,10 +2519,14 @@ impl LunarTerminalApp {
                 ("REPAIR MAST", "ROVER REPAIR", "Repair the nearest mast. Drive there first"),
                 ("CLEAN RADIATORS", "ROVER CLEAN", "Brush the dust off the radiators"),
                 ("COME HOME", "ROVER GOTO 0 0", "Drive back to the charging pad"),
+                ("RUN A LINE", "ROVER LINE", "Drive a short straight line here, and see what is under the ground"),
             ] {
                 if ui.button(label).on_hover_text(hint).clicked() {
                     self.execute_command(command);
                 }
+            }
+            if self.progress.soundings.has_line() && ui.button("SEE THE LINE").clicked() {
+                self.progress.soundings.open = true;
             }
             for node in 0..5 {
                 let [x, y] = self.interferometer.node_xy_m[node];
@@ -2602,6 +2620,14 @@ impl LunarTerminalApp {
                 Stroke::NONE,
             ));
             painter.text(at + Vec2::new(0.0, 8.0), egui::Align2::CENTER_TOP, f.name, FontId::proportional(11.0), DIM);
+        }
+        // Stones that have been measured under the ground
+        for ([x, y], deep) in self.progress.soundings.marks() {
+            let at = center + Vec2::new(x, -y) * scale;
+            for d in [Vec2::splat(3.0), Vec2::new(3.0, -3.0)] {
+                painter.line_segment([at - d, at + d], Stroke::new(1.0, BLUE));
+            }
+            painter.text(at + Vec2::new(6.0, 0.0), egui::Align2::LEFT_CENTER, format!("{deep:.1} m"), FontId::monospace(9.0), DIM);
         }
         // The radar sweeping the ground around the rover
         let sweep = (self.truth.mission_time_sec * 0.6).fract() as f32;
@@ -4734,6 +4760,39 @@ mod tests {
             shoot("shields-card", &mut app);
         }
 
+        // Under the ground: a line half driven, one with its curve on the arch, and one over the plate
+        if only.is_empty() || only.contains("line") {
+            let mut app = quiet_app("line");
+            app.tutorial.active = false;
+            app.execute_command("ROVER GOTO 200 0");
+            wait(&mut app, 8.0);
+            app.execute_command("ROVER LINE");
+            wait(&mut app, 10.0);
+            app.card = None;
+            app.notices.clear();
+            shoot("line-driving", &mut app);
+            wait(&mut app, 15.0);
+            shoot("line", &mut app);
+            app.progress.soundings.fit();
+            shoot("line-fit", &mut app);
+            app.execute_command(&format!("DEPTH {}", app.progress.soundings.answer()));
+            println!("the stone at 200, 0 is {} m down", app.progress.soundings.answer());
+            shoot("line-card", &mut app);
+            app.card = None;
+            app.progress.soundings.open = false;
+            shoot("line-map", &mut app);
+            app.progress.ninth = crate::ninth::Ninth::at(crate::ninth::Stage::Done);
+            app.rover.pos_m = crate::sixth::footing();
+            app.execute_command("ROVER LINE");
+            wait(&mut app, 25.0);
+            app.card = None;
+            app.notices.clear();
+            app.progress.soundings.fit();
+            shoot("line-plate", &mut app);
+            app.execute_command("DEPTH 0.9");
+            shoot("line-plate-card", &mut app);
+        }
+
         // The Earth's tape: before anything is found, with the land straight, and with the hours straight
         if only.is_empty() || only.contains("earth") {
             let mut app = quiet_app("earth");
@@ -5217,6 +5276,80 @@ mod tests {
         assert_eq!(back.progress.shields.answered(), 2);
         assert_eq!(back.progress.shields.on, Some(0));
         draw_frames(&mut back, &ctx, 2);
+    }
+
+    #[test]
+    fn test_a_line_is_driven_and_what_is_under_it_measured() {
+        let mut app = quiet_app("line");
+        app.tutorial.active = false;
+        let ctx = theme::context();
+        app.execute_command("DEPTH 2");
+        assert_eq!(app.progress.soundings.count(), 0);
+        app.execute_command("ROVER GOTO 200 0");
+        wait(&mut app, 8.0);
+        app.execute_command("ROVER LINE");
+        assert!(app.progress.soundings.open && app.inst.mode == InstrumentMode::RoverTelemetry);
+        wait(&mut app, 5.0);
+        draw_frames(&mut app, &ctx, 2);
+        app.execute_command("DEPTH 3.6");
+        assert_eq!(app.progress.soundings.count(), 0, "read before it was finished");
+        // Sent away in the middle, he leaves the line.
+        app.execute_command("ROVER GOTO 200 80");
+        wait(&mut app, 0.1);
+        assert!(!app.progress.soundings.has_line());
+        draw_frames(&mut app, &ctx, 2);
+        wait(&mut app, 8.0);
+
+        app.execute_command("ROVER LINE");
+        run_until(&mut app, "the end of the line", 40.0, |a| log_count(a, "LINE DONE") == 1);
+        let path = temp_file("line-save.json");
+        app.save_state_json(path.to_str().unwrap());
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        app.switch_mode(InstrumentMode::RoverTelemetry);
+        draw_frames(&mut app, &ctx, 2);
+        click_on(&mut app, &ctx, "SEE THE LINE");
+        click_at(&mut app, &ctx, Pos2::new(640.0, 360.0));
+        draw_frames(&mut app, &ctx, 2);
+        let deep = app.progress.soundings.answer();
+        for wrong in ["0", "NAN", "-1", "9", "ABC"] {
+            app.execute_command(&format!("DEPTH {wrong}"));
+        }
+        app.execute_command(&format!("DEPTH {}", deep * 2.0));
+        assert_eq!(app.progress.soundings.count(), 0);
+        for _ in 0..2 {
+            app.execute_command(&format!("DEPTH {deep}"));
+            app.execute_command("DEPTH 3.5");
+        }
+        assert_eq!((app.progress.soundings.stones.len(), app.progress.soundings.layer), (1, true));
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "under") && has_entry(&app, "under") && has_line(&app, "a stone nobody"));
+
+        // The plate throws everything back, until the last chapter is over.
+        app.execute_command("ROVER GOTO 110 -500");
+        run_until(&mut app, "the plate", 60.0, |a| finds::distance(a.rover.pos_m, crate::sixth::footing()) < 30.0);
+        wait(&mut app, 2.0);
+        app.execute_command("ROVER LINE");
+        assert_eq!(log_count(&app, "THROWS EVERYTHING BACK"), 1);
+        app.progress.ninth = crate::ninth::Ninth::at(crate::ninth::Stage::Done);
+        app.card = None;
+        wait(&mut app, 1.0);
+        assert_eq!(log_count(&app, "KEEPS LOOKING TOWARD THE PLATE"), 1);
+        app.progress.seventh.off[crate::seventh::RADAR] = true;
+        app.execute_command("ROVER LINE");
+        assert_eq!(log_count(&app, "SWITCHED OFF"), 1);
+        app.execute_command("WAKE ALL");
+        // Coming across something on the way doesn't end the line.
+        app.progress.finds.retain(|id| id != "footing");
+        app.execute_command("ROVER LINE");
+        run_until(&mut app, "the second line", 40.0, |a| log_count(a, "LINE DONE") == 2);
+        app.execute_command("DEPTH 0.92");
+        assert!(app.progress.soundings.steps && app.card.is_some());
+        assert_eq!(app.rover.target_m, [40.0, -40.0]);
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "stairs") && has_entry(&app, "stairs"));
     }
 
     #[test]
@@ -6014,7 +6147,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

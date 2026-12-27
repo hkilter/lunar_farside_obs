@@ -255,6 +255,11 @@ const ASIDES: &[Aside] = &[
         text: "Pia has found out that one of your planets has a north. She wants to know who told it.",
     },
     Aside {
+        id: "under",
+        heard: |a| a.progress.soundings.count() > 0,
+        text: "Pia hears that you've found a stone nobody has ever seen, and left it where it was. She has buried one in the garden to even things up. She won't say where.",
+    },
+    Aside {
         id: "planet",
         heard: |a| !a.progress.planets.is_empty(),
         text: "I hear you've measured a planet by its shadow. Pia has been round the garden with a ruler. The shed is bigger than we thought.",
