@@ -275,7 +275,7 @@ fn home_card() -> Card {
         "EARTH",
         "Straight away",
         &[
-            "You have your flat back, and both plants. Nobody had told Pia that the other one was dead, so she had gone on watering it, and it has a leaf.",
+            "You have your flat back, and both plants. Nobody had told Pia that the other one was dead, so she had gone on watering it, and it has a leaf. Pia is eight. You missed it, and by a good deal more than four days.",
             "The city makes a racket all night long, everybody at once, and you had thought you would mind it. You lie there and listen, and after a while you stop hearing it, like the sea.",
             "Then there is a knock, on the bedroom wall, low down. Just one. You know how to wait. You've had a lot of practice, and you've been told you're good at it.",
             "You knock back straight away.",

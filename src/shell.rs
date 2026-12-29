@@ -281,7 +281,7 @@ impl LunarTerminalApp {
                         let cap = if here { Cap::Orange } else { Cap::Dark };
                         let (face, ink) = keycap(p, rect, cap, resp.hovered(), resp.is_pointer_button_down_on(), true);
                         if covered {
-                            crate::covers::paint(p, rect, hotkey, name, resp.hovered());
+                            crate::covers::paint(p, rect, hotkey, name, resp.hovered(), self.days_here());
                         } else {
                             p.text(face.left_top() + Vec2::new(7.0, 5.0), Align2::LEFT_TOP, hotkey, egui::FontId::monospace(8.5), ink.gamma_multiply(0.6));
                             p.text(face.center_bottom() - Vec2::new(0.0, 6.0), Align2::CENTER_BOTTOM, wide(name), display_font(8.5), ink);

@@ -4712,6 +4712,9 @@ mod tests {
         app.inst.crt_steady = true;
         wait(&mut app, 12.0);
         shoot("covers", &mut app);
+        app.progress.played_sec += 15_000.0;
+        shoot("covers-later", &mut app);
+        app.progress.played_sec -= 15_000.0;
         app.campaign.chapter_completed[0] = true;
         wait(&mut app, 0.1);
         shoot("covers-off", &mut app);
@@ -4870,6 +4873,28 @@ mod tests {
             app.switch_mode(InstrumentMode::Archive);
             app.notices.clear();
             shoot("rest-strip", &mut app);
+        }
+
+        // The shelf by the bunk, as the weeks go by
+        if only.is_empty() || only.contains("shelf") {
+            let mut app = quiet_app("shelf");
+            app.tutorial.active = false;
+            app.progress.played_sec = 700.0;
+            wait(&mut app, 0.2);
+            for night in 1..=20 {
+                app.card = None;
+                app.progress.played_sec += 600.0;
+                app.progress.rest.tired(app.progress.played_sec);
+                app.execute_command("REST");
+                app.progress.rest.halfway();
+                if [1, 2, 3, 5, 10, 20].contains(&night) {
+                    shoot(&format!("shelf-{night}"), &mut app);
+                }
+                app.wake_up();
+                if night == 2 {
+                    shoot("shelf-card", &mut app);
+                }
+            }
         }
 
         // Long looks: before the first night, after one, after four, and what is made of them
@@ -5695,6 +5720,58 @@ mod tests {
             wait(&mut app, 2.0);
         }
         assert!(has_entry(&app, "slowly"));
+    }
+
+    #[test]
+    fn test_time_shows_by_the_bunk_and_in_the_letters() {
+        use crate::shelf::Bean;
+        let mut app = quiet_app("shelf");
+        app.tutorial.active = false;
+        assert!(app.bean() == Bean::Soup && crate::station::tests::everything(&app).contains("MEANT FOR SOUP"));
+        app.progress.played_sec = 700.0;
+        wait(&mut app, 0.2);
+        assert_eq!(app.bean(), Bean::Soil);
+        // A shift and a night, over and over. Each thing is told once, and none before it is there to see.
+        let mut told = Vec::new();
+        for night in 1..=20 {
+            app.card = None;
+            app.progress.played_sec += 600.0;
+            app.progress.rest.tired(app.progress.played_sec);
+            app.execute_command("REST");
+            assert!(app.progress.rest.is_asleep(), "{night}");
+            app.wake_up();
+            told.push(app.card.as_ref().unwrap().title.clone());
+            crate::station::tests::everything(&app);
+        }
+        let on = |title: &str| told.iter().position(|t| t == title).unwrap_or_else(|| panic!("{title}: {told:?}"));
+        assert!(on("Something green") < on("No bees") && on("No bees") < on("Not for soup"));
+        assert!(on("Something green") <= 2 && on("No bees") >= 5 && on("Not for soup") >= 10, "{told:?}");
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_entry(&app, "bean") && has_line(&app, "come up in the tin"));
+        assert!(app.bean() == Bean::Pods && crate::station::tests::everything(&app).contains("5, FROM 1"));
+
+        // The tin keeps its days in a save. In one from before there was a tin, the bean starts now.
+        let path = temp_file("shelf.json");
+        let json = app.state_json().unwrap();
+        fs::write(&path, &json).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        assert_eq!(app.bean(), Bean::Pods);
+        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(old["progress"]["rest"].as_object_mut().unwrap().remove("planted").is_some());
+        fs::write(&path, old.to_string()).unwrap();
+        app.load_state_json(path.to_str().unwrap());
+        fs::remove_file(&path).unwrap();
+        wait(&mut app, 0.2);
+        assert_eq!(app.bean(), Bean::Soil);
+
+        // Pia's tooth goes in the log once the letter has been read.
+        app.progress.letters.received = vec![Default::default(); 3];
+        wait(&mut app, 1.5);
+        assert!(!has_line(&app, "a tooth"));
+        app.progress.letters.received[2].read = true;
+        wait(&mut app, 1.5);
+        assert!(has_line(&app, "a tooth"));
     }
 
     #[test]

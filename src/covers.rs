@@ -78,7 +78,7 @@ impl LunarTerminalApp {
 }
 
 /// A cap of cloudy plastic snapped over one of the screen keys, which shows through it.
-pub fn paint(p: &egui::Painter, key: Rect, hotkey: &str, name: &str, hovered: bool) {
+pub fn paint(p: &egui::Painter, key: Rect, hotkey: &str, name: &str, hovered: bool, days: f64) {
     // Adds exactly this much light. Color32::from_white_alpha would come out far brighter.
     let white = |v: u8| Color32::from_rgba_premultiplied(v, v, v, v);
     // It stands a little proud of the key all round, and clears when a hand is on it
@@ -97,13 +97,13 @@ pub fn paint(p: &egui::Painter, key: Rect, hotkey: &str, name: &str, hovered: bo
         let ([a, d], [b, c]) = (slant(top.width() * from), slant(top.width() * to));
         p.add(Shape::convex_polygon(vec![a, b, c, d], white(light), Stroke::NONE));
     }
-    // Dust, lying differently on each
+    // Dust, lying differently on each, and a little more of it every day
     let mut seed = hotkey.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
     let mut part = || {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (seed >> 16 & 0xFF) as f32 / 255.0
     };
-    for _ in 0..11 {
+    for _ in 0..11 + (days * 2.5).min(75.0) as u32 {
         let at = top.min + Vec2::new(part() * top.width(), part() * top.height());
         p.circle_filled(at, 0.4 + 0.5 * part(), white(70));
     }

@@ -36,6 +36,7 @@ mod rest;
 mod ripples;
 mod screens;
 mod seventh;
+mod shelf;
 mod shell;
 mod shields;
 #[cfg(test)]

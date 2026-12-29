@@ -7,6 +7,7 @@ use crate::ninth::Stage as Last;
 use crate::pulsars::ATLAS;
 use crate::screens::ArchiveTab;
 use crate::seventh::{Stage as Late, KETTLE};
+use crate::shelf::Bean;
 use crate::sixth::Stage;
 use crate::stranger::Home;
 use crate::theme::*;
@@ -223,6 +224,17 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                 "tea",
                 "TEA",
                 if company { "GOING TWICE AS FAST AS IT SHOULD" } else { "ENOUGH FOR ONE" },
+            ),
+            row(
+                "bean",
+                "BEAN, DRIED",
+                match a.bean() {
+                    Bean::Soup => "1. MEANT FOR SOUP",
+                    Bean::Soil => "0. SEE TIN, SHELF BY BUNK",
+                    Bean::Up => "0. 1 PLANT. NO FORM FOR PLANTS",
+                    Bean::Flower => "0. 1 PLANT, IN FLOWER. STILL NO FORM",
+                    Bean::Pods => "5, FROM 1. PLEASE RECOUNT",
+                },
             ),
             row(
                 "mast",

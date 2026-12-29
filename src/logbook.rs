@@ -134,6 +134,8 @@ impl LunarTerminalApp {
         once("earth-gap", p.stranger.gap, "A quarter of the Earth is silent. That will be the Pacific.");
         once("earth-hours", p.stranger.hours, "Something on the Earth keeps hours, and goes by the Sun.");
         once("earth-report", p.stranger.answer.is_some(), "Filed a report on a neighbour.");
+        once("tooth", p.letters.tooth_read(), "For the record: Pia has lost a tooth.");
+        once("bean", p.rest.has_told("sprout"), "Something has come up in the tin. It's a bean.");
         once("slow-knock", p.rest.visits >= 2, "Somebody knocks at night, very slowly, so as not to wake me.");
         once("ridden", p.storm.ridden, "Held a lock through a proton storm. Not advised.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");

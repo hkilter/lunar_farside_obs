@@ -97,6 +97,8 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   after, and the ground recorder leaves the whole night on paper in the archive. The story, storms and
   everything else that is due wait until you are up, and nothing ever needs you to sleep. After chapter 6,
   look closely at the paper.
+- **Time passing.** Nobody announces it. While the light is out, look at the shelf by the bunk and at the
+  wall. The dust on the covers gets thicker, and Ilse's daughter gets older.
 - **Long looks.** Some things take longer than a shift. Before you sleep, leave the array on a pulsar you
   have found and the photometer on a planet you have measured: LISTEN ALL NIGHT in the atlas, WATCH IT ALL
   NIGHT on F3, or `OVERNIGHT` with a name. Each night is laid on the ones before. Count the peaks in the
@@ -182,6 +184,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   made up, but the wait for the ninth is as long as it would be.
 - That a moonquake takes the best part of an hour to die away, because the Moon's rock is cold, dry and
   cracked. The quakes on the night's paper are made up.
+- That the first leaves on the far side were a cotton plant's, in January 2019, in a sealed can on the
+  Chang'e 4 lander, and that they died in the cold of the lunar night. The bean by the bunk is invented,
+  and grows faster than beans do.
 - That a fuel cell makes power and drinking water out of hydrogen and oxygen, as on the Apollo ships.
 - The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
   has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
@@ -236,7 +241,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, sleep through a night, leave the instruments running for several, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, sleep through a night, watch a bean come up, leave the instruments running for several, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

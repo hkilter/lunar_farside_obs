@@ -189,6 +189,11 @@ impl Letters {
         self.posts.iter().any(|r| !r.read)
     }
 
+    /// The letter with the tooth in it.
+    pub fn tooth_read(&self) -> bool {
+        self.received.get(2).is_some_and(|r| r.read)
+    }
+
     pub fn second_page_read(&self) -> bool {
         self.posts.get(WREN).is_some_and(|r| r.read)
     }
@@ -325,7 +330,7 @@ fn letter(a: &LunarTerminalApp, n: usize) -> String {
             )
         ),
         2 => format!(
-            "{}\n\nI can tell when you're leaving something out. You did it the summer you broke the greenhouse. You were so polite for a week that Mum took your temperature.\n\nYou've gone polite again. Is there something up there? If you can't say, you can say that you can't say.\n\nIlse",
+            "{}\n\nI can tell when you're leaving something out. You did it the summer you broke the greenhouse. You were so polite for a week that Mum took your temperature.\n\nYou've gone polite again. Is there something up there? If you can't say, you can say that you can't say.\n\nPia has lost a tooth. She'd like it put in your log, because she has heard that it's an official document.\n\nIlse",
             pick(
                 1,
                 [
@@ -349,7 +354,7 @@ fn letter(a: &LunarTerminalApp, n: usize) -> String {
             )
         ),
         4 => format!(
-            "{}\n\n{}\n\nWhen are you coming home? I'm not asking for Dad. I'm asking because of the plant.\n\nIlse",
+            "{}\n\n{}\n\nWhen are you coming home? I'm not asking for Dad. I'm asking because of the plant. And Pia's new tooth is in. It's too big for her, and she's growing up to it as fast as she can.\n\nIlse",
             match a.progress.message.ending {
                 Some(Ending::Share) => "You told EVERYONE. It was on every channel there is. We all went and stood in the car park behind the supermarket, because it's dark there, and looked at a piece of sky with nothing in it. Then somebody started counting out loud. Two, three, five, seven. It was Pia. I didn't know she knew them. By thirteen there were strangers doing it too.",
                 Some(Ending::Listen) => "You're in the newsletter! Page four, 'Equipment fault, Node 2'. Dad has cut it out. I read it twice. I know what you look like when you've decided to leave something alone. You looked like that all through my wedding. So I'll leave it alone too.",
@@ -366,7 +371,7 @@ fn letter(a: &LunarTerminalApp, n: usize) -> String {
             )
         ),
         5 => format!(
-            "{}\n\nThere's an eclipse coming. A proper one, the whole Moon. Pia has worked out that it's our shadow that does it, everybody's, all of us at once, and that it will go right over you. She wants to stand on a box so that hers gets there first. Dad's bringing the folding chairs.\n\nWhat will you see?\n\nIlse",
+            "{}\n\nThere's an eclipse coming. A proper one, the whole Moon. Pia has worked out that it's our shadow that does it, everybody's, all of us at once, and that it will go right over you. She wants to stand on a box so that hers gets there first. Dad's bringing the folding chairs. (She's seven and a half now, and I'm to tell you that it isn't the same as seven.)\n\nWhat will you see?\n\nIlse",
             pick(
                 4,
                 [
@@ -378,7 +383,7 @@ fn letter(a: &LunarTerminalApp, n: usize) -> String {
             )
         ),
         _ => format!(
-            "{}\n\nIt went the colour of a flowerpot. The whole street was out. For about a minute nobody said anything at all, not even Dad.\n\nThen Pia got down off her box and knocked on it. I asked her who that was for. She said, 'Whoever's in.'\n\n{}\n\nIlse",
+            "{}\n\nIt went the colour of a flowerpot. The whole street was out. For about a minute nobody said anything at all, not even Dad.\n\nThen Pia got down off her box, which she hardly needs any more, and knocked on it. I asked her who that was for. She said, 'Whoever's in.'\n\n{}\n\nIlse",
             pick(
                 5,
                 [

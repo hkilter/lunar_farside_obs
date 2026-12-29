@@ -12,6 +12,7 @@ use crate::longlook::NightWork;
 use crate::ninth::Stage as Last;
 use crate::observatory::daedalus_sun_deg;
 use crate::recorder::Strip;
+use crate::shelf::Bean;
 use crate::sixth::Stage;
 use crate::story::Card;
 use crate::theme::*;
@@ -46,6 +47,8 @@ pub struct Rest {
     pub visits: u32,
     /// Mornings already told.
     told: Vec<String>,
+    /// When the bean went into the tin, in days since the player came. See `shelf`.
+    pub planted: Option<f64>,
     /// Not saved: a game closed in the middle of the night was never asleep.
     #[serde(skip)]
     asleep: Option<Asleep>,
@@ -68,12 +71,30 @@ struct Morning {
 }
 
 /// In the order they are told, as far as they fit.
-const MORNINGS: [Morning; 8] = [
+const MORNINGS: [Morning; 11] = [
     Morning {
         id: "managed",
         title: "Nobody needed you",
         text: "You wake before the alarm and lie there listening for what's wrong. Nothing is. Eight hours have gone by, and the Moon has managed.",
         fits: |_| true,
+    },
+    Morning {
+        id: "sprout",
+        title: "Something green",
+        text: "There is a tin on the shelf by the bunk, with a label in Marit's hand: 'One bean. Meant for soup. Water it and see.' You did, some days ago, and forgot about it. This morning a green loop is standing in the tin, like the handle of something that is about to be pulled up.",
+        fits: |a| a.bean() >= Bean::Up,
+    },
+    Morning {
+        id: "flower",
+        title: "No bees",
+        text: "The bean has a flower on it, white, and about as big as a fingernail. The nearest bee is nearly four hundred thousand kilometres away. You turn the tin round, and there's a second label on the back: 'They manage by themselves.'",
+        fits: |a| a.bean() >= Bean::Flower,
+    },
+    Morning {
+        id: "pods",
+        title: "Not for soup",
+        text: "There are pods on the bean. You open one, and count: five, where there was one. It seems a long time since you watered an old tin to see what would happen, and then you find that it is a long time.",
+        fits: |a| a.bean() >= Bean::Pods,
     },
     Morning {
         id: "blanket",
@@ -96,7 +117,7 @@ const MORNINGS: [Morning; 8] = [
     Morning {
         id: "marks",
         title: "Low on the wall",
-        text: "There are pencil marks on the wall by the bunk, low down, where you'd only see them lying on your side. Forty-one, in fives. After the last one, in Marit's hand: 'Stopped counting. Slept better.'",
+        text: "There are pencil marks on the wall by the bunk, low down, where you'd only see them lying on your side. Forty-one, in fives. After the last one, in Marit's hand: 'Stopped counting. Slept better.' There's a pencil on a string. You start a row of your own underneath.",
         fits: |_| true,
     },
     Morning {
@@ -122,6 +143,10 @@ const MORNINGS: [Morning; 8] = [
 impl Rest {
     pub fn is_asleep(&self) -> bool {
         self.asleep.is_some()
+    }
+
+    pub fn has_told(&self, id: &str) -> bool {
+        self.told.iter().any(|t| t == id)
     }
 
     /// Seconds of play before there is any point in lying down.
@@ -172,6 +197,11 @@ fn hour_and_minute(sec: f64) -> String {
     format!("{:02}:{:02}", s / 3600, s / 60 % 60)
 }
 
+/// How much of the night has gone, so many seconds into the dark.
+fn gone_by(into_sec: f32) -> f32 {
+    ((into_sec - FADE_SEC * 0.5) / (DARK_SEC - 1.5 * FADE_SEC)).clamp(0.0, 1.0)
+}
+
 impl LunarTerminalApp {
     /// The time on the station's clock: mission time, and what has been slept.
     pub(crate) fn clock_sec(&self) -> f64 {
@@ -214,6 +244,9 @@ impl LunarTerminalApp {
         if !self.progress.rest.offered && self.card.is_none() && self.kept_up_by().is_none() {
             self.progress.rest.offered = true;
             self.push_log("STATION: YOU HAVE BEEN AT THE DESK FOR TEN HOURS. THERE IS A BUNK BEHIND THE STORES. 'REST' WHENEVER YOU LIKE, OR NEVER. EVERYTHING WILL WAIT");
+        }
+        if self.progress.rest.offered && self.progress.rest.planted.is_none() {
+            self.progress.rest.planted = Some(self.days_here());
         }
     }
 
@@ -288,7 +321,7 @@ impl LunarTerminalApp {
     fn morning(&mut self, body: &mut Vec<String>) -> String {
         let fitting: Vec<&Morning> = MORNINGS.iter().filter(|m| (m.fits)(self)).collect();
         let rest = &mut self.progress.rest;
-        let fresh = fitting.iter().find(|m| !rest.told.iter().any(|t| t == m.id));
+        let fresh = fitting.iter().find(|m| !rest.has_told(m.id));
         let Some(m) = fresh else {
             return "Another eight hours".into();
         };
@@ -304,11 +337,13 @@ impl LunarTerminalApp {
         self.last_frame_time = now;
         ctx.request_repaint();
         let clock = self.clock_sec();
+        let into = self.progress.rest.asleep.as_ref().map_or(0.0, |a| a.into_sec);
+        let bedside = self.beside_the_bunk(gone_by(into));
         let Some(night) = &mut self.progress.rest.asleep else { return };
         night.into_sec += dt as f32;
         let t = night.into_sec;
         let light = (t / FADE_SEC).min((DARK_SEC - t) / FADE_SEC).clamp(0.0, 1.0);
-        let gone = ((t - FADE_SEC * 0.5) / (DARK_SEC - 1.5 * FADE_SEC)).clamp(0.0, 1.0);
+        let gone = gone_by(t);
 
         let skipped = ctx.input(|i| i.pointer.any_click() || [Key::Escape, Key::Enter, Key::Space].iter().any(|k| i.key_pressed(*k)));
         egui::CentralPanel::default().frame(egui::Frame::none().fill(Color32::from_rgb(3, 4, 6))).show(ctx, |ui| {
@@ -327,6 +362,7 @@ impl LunarTerminalApp {
             for (k, line) in night.work.so_far(gone).iter().enumerate() {
                 p.text(paper.left_bottom() + Vec2::new(0.0, 18.0 + 18.0 * k as f32), Align2::LEFT_TOP, line, FontId::monospace(12.0), GREEN.gamma_multiply(0.55));
             }
+            bedside.paint(&p, paper);
             p.text(room.center_bottom() - Vec2::new(0.0, 28.0), Align2::CENTER_CENTER, "CLICK TO SLEEP ON TO THE MORNING", FontId::monospace(10.0), Color32::from_gray(90));
         });
         let over = t >= DARK_SEC;

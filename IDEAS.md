@@ -114,12 +114,13 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 
 - `HINT` first says where to look, then what to look for, and only the third time what to type.
 
-### E. Time you can feel (in part)
+### E. Time you can feel (built)
 
 - The clock runs at a minute of play to an hour, but the player should feel the hours and not count them.
 - Built: dated recordings by earlier operators, and one that takes a real month (`src/heart.rs`). Sleep, with `REST`: eight hours pass, and there is paper to read on waking (`src/rest.rs`). Sleep is never needed, and nothing in the story is slept through.
 - Built: observations that outlast a shift (`src/longlook.rs`). The array on a pulsar and the photometer on a planet get clearer every night you sleep. The patch can't be left running, because chapter 6 needs its fold.
-- Not built: small signs that time has passed, such as the plant, dust and Pia's age.
+- Built: small signs that time has passed (`src/shelf.rs`). A bean in a tin grows, flowers and sets pods on the shelf by the bunk, mugs leave rings, and the player's tally starts under Marit's. The covers gather dust. Pia loses a tooth, gets the new one, and is eight by the time the player is home.
+- Ten hours at the desk count as a day, and so does a night in the bunk (`days_here`).
 
 ## The look
 
