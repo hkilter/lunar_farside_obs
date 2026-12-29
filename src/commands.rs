@@ -27,6 +27,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("FIELD", "FIELD <GAUSS|UNKNOWN>", 0),
     cmd("EARTH", "EARTH [FOLD <HOURS>|GAP <HOURS>|ANSWER <YES|UNKNOWN|KNOCK>]", 0),
     cmd("DEPTH", "DEPTH <METRES>", 1),
+    cmd("REST", "REST", 0),
     cmd("APU", "APU <ON|OFF>", 0),
     cmd("DEEP", "DEEP [SLIDE <NUMBER> <SECONDS>|LEAVE <NUMBER>|NOTE <WORDS>]", 0),
     cmd("CORE", "CORE <KM>", 1),

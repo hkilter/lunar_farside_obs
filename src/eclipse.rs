@@ -176,7 +176,7 @@ impl LunarTerminalApp {
             let now = self.truth.sun_time();
             let real = TOTAL.into_iter().find(|t| (now - *t as f64).abs() < REAL_HALF_SEC);
             if let Some(t) = real.filter(|t| {
-                !self.truth.sun_simulated && self.campaign.chapter_completed[0] && self.progress.eclipse.last_real != *t
+                !self.truth.sun_simulated && !self.truth.sun_slept && self.campaign.chapter_completed[0] && self.progress.eclipse.last_real != *t
             }) {
                 if self.card.is_none() && self.progress.sixth.stage != crate::sixth::Stage::Knocking && !self.progress.ninth.is_busy() {
                     self.progress.eclipse.last_real = t;

@@ -92,6 +92,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - **Power that looks after itself.** By night the station uses more than it makes. The auxiliary unit, a
   fuel cell, starts when the battery is at 35% and stops when it is nearly full. `APU OFF` gives you the
   battery to watch yourself.
+- **Sleep.** After ten minutes at the desk there is a REST key beside STATUS, or type `REST`. Eight hours pass
+  in a quarter of a minute, or in a click. The station's clock and the Sun move on, the battery is looked
+  after, and the ground recorder leaves the whole night on paper in the archive. The story, storms and
+  everything else that is due wait until you are up, and nothing ever needs you to sleep. After chapter 6,
+  look closely at the paper.
 - **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
@@ -164,6 +169,8 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   core, about 330 km in radius and liquid on the outside, was found in 2011 by laying old Apollo
   recordings of them on top of each other. Here the nest is straight below, and the recordings are
   made up, but the wait for the ninth is as long as it would be.
+- That a moonquake takes the best part of an hour to die away, because the Moon's rock is cold, dry and
+  cracked. The quakes on the night's paper are made up.
 - That a fuel cell makes power and drinking water out of hydrogen and oxygen, as on the Apollo ships.
 - The curve for gravitational waves (Hellings and Downs, 1983), and that a bad clock or a bad orbit
   has to be told apart from it. Real searches use much faster, steadier pulsars and take fifteen
@@ -174,7 +181,8 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
 - That pulsars slow down, so that a beat can stand for a date. Real ones slow far too little for it
   to show in twenty-three days; chapter 7 exaggerates it.
 - The height of the Sun at Daedalus crater, so day and night last two weeks each. `SUN NIGHT` and
-  `SUN DAY` are for the impatient.
+  `SUN DAY` are for the impatient. `REST` puts the Sun eight hours ahead, and loading a game puts it
+  back where it really is; the station's clock keeps the hours you slept.
 - The dates of the total lunar eclipses, up to 2051, that they fall at midnight at Daedalus, and that
   a satellite there loses its sunlight. An eclipse takes four minutes here instead of hours. Whether
   the cracking could be felt through the whole Moon is the game's guess.
@@ -217,7 +225,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, sleep through a night, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

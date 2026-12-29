@@ -221,8 +221,8 @@ impl LunarTerminalApp {
                     }
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let (_, month, day, _) = utc_parts(self.truth.mission_time_sec);
-                        let s = self.truth.mission_time_sec.rem_euclid(86_400.0) as i64;
+                        let (_, month, day, _) = utc_parts(self.clock_sec());
+                        let s = self.clock_sec().rem_euclid(86_400.0) as i64;
                         let (clock, _) = ui.allocate_exact_size(Vec2::new(124.0, 32.0), egui::Sense::hover());
                         inset(ui.painter(), clock, 3.0, Color32::from_rgb(8, 16, 11));
                         let time = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
@@ -510,6 +510,9 @@ impl LunarTerminalApp {
                         self.execute_command(cmd);
                     }
                 }
+                if self.may_offer_rest() && ui.button(mono("REST", 10.5, TEXT)).on_hover_text("Sleep for eight hours. Everything will wait").clicked() {
+                    self.execute_command("REST");
+                }
                 if matches.is_empty() {
                     return;
                 }
@@ -617,7 +620,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:"]) {
+    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:", "REST:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM

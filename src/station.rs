@@ -186,6 +186,15 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
             ),
             row("core", "MOON, CENTRE OF", if p.core.found { "330 KM. RUNS WARM. NO ACTION NEEDED" } else { "NOT INSPECTED" }),
             row("hull", "HULL", if p.creaks.found { "TICKS AT SUNRISE. ONLY THE HOUSE" } else { "SAID TO TICK AT SUNRISE. NOT TRACED" }),
+            row(
+                "bunk",
+                "BUNK",
+                match (p.rest.nights, company) {
+                    (0, _) => "MADE UP. NOT SLEPT IN",
+                    (_, false) => "SLEPT IN. MADE UP AGAIN, MORE OR LESS",
+                    (_, true) => "SLEPT IN. MADE UP AGAIN, VERY NEATLY",
+                },
+            ),
             row("plate", "FLOOR PLATE, DESK", if company { "WORN IN ONE PLACE. KNUCKLES" } else { "SOUND" }),
             row("summary", "SUMMARY", "ALL SYSTEMS WITHIN LIMITS"),
         ],

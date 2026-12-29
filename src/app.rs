@@ -136,7 +136,9 @@ pub struct LunarTerminalApp {
 /// Steady power from the isotope generator, day and night.
 pub const ISOTOPE_POWER_W: f32 = 360.0;
 /// Solar panels in full sunlight.
-const SOLAR_POWER_W: f32 = 240.0;
+pub const SOLAR_POWER_W: f32 = 240.0;
+/// What sending to Earth takes.
+pub const TRANSMIT_W: f32 = 145.0;
 
 const AUTOSAVE: &str = "daedalus_autosave.json";
 pub(crate) const HAND_SAVE: &str = "daedalus_state.json";
@@ -336,7 +338,7 @@ impl LunarTerminalApp {
     }
 
     pub fn push_log(&mut self, msg: &str) {
-        let t = self.truth.mission_time_sec as u64;
+        let t = self.clock_sec() as u64;
         let h = (t / 3600) % 24;
         let m = (t / 60) % 60;
         let s = t % 60;
@@ -706,6 +708,7 @@ impl LunarTerminalApp {
                 sun_deg: self.truth.sun_deg,
                 sun_lead_sec: self.truth.sun_lead_sec,
                 sun_simulated: self.truth.sun_simulated,
+                sun_slept: self.truth.sun_slept,
                 seismic_activity: self.truth.seismic_activity,
                 l2_relay_elevation_deg: self.truth.l2_relay_elevation_deg,
                 micrometeorite_flux: self.truth.micrometeorite_flux,
@@ -855,7 +858,7 @@ impl LunarTerminalApp {
             load += 40.0;
         }
         if self.facility.transmitting {
-            load += 145.0;
+            load += TRANSMIT_W;
         }
         load += self.progress.incidents.load_w();
         self.facility.load_w = load;
@@ -1242,6 +1245,7 @@ impl LunarTerminalApp {
         self.update_ninth(dt);
         self.update_soundings(dt);
         self.update_core(dt);
+        self.update_rest();
         self.update_echoes();
         self.update_jupiter(dt);
         self.update_facility(dt);
@@ -1626,6 +1630,7 @@ impl LunarTerminalApp {
                     self.depth_command(metres);
                 }
             }
+            "REST" => self.rest_command(),
             "APU" => self.apu_command(parts.get(1).copied()),
             "DEEP" => self.deep_command(&parts[1..]),
             "CORE" if parts.len() == 2 => {
@@ -3135,6 +3140,12 @@ impl LunarTerminalApp {
             ctx.request_repaint();
             self.draw_title(ctx);
             theme::glass(ctx, self.inst.crt_scanlines);
+            return;
+        }
+        if self.progress.rest.is_asleep() {
+            theme::apply(ctx);
+            self.set_room_sounds(false);
+            self.draw_asleep(ctx);
             return;
         }
         self.handle_hotkeys(ctx);
@@ -4827,6 +4838,33 @@ mod tests {
             shoot("deep-ninth", &mut app);
         }
 
+        // A night in the bunk, before and after there is company
+        if only.is_empty() || only.contains("rest") {
+            let mut app = quiet_app("rest");
+            app.tutorial.active = false;
+            app.progress.played_sec = 700.0;
+            wait(&mut app, 2.0);
+            app.card = None;
+            app.notices.clear();
+            shoot("rest-desk", &mut app);
+            for name in ["rest", "rest-company"] {
+                app.progress.rest.tired(app.progress.played_sec);
+                app.execute_command("REST");
+                app.progress.rest.halfway();
+                shoot(name, &mut app);
+                app.wake_up();
+                shoot(&format!("{name}-card"), &mut app);
+                app.card = None;
+                app.progress.message.ending = Some(Ending::Listen);
+                app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+            }
+            app.progress.strips.last_mut().unwrap().pinned = true;
+            app.archive_tab = ArchiveTab::Strips;
+            app.switch_mode(InstrumentMode::Archive);
+            app.notices.clear();
+            shoot("rest-strip", &mut app);
+        }
+
         // Under the ground: a line half driven, one with its curve on the arch, and one over the plate
         if only.is_empty() || only.contains("line") {
             let mut app = quiet_app("line");
@@ -5427,6 +5465,99 @@ mod tests {
         assert_eq!(app.progress.core.note, "Still here, and so was I");
         wait(&mut app, 1.0);
         assert!(has_entry(&app, "ninth") && has_line(&app, "the ninth"));
+    }
+
+    #[test]
+    fn test_a_night_in_the_bunk_moves_the_clock_and_the_sun_and_nothing_else() {
+        let ctx = theme::context();
+        let mut app = quiet_app("rest");
+        app.tutorial.active = false;
+        app.progress.played_sec = 100.0;
+        wait(&mut app, 1.0);
+        app.card = None;
+        // Not on the first watch, not before being tired, and not in a storm.
+        app.campaign.chapter_completed[0] = false;
+        app.execute_command("REST");
+        app.campaign.chapter_completed[0] = true;
+        app.execute_command("REST");
+        assert!(log_count(&app, "FIRST WATCH") == 1 && log_count(&app, "TRY AGAIN IN 9 MINUTES") == 1);
+        assert_eq!(log_count(&app, "THERE IS A BUNK BEHIND"), 0);
+        app.progress.played_sec = 700.0;
+        app.progress.storm.next_at = 9000.0;
+        wait(&mut app, 0.2);
+        app.card = None;
+        assert_eq!(log_count(&app, "THERE IS A BUNK BEHIND"), 1);
+        app.progress.storm.phase = crate::weather::Phase::Raging;
+        app.execute_command("REST");
+        app.progress.storm.phase = Default::default();
+        assert!(log_count(&app, "PROTON STORM ON") == 1 && !app.progress.rest.is_asleep());
+        // Without the auxiliary unit a low battery would run flat; with it, it looks after itself.
+        app.facility.battery_wh = 300.0;
+        app.execute_command("APU OFF");
+        app.execute_command("REST");
+        assert!(log_count(&app, "WON'T LAST EIGHT HOURS") == 1 && !app.progress.rest.is_asleep());
+        app.execute_command("APU ON");
+
+        for n in 0..crate::recorder::KEEP {
+            app.progress.strips.push(crate::recorder::Strip::new(&format!("MINE {n}"), "", 4, &[0.0, 1.0]));
+        }
+        app.progress.printed = false;
+        app.execute_command("REST");
+        assert!(app.progress.rest.is_asleep());
+        // Closed in the dark, the game goes on from the evening before.
+        let path = temp_file("rest-save.json").display().to_string();
+        app.save_state_json(&path);
+        let mut evening = offline_app();
+        evening.load_state_json(&path);
+        assert!(!evening.progress.rest.is_asleep() && evening.progress.rest.nights == 0);
+
+        let (played, mission, clock) = (app.progress.played_sec, app.truth.mission_time_sec, app.clock_sec());
+        let (sun, water) = (app.truth.sun_time(), app.progress.apu.water_l);
+        let mut frames = 0;
+        while app.progress.rest.is_asleep() {
+            draw_frames(&mut app, &ctx, 1);
+            frames += 1;
+            assert!(frames < 2000, "never wakes");
+        }
+        assert_eq!((app.progress.played_sec, app.truth.mission_time_sec), (played, mission));
+        assert!((app.clock_sec() - clock - 8.0 * 3600.0).abs() < 1.0);
+        assert!((app.truth.sun_time() - sun - 8.0 * 3600.0).abs() < 1.0);
+        assert!(app.progress.apu.water_l > water + 0.1 && app.facility.battery_wh > 300.0);
+        assert!(app.card.as_ref().is_some_and(|c| c.title == "Nobody needed you"));
+        assert!(!app.progress.printed, "the player hasn't printed anything");
+        assert!(app.progress.strips.len() == crate::recorder::KEEP && app.progress.strips.last().unwrap().title == crate::rest::STRIP);
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_entry(&app, "bunk") && !has_entry(&app, "slowly"));
+        assert!(app.progress.medals.iter().any(|m| m == "rest"));
+        app.execute_command("REST");
+        assert!(!app.progress.rest.is_asleep(), "tired again at once");
+
+        // The clock keeps what was slept; the Sun of a loaded game is the real one.
+        app.save_state_json(&path);
+        let clock = app.clock_sec();
+        app.load_state_json(&path);
+        fs::remove_file(&path).unwrap();
+        assert!((app.clock_sec() - clock).abs() < 1.0 && !app.truth.sun_slept);
+        assert!((app.truth.sun_time() - unix_now()).abs() < 5.0);
+
+        // With company, twice. Only the last night's paper is kept, unless it is pinned up.
+        app.progress.message.ending = Some(Ending::Listen);
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        for night in 1..=2 {
+            assert!(!has_entry(&app, "slowly"));
+            app.card = None;
+            app.progress.rest.tired(app.progress.played_sec);
+            app.execute_command("REST");
+            assert!(app.progress.rest.is_asleep(), "{night}");
+            app.wake_up();
+            assert!(app.card.as_ref().unwrap().body.iter().any(|b| b.contains("six small marks")));
+            let papers = app.progress.strips.iter().filter(|s| s.title == crate::rest::STRIP).count();
+            assert_eq!(papers, 1);
+            app.card = None;
+            wait(&mut app, 2.0);
+        }
+        assert!(has_entry(&app, "slowly"));
     }
 
     #[test]
@@ -6310,7 +6441,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

@@ -2,7 +2,9 @@
 //! night can be listened to and not counted in watt-hours. The Apollo ships ran on the same kind, and
 //! drank what came out of them.
 
-use crate::app::{LunarTerminalApp, ISOTOPE_POWER_W};
+use crate::app::{LunarTerminalApp, ISOTOPE_POWER_W, SOLAR_POWER_W, TRANSMIT_W};
+use crate::observatory::daedalus_sun_deg;
+use crate::rest::SLEEP_SEC;
 use serde::{Deserialize, Serialize};
 
 pub const APU_W: f32 = 240.0;
@@ -51,6 +53,29 @@ impl LunarTerminalApp {
             self.push_log("POWER: BATTERY AT 35%. THE AUXILIARY UNIT HAS STARTED BY ITSELF, AND WILL STOP BY ITSELF. LEAVE IT TO IT");
         }
         self.progress.apu.watts()
+    }
+
+    /// The battery and the unit after a night's sleep, or `None` if the battery would run flat.
+    pub(crate) fn power_overnight(&self) -> Option<(f32, Apu)> {
+        const STEP_SEC: f64 = 300.0;
+        let f = &self.facility;
+        let mut apu = self.progress.apu.clone();
+        let mut battery_wh = f.battery_wh;
+        // As the station is now, but not sending all night.
+        let load_w = f.load_w - if f.transmitting { TRANSMIT_W } else { 0.0 };
+        let dust = 1.0 - f.optical_dust_pct / 100.0 * 0.35;
+        for k in 0..(SLEEP_SEC / STEP_SEC) as u32 {
+            let sun = (daedalus_sun_deg(self.truth.sun_time() + k as f64 * STEP_SEC) / 4.0).clamp(0.0, 1.0);
+            let net_w = ISOTOPE_POWER_W + SOLAR_POWER_W * sun * dust - load_w;
+            let hours = (STEP_SEC / 3600.0) as f32;
+            apu.announced |= apu.step(battery_wh / f.battery_capacity_wh, net_w, hours);
+            let net_w = net_w + apu.watts();
+            battery_wh = (battery_wh + net_w * hours).clamp(0.0, f.battery_capacity_wh);
+            if battery_wh <= 1.0 && net_w < 0.0 {
+                return None;
+            }
+        }
+        Some((battery_wh, apu))
     }
 
     pub(crate) fn apu_command(&mut self, word: Option<&str>) {

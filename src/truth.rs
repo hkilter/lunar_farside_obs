@@ -60,6 +60,9 @@ pub struct UniverseTruth {
     /// The player chose day or night with the SUN command.
     #[serde(skip)]
     pub sun_simulated: bool,
+    /// The player has slept since the Sun was last where it really is.
+    #[serde(skip)]
+    pub sun_slept: bool,
     pub seismic_activity: f32,
     pub l2_relay_elevation_deg: f32,
     pub micrometeorite_flux: f32,
@@ -155,6 +158,7 @@ impl UniverseTruth {
             sun_deg: 0.0,
             sun_lead_sec: 0.0,
             sun_simulated: false,
+            sun_slept: false,
             seismic_activity: 0.0,
             l2_relay_elevation_deg: 14.2,
             micrometeorite_flux: 0.0,
@@ -195,6 +199,7 @@ impl UniverseTruth {
     /// isn't what it is now.
     pub fn set_sun(&mut self, real_now: f64, want_day: Option<bool>) {
         self.sun_lead_sec = real_now - self.mission_time_sec;
+        self.sun_slept = false;
         let real_day = daedalus_sun_deg(real_now) > 0.0;
         self.sun_simulated = want_day.is_some_and(|d| d != real_day);
         if self.sun_simulated {
@@ -207,6 +212,13 @@ impl UniverseTruth {
     pub fn move_sun_to(&mut self, then: f64) {
         self.sun_lead_sec = then - self.mission_time_sec;
         self.sun_simulated = true;
+        self.update_sun();
+    }
+
+    /// Moves the Sun on by as long as the operator has slept.
+    pub fn sleep(&mut self, sec: f64) {
+        self.sun_lead_sec += sec;
+        self.sun_slept = true;
         self.update_sun();
     }
 

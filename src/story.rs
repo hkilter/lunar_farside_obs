@@ -54,6 +54,7 @@ pub struct Progress {
     pub soundings: crate::soundings::Soundings,
     pub core: crate::heart::Core,
     pub apu: crate::apu::Apu,
+    pub rest: crate::rest::Rest,
     /// Screens still under a dust cover. None in games begun before there were any.
     pub covers: Vec<crate::types::InstrumentMode>,
 }
@@ -424,6 +425,12 @@ pub const ENTRIES: &[Entry] = &[
     entry("ninth", "The one I didn't need", "Your notes", "Wait for the ninth deep quake, which takes a real month, and write on it",
         "I had what I wanted from the drawer a month ago. I kept listening anyway.\n\nWhoever wrote the first three can't have known what they were for. Marit can't, either. She kept two that weren't even from the right place, in case. They weren't being patient, I think. Patient is when you know what's coming.\n\nI wrote my line on the ninth and shut the drawer. It didn't feel like finishing something. It felt like being in the middle of a queue, with somebody in front and somebody behind, and nobody pushing.",
         |a| !a.progress.core.note.is_empty()),
+    entry("bunk", "What the paper does at night", "Station manual, section 9", "Get some sleep. REST, once you are tired",
+        "There is a bunk behind the stores. Use it. The recorders don't need you, and the sky will be there.\n\nLook at the paper when you get up. A small quake on Earth is over in a minute, because the ground there is warm and wet and soaks it up. The Moon is cold, dry and cracked, and a quake wanders about in it for the best part of an hour before it fades. That is what the long tails are.\n\nMarit has written beside this: 'It doesn't let go of things easily. I sympathise.'",
+        |a| a.progress.rest.nights > 0),
+    entry("slowly", "So as not to", "Your notes", "Sleep at the station twice, after chapter 6",
+        "Six marks on last night's paper, in the quiet part. There were six the night before. I had put them down to the pen.\n\nI've measured them now. Twelve minutes apart, then eighteen, then thirty, forty-two, sixty-six. Divide by six, and I know those numbers.\n\nIt was knocking. It took nearly three hours over it.\n\nI tried to think why anybody would knock as slowly as that. Then I remembered Ilse's hall, when Pia was tiny and had only just gone off, and how long it can take a person to close a door.",
+        |a| a.progress.rest.visits >= 2),
     entry("oneover", "One on top of another", "Your notes", "Find the Moon's core, and the anomaly",
         "I have been thinking about the nest.\n\nIt says one thing. It says it again next month, exactly as before. If you only heard it once, you'd take it for noise, and you would be right to. It's only when somebody has kept them all, and lines them up, that there is a second thing underneath, very quiet, that was in every one.\n\nThen I looked at the patch, going tick, tick, tick, the same each time, for years.\n\nI don't think it's saying the same thing over because it has nothing else to say.",
         |a| a.progress.core.found && a.anomaly.stage >= 2),
@@ -479,6 +486,7 @@ pub const MEDALS: &[Medal] = &[
     Medal { id: "finds", name: "No Stone Unturned", how: "Find everything out there", earned: |a| a.progress.finds.len() == FINDS.len() },
     Medal { id: "echo", name: "Pen Pal", how: "Get an answer", earned: |a| a.progress.message.echo_heard },
     Medal { id: "shift", name: "Long Shift", how: "Spend an hour at the desk", earned: |a| a.progress.played_sec >= 3600.0 },
+    Medal { id: "rest", name: "Eight Hours", how: "Get some sleep", earned: |a| a.progress.rest.nights > 0 },
     Medal { id: "quake", name: "Homesick", how: "Play a real earthquake", earned: |a| a.progress.heard_earthquake },
     Medal { id: "end", name: "Operator of Record", how: "Finish the story", earned: |a| a.progress.message.ending.is_some() },
     Medal { id: "catch", name: "Quick Hands", how: "Record a fast radio burst", earned: |a| !a.progress.bursts.caught.is_empty() },

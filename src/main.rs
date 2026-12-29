@@ -31,6 +31,7 @@ mod ninth;
 mod observatory;
 mod pulsars;
 mod recorder;
+mod rest;
 mod ripples;
 mod screens;
 mod seventh;

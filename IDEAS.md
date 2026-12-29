@@ -114,6 +114,13 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 
 - `HINT` first says where to look, then what to look for, and only the third time what to type.
 
+### E. Time you can feel (in part)
+
+- The clock runs at a minute of play to an hour, but the player should feel the hours and not count them.
+- Built: dated recordings by earlier operators, and one that takes a real month (`src/heart.rs`). Sleep, with `REST`: eight hours pass, and there is paper to read on waking (`src/rest.rs`). Sleep is never needed, and nothing in the story is slept through.
+- Not built: observations of planets and pulsars that outlast a shift, and get better while you sleep.
+- Not built: small signs that time has passed, such as the plant, dust and Pia's age.
+
 ## The look
 
 Dystopian, futuristic-retro terminal interface. References:

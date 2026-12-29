@@ -80,7 +80,7 @@ impl Strip {
         ((best as f32 + wide as f32 / 2.0) / turn as f32 + 2.0 * self.shift).rem_euclid(1.0)
     }
 
-    fn paint(&self, p: &egui::Painter, paper: Rect, day: u32) {
+    pub(crate) fn paint(&self, p: &egui::Painter, paper: Rect, day: u32) {
         p.rect_filled(paper, 1.0, PAPER);
         // Rects, because lines on the tube are given a glow.
         let rule = Color32::from_rgb(226, 190, 168);
@@ -217,7 +217,7 @@ impl LunarTerminalApp {
             self.push_log("RECORDER: NOTHING ON THIS SCREEN DRAWS A LINE. TRY F1, F2, F3, F4, F7 OR THE ATLAS");
             return;
         };
-        let s = self.truth.mission_time_sec.rem_euclid(86_400.0) as i64;
+        let s = self.clock_sec().rem_euclid(86_400.0) as i64;
         strip.when = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
         let title = strip.title.clone();
         let tonight = strip.wraps && self.marks_tonight(&mut strip);

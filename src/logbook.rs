@@ -134,6 +134,7 @@ impl LunarTerminalApp {
         once("earth-gap", p.stranger.gap, "A quarter of the Earth is silent. That will be the Pacific.");
         once("earth-hours", p.stranger.hours, "Something on the Earth keeps hours, and goes by the Sun.");
         once("earth-report", p.stranger.answer.is_some(), "Filed a report on a neighbour.");
+        once("slow-knock", p.rest.visits >= 2, "Somebody knocks at night, very slowly, so as not to wake me.");
         once("ridden", p.storm.ridden, "Held a lock through a proton storm. Not advised.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
@@ -167,6 +168,7 @@ impl LunarTerminalApp {
         let storms = p.storm.count.saturating_sub((p.storm.phase != Phase::Clear) as u32);
         let up = self.inst.array_nodes_online.iter().filter(|b| **b).count();
         add("storm", storms, format!("Proton storm. {up} of 5 masts still up."));
+        add("rest", p.rest.nights, "Slept. Eight hours, and the paper ran on without me.".into());
         add("eclipse", p.eclipse.seen, "The Moon was eclipsed. No relay, and the ground cracking.".into());
         add("tonight", p.nightly.nights, "Did everything on tonight's list.".into());
         add("answer", p.sixth.answers, "Knocked. It knocked back.".into());
@@ -179,8 +181,13 @@ impl LunarTerminalApp {
         facts
     }
 
+    /// Which watch this is. Sleep always begins another.
+    fn watch_now(&self) -> u32 {
+        watch(self.progress.played_sec) + self.progress.rest.nights
+    }
+
     fn write_line(&mut self, text: String, mine: bool) {
-        let line = Line { watch: watch(self.progress.played_sec), at: self.truth.mission_time_sec, text, mine };
+        let line = Line { watch: self.watch_now(), at: self.clock_sec(), text, mine };
         let lines = &mut self.progress.logbook.lines;
         if lines.len() >= KEEP {
             // The player's own words are the last thing to go.
@@ -259,7 +266,7 @@ impl LunarTerminalApp {
     pub(crate) fn draw_logbook(&mut self, ui: &mut egui::Ui, list: Rect, page: Rect) {
         let mut l = ui.new_child(egui::UiBuilder::new().max_rect(list));
         self.draw_archive_switch(&mut l);
-        l.label(mono(format!("LOGBOOK, WATCH {}", watch(self.progress.played_sec)), 11.0, AMBER));
+        l.label(mono(format!("LOGBOOK, WATCH {}", self.watch_now()), 11.0, AMBER));
         l.label(prose("It keeps itself. Anything you want to add goes in with LOG, and stays in your own words.", 14.0, TEXT));
         l.add_space(6.0);
         if l.button("WRITE A LINE").clicked() {
