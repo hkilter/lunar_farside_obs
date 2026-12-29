@@ -65,6 +65,9 @@ impl LunarTerminalApp {
     // ---------------------------------------------------------------- atlas
 
     pub(crate) fn draw_atlas(&mut self, ui: &mut egui::Ui) {
+        if self.shows_star_look() {
+            return self.draw_star_look(ui);
+        }
         let (map, mut side) = split(ui, 300.0);
         let p = ui.painter_at(map);
         p.rect_filled(map, 0.0, WELL);
@@ -254,6 +257,7 @@ impl LunarTerminalApp {
             } else if big_button(ui, &format!("3. TIME IT  {}/{POINTS}", late.len()), locked) {
                 self.execute_command("TIME");
             }
+            self.look_button(ui, star.name);
         }
         if late.is_empty() {
             self.draw_beat(ui);
@@ -267,6 +271,9 @@ impl LunarTerminalApp {
     // ---------------------------------------------------------------- planets
 
     pub(crate) fn draw_planet_hunt(&mut self, ui: &mut egui::Ui) {
+        if self.shows_planet_look() {
+            return self.draw_planet_look(ui);
+        }
         let (main, mut side) = split(ui, 330.0);
         let star = self.progress.hunt.target();
         let found = self.progress.planets.iter().any(|n| n == star.planet);
@@ -331,6 +338,7 @@ impl LunarTerminalApp {
                 if big_button(ui, "LISTEN TO IT (F4)", true) {
                     self.execute_command(&format!("LISTEN {}", star.planet));
                 }
+                self.look_button(ui, star.planet);
                 ui.label(prose(star.story, 14.5, TEXT));
             }
         });

@@ -25,6 +25,7 @@ mod letters;
 mod live_feeds;
 mod live_view;
 mod logbook;
+mod longlook;
 mod message;
 mod nightly;
 mod ninth;

@@ -195,6 +195,15 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                     (_, true) => "SLEPT IN. MADE UP AGAIN, VERY NEATLY",
                 },
             ),
+            row(
+                "overnight",
+                "INSTRUMENTS, AT NIGHT",
+                &match p.looks.longest() {
+                    0 => "IDLE. SWITCHES WARM ANYWAY".into(),
+                    1 => "LEFT RUNNING ONCE. NOTED".into(),
+                    n => format!("LEFT RUNNING. {n} NIGHTS ON ONE THING"),
+                },
+            ),
             row("plate", "FLOOR PLATE, DESK", if company { "WORN IN ONE PLACE. KNUCKLES" } else { "SOUND" }),
             row("summary", "SUMMARY", "ALL SYSTEMS WITHIN LIMITS"),
         ],

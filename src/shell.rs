@@ -620,7 +620,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:", "REST:"]) {
+    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:", "REST:", "OVERNIGHT:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM

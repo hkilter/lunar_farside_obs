@@ -166,6 +166,9 @@ pub fn two_turns(turn: &[f32]) -> Vec<f32> {
 impl LunarTerminalApp {
     /// What the screen is drawing, ready for paper. None where there is no trace.
     fn current_trace(&self) -> Option<Strip> {
+        if let Some((name, scale, trace)) = self.look_trace() {
+            return Some(Strip::new(&format!("{name}, OVERNIGHT"), scale, 5, &trace));
+        }
         let strip = match self.inst.mode {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => {
                 Strip::new("THE EARTH, FOLDED", "ONE TURN", 6, &self.progress.stranger.profile())

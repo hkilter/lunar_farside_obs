@@ -153,6 +153,15 @@ impl LunarTerminalApp {
         for n in &p.shields.silent {
             add(&format!("field {n}"), 1, format!("Listened to {n}, and couldn't tell."));
         }
+        for n in &p.looks.shapes {
+            add(&format!("shape {n}"), 1, format!("Counted the peaks of {n}. It has a face of its own."));
+        }
+        for n in &p.looks.warm {
+            add(&format!("heat {n}"), 1, format!("Watched {n} go behind its star, and missed its warmth."));
+        }
+        for n in &p.looks.cool {
+            add(&format!("heat {n}"), 1, format!("Watched {n} go behind its star, and nothing was missing."));
+        }
         for f in FINDS.iter().filter(|f| p.finds.iter().any(|id| id == f.id)) {
             add(&format!("find {}", f.id), 1, format!("Perdix found something: {}.", f.name));
         }

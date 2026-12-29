@@ -2,11 +2,13 @@
 //! running, and there is paper to read on waking.
 //!
 //! The story holds its breath meanwhile. Nothing in it needs sleep, and nothing in it is slept through:
-//! everything that waits on play time waits here too. Only the clock, the Sun and the battery move.
+//! everything that waits on play time waits here too. Only the clock, the Sun and the battery move,
+//! and whatever `longlook` was left on.
 
 use crate::app::LunarTerminalApp;
 use crate::audio::{AudioBridge, UiSoundCue};
 use crate::incidents::GAPS;
+use crate::longlook::NightWork;
 use crate::ninth::Stage as Last;
 use crate::observatory::daedalus_sun_deg;
 use crate::recorder::Strip;
@@ -55,6 +57,7 @@ struct Asleep {
     strip: Strip,
     quakes: usize,
     visited: bool,
+    work: NightWork,
 }
 
 struct Morning {
@@ -232,9 +235,10 @@ impl LunarTerminalApp {
             when: format!("{} TO {}", hour_and_minute(from), hour_and_minute(from + SLEEP_SEC)),
             ..Strip::new(STRIP, "AN HOUR A RULE", HOURS, &trace)
         };
+        let work = self.begin_night_work();
         self.push_log("REST: LIGHT OUT. THE RECORDER IS RUNNING");
         self.audio_bridge.trigger_cue(UiSoundCue::Keystroke);
-        self.progress.rest.asleep = Some(Asleep { into_sec: 0.0, strip, quakes, visited });
+        self.progress.rest.asleep = Some(Asleep { into_sec: 0.0, strip, quakes, visited, work });
     }
 
     /// Eight hours later.
@@ -267,6 +271,7 @@ impl LunarTerminalApp {
             paper += " In the quiet between them are six small marks that aren't quakes. You could measure how far apart they are.";
         }
         body.push(paper);
+        self.end_night_work(&night.work, &mut body);
         if day != was_day {
             body.push(if day { "The Sun came up while you slept." } else { "The Sun went down while you slept. It won't be back for two weeks." }.into());
         }
@@ -319,6 +324,9 @@ impl LunarTerminalApp {
             inked.set_opacity(light * 0.55);
             night.strip.paint(&inked, paper, 0);
             p.vline(pen, paper.y_range(), Stroke::new(1.5, ORANGE.gamma_multiply(0.8)));
+            for (k, line) in night.work.so_far(gone).iter().enumerate() {
+                p.text(paper.left_bottom() + Vec2::new(0.0, 18.0 + 18.0 * k as f32), Align2::LEFT_TOP, line, FontId::monospace(12.0), GREEN.gamma_multiply(0.55));
+            }
             p.text(room.center_bottom() - Vec2::new(0.0, 28.0), Align2::CENTER_CENTER, "CLICK TO SLEEP ON TO THE MORNING", FontId::monospace(10.0), Color32::from_gray(90));
         });
         let over = t >= DARK_SEC;

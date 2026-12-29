@@ -213,6 +213,17 @@ const ACTIVITIES: &[Activity] = &[
         open: |a| a.progress.core.is_full() && !a.progress.core.found,
     },
     Activity {
+        id: "overnight",
+        label: "Listen all night (SH F1)",
+        name: "leave an instrument on one star all night, and read what it heard",
+        place: "THE ATLAS (SHIFT+F1), OR F3, AND THEN YOUR BUNK",
+        look: "SOME THINGS TAKE LONGER THAN A SHIFT. LEAVE THE ARRAY ON ONE OF YOUR PULSARS AND SLEEP",
+        how: "TYPE 'OVERNIGHT' WITH THE NAME OF A PULSAR YOU HAVE FOUND, AND THEN 'REST'. IN THE MORNING COUNT THE PEAKS THAT STAND CLEAR OF THE DASHED LINE",
+        mode: InstrumentMode::PulsarAtlas,
+        count: |a| a.progress.looks.answered() as u32,
+        open: |a| a.progress.rest.offered && a.has_a_long_look(),
+    },
+    Activity {
         id: "records",
         label: "Read STATION",
         name: "read all four pages of the station's records",

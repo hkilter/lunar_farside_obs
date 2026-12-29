@@ -1631,6 +1631,13 @@ impl LunarTerminalApp {
                 }
             }
             "REST" => self.rest_command(),
+            "OVERNIGHT" => self.overnight_command(&parts[1..].join(" ")),
+            "PEAKS" if parts.len() == 2 => {
+                if let Ok(count) = parts[1].parse::<usize>() {
+                    self.peaks_command(count);
+                }
+            }
+            "HEAT" => self.heat_command(parts.get(1).copied().unwrap_or_default()),
             "APU" => self.apu_command(parts.get(1).copied()),
             "DEEP" => self.deep_command(&parts[1..]),
             "CORE" if parts.len() == 2 => {
@@ -1670,7 +1677,7 @@ impl LunarTerminalApp {
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT|ECLIPSE> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
                 self.push_log("COMMS/IO: DIRECTIVES | DECRYPT | REPLY <AUTH> | TX | SAVE [FILE] | LOAD [FILE] | EXPORT [FILE] | STATUS");
-                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | APU <ON|OFF> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | STATION | COMPARE | JUPITER | FORECAST <SECONDS>");
+                self.push_log("EXTRAS: CAPTURE (FREEZE A BURST) | BURSTS | TIME (TIME THE LOCKED PULSAR) | MASTS <STOW|RAISE> | APU <ON|OFF> | REST | OVERNIGHT <NAME> | TONIGHT | PRINT | LOG [TEXT] | LETTERS | STATION | COMPARE | JUPITER | FORECAST <SECONDS>");
             }
             "SUN" if parts.len() == 2 => {
                 let want_day = match parts[1].to_uppercase().as_str() {
@@ -4865,6 +4872,48 @@ mod tests {
             shoot("rest-strip", &mut app);
         }
 
+        // Long looks: before the first night, after one, after four, and what is made of them
+        if only.is_empty() || only.contains("look") {
+            let mut app = quiet_app("looks");
+            app.tutorial.active = false;
+            app.progress.played_sec = 700.0;
+            app.progress.pulsars = pulsars::ATLAS.iter().map(|p| p.name.to_string()).collect();
+            app.progress.planets = crate::transit::STARS.iter().map(|s| s.planet.to_string()).collect();
+            app.execute_command("OVERNIGHT GJ 1214");
+            app.execute_command("OVERNIGHT B1237+25");
+            shoot("look-before", &mut app);
+            for night in 1..=4 {
+                app.progress.rest.tired(app.progress.played_sec);
+                app.execute_command("REST");
+                if night == 1 {
+                    app.progress.rest.halfway();
+                    shoot("look-dark", &mut app);
+                }
+                app.wake_up();
+                if night == 2 {
+                    shoot("look-morning", &mut app);
+                }
+                app.card = None;
+                app.notices.clear();
+                if night == 1 || night == 4 {
+                    app.execute_command("OVERNIGHT B1237+25");
+                    shoot(&format!("look-star-{night}"), &mut app);
+                    app.execute_command("OVERNIGHT GJ 1214");
+                    shoot(&format!("look-planet-{night}"), &mut app);
+                }
+            }
+            app.execute_command("HEAT 280");
+            shoot("look-card", &mut app);
+            app.card = None;
+            app.notices.clear();
+            shoot("look-done", &mut app);
+            app.progress.looks.planet_page = false;
+            shoot("look-f3", &mut app);
+            app.progress.looks.star_page = false;
+            app.switch_mode(InstrumentMode::PulsarAtlas);
+            shoot("look-atlas", &mut app);
+        }
+
         // Under the ground: a line half driven, one with its curve on the arch, and one over the plate
         if only.is_empty() || only.contains("line") {
             let mut app = quiet_app("line");
@@ -5465,6 +5514,94 @@ mod tests {
         assert_eq!(app.progress.core.note, "Still here, and so was I");
         wait(&mut app, 1.0);
         assert!(has_entry(&app, "ninth") && has_line(&app, "the ninth"));
+    }
+
+    #[test]
+    fn test_what_is_left_running_gets_clearer_every_night() {
+        let mut app = quiet_app("looks");
+        app.tutorial.active = false;
+        app.progress.played_sec = 700.0;
+        let sleep = |app: &mut LunarTerminalApp| {
+            app.card = None;
+            app.progress.rest.tired(app.progress.played_sec);
+            app.execute_command("REST");
+            assert!(app.progress.rest.is_asleep());
+            app.wake_up();
+        };
+        let says = |app: &LunarTerminalApp, words: &str| app.card.as_ref().is_some_and(|c| c.body.iter().any(|b| b.contains(words)));
+        // Only what has been met by day, and not the patch
+        app.execute_command("OVERNIGHT");
+        app.execute_command("OVERNIGHT B1237+25");
+        app.execute_command("OVERNIGHT GJ 1214");
+        app.execute_command("OVERNIGHT ANOMALY-09");
+        app.execute_command("OVERNIGHT THE KETTLE");
+        assert!(log_count(&app, "FIND A PULSAR IN THE ATLAS") == 1 && log_count(&app, "HEAR IT ONCE FIRST") == 1);
+        assert!(log_count(&app, "MEASURE ITS SIZE") == 1 && log_count(&app, "RATHER BE AWAKE") == 1 && log_count(&app, "ISN'T IN THE ATLAS") == 1);
+        assert!(app.progress.looks.star.is_none() && app.progress.looks.planet.is_none());
+        app.progress.pulsars = vec!["B1237+25".into(), "B1749-28".into()];
+        app.progress.planets = vec!["GJ 1214 b".into(), "TRAPPIST-1 e".into()];
+        sleep(&mut app);
+        assert!(says(&app, "nothing to do all night"));
+
+        // One of each in the same night
+        app.execute_command("OVERNIGHT B1237+25");
+        assert!(app.shows_star_look());
+        app.execute_command("PEAKS 5");
+        assert_eq!(log_count(&app, "NOTHING TO COUNT YET"), 1);
+        app.execute_command("OVERNIGHT GJ 1214 B");
+        assert!(app.shows_planet_look() && app.inst.mode == InstrumentMode::TransitPhotometer);
+        app.execute_command("HEAT 280");
+        assert_eq!(log_count(&app, "NOTHING TO READ YET"), 1);
+        sleep(&mut app);
+        assert!(says(&app, "B1237+25, for the first time, and GJ 1214 b, for the first time"));
+        sleep(&mut app);
+        assert!(app.progress.looks.nights_on("B1237+25") == 2 && app.progress.looks.nights_on("GJ 1214 b") == 2);
+
+        // An array that is switched off hears nothing; the photometer doesn't mind.
+        app.inst.high_voltage_enabled = false;
+        sleep(&mut app);
+        app.inst.high_voltage_enabled = true;
+        assert!(app.progress.looks.nights_on("B1237+25") == 2 && app.progress.looks.nights_on("GJ 1214 b") == 3);
+
+        // It is all still there after a save, and answers are judged.
+        let path = temp_file("looks-save.json").display().to_string();
+        app.save_state_json(&path);
+        app = offline_app();
+        app.load_state_json(&path);
+        fs::remove_file(&path).unwrap();
+        app.execute_command("OVERNIGHT B1237+25");
+        for (cmd, words) in [("PEAKS 3", "MORE IN IT THAN THAT"), ("PEAKS 6", "NOT THAT MANY")] {
+            app.execute_command(cmd);
+            assert_eq!(log_count(&app, words), 1, "{cmd}");
+        }
+        assert_eq!(app.progress.looks.answered(), 0);
+        app.execute_command("PEAKS 5");
+        assert!(app.card.as_ref().is_some_and(|c| c.title == "5 peaks") && app.progress.looks.star.is_none());
+        app.execute_command("OVERNIGHT GJ 1214");
+        for (cmd, words) in [("HEAT 900", "TOO LOW"), ("HEAT 100", "TOO HIGH"), ("HEAT NONE", "SOMETHING GOES OUT"), ("HEAT NAN", "ERR: USE HEAT")] {
+            app.execute_command(cmd);
+            assert_eq!(log_count(&app, words), 1, "{cmd}");
+        }
+        app.execute_command("HEAT 285");
+        assert_eq!(app.progress.looks.warm, ["GJ 1214 b"]);
+
+        // That there is nothing to see takes three nights to say.
+        app.execute_command("OVERNIGHT TRAPPIST-1");
+        for night in 1..=3 {
+            sleep(&mut app);
+            app.card = None;
+            app.execute_command("HEAT NONE");
+            assert_eq!(app.progress.looks.cool.len(), (night == 3) as usize, "night {night}");
+        }
+        app.card = None;
+        wait(&mut app, 2.0);
+        assert!(has_entry(&app, "fingerprint") && has_entry(&app, "farside"));
+        for medal in ["shape", "heat"] {
+            assert!(app.progress.medals.iter().any(|m| m == medal), "{medal}");
+        }
+        // Finished with, they are not listened to again.
+        sleep(&mut app);
+        assert_eq!(app.progress.looks.nights_on("TRAPPIST-1 e"), 3);
     }
 
     #[test]
@@ -6441,7 +6578,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

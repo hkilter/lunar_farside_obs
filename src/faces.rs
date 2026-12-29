@@ -492,6 +492,8 @@ impl LunarTerminalApp {
         let (name, note, color) = match self.inst.mode {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => ("TAPE RECORDER   ONE NEIGHBOUR", "PRETEND YOU HAVE NEVER BEEN THERE", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::VlfRadioArray => ("SPECTROGRAPH   0 TO 30 MHz", "IF IT BLINKS IN TIME, FOLD IT", Color32::from_rgb(120, 78, 24)),
+            InstrumentMode::PulsarAtlas if self.shows_star_look() => ("PULSE SHAPES   WHOLE NIGHTS", "GO TO BED. IT LISTENS BETTER ALONE", Color32::from_rgb(38, 78, 58)),
+            InstrumentMode::TransitPhotometer if self.shows_planet_look() => ("PHOTOMETER   THE FAR SIDE", "SEE WHAT YOU MISS WHEN IT GOES", Color32::from_rgb(30, 84, 84)),
             InstrumentMode::TransitPhotometer => ("PHOTOMETER   ONE STAR AT A TIME", "WAIT FOR A FEW ORBITS", Color32::from_rgb(30, 84, 84)),
             InstrumentMode::Seismometer if self.progress.core.open => ("SEISMIC RECORDER   DEEP DRAWER", "ONE OF THEM ALONE SAYS NOTHING", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::Seismometer => ("SEISMIC RECORDER   3 CHANNELS", "ONE VAULT ALWAYS HEARS IT FIRST", Color32::from_rgb(44, 62, 96)),

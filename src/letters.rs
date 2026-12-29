@@ -260,6 +260,16 @@ const ASIDES: &[Aside] = &[
         text: "Dad says that you've found the Moon's heart, and that it's small, and still warm. He told it to the whole bus. He's been very gentle with everybody since.",
     },
     Aside {
+        id: "farside",
+        heard: |a| a.progress.looks.warm.len() + a.progress.looks.cool.len() > 0,
+        text: "You wrote that you tell how warm a world is by what goes missing when it's out of sight. I read that twice. Then I went and turned the heating down in your room, and then I went and turned it up again.",
+    },
+    Aside {
+        id: "fingerprint",
+        heard: |a| !a.progress.looks.shapes.is_empty(),
+        text: "Pia has inked all our thumbs, on account of your star having a fingerprint. Dad's won't come off. He says that he has no plans to commit anything.",
+    },
+    Aside {
         id: "rest",
         heard: |a| a.progress.rest.nights > 0,
         text: "Dad asks every time whether you're sleeping. There was a line in your log this week that only said that you had, and he read it out at breakfast as if it were the best thing you've found up there.",

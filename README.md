@@ -97,6 +97,12 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   after, and the ground recorder leaves the whole night on paper in the archive. The story, storms and
   everything else that is due wait until you are up, and nothing ever needs you to sleep. After chapter 6,
   look closely at the paper.
+- **Long looks.** Some things take longer than a shift. Before you sleep, leave the array on a pulsar you
+  have found and the photometer on a planet you have measured: LISTEN ALL NIGHT in the atlas, WATCH IT ALL
+  NIGHT on F3, or `OVERNIGHT` with a name. Each night is laid on the ones before. Count the peaks in the
+  pulsar's beat (`PEAKS 2`), which no other star shares. Find out how hot the planet is from the small dip
+  when it goes behind its star (`HEAT 280`), or say that there is no dip (`HEAT NONE`). Twice as clear takes
+  four nights.
 - **Storms on Jupiter.** After chapter 1, pick Jupiter in the atlas. It storms when the right side of
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
@@ -157,6 +163,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   boiling off a hot giant can keep the radio in, so that silence proves nothing. Nobody has surely
   heard a planet of another star yet. The four fields measured here are invented, and an orbit takes
   20 seconds.
+- That the average of thousands of a pulsar's beats keeps one shape, that a planet going behind its star
+  gives away its heat, and that noise falls only as the square root of the time. The number of peaks follows
+  published profiles, simplified. The day side of GJ 1214 b is as the Webb telescope measured it, and the
+  other two hot planets are roughly right. For the three cool ones, no dip is what one would expect. The
+  noise is made up, and the dips are worked out from the temperatures.
 - The shortwave broadcast bands the Earth leaks at.
 - That the Earth's land comes round every 24 hours and 50 minutes, seen from the Moon, while anything
   that goes by the Sun repeats after 24. That a strip along the Earth's edge could be heard over the
@@ -225,7 +236,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, sleep through a night, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, sleep through a night, leave the instruments running for several, answer
 every kind of letter and sit through an eclipse.
 
 ## The look
