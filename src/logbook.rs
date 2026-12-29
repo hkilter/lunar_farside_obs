@@ -144,8 +144,8 @@ impl LunarTerminalApp {
         for n in &p.pulsars {
             add(&format!("pulsar {n}"), 1, format!("Found pulsar {n}."));
         }
-        for s in STARS.iter().filter(|s| p.planets.iter().any(|n| n == s.name)) {
-            add(&format!("planet {}", s.name), 1, format!("Measured {} from its shadow.", s.planet));
+        for s in STARS.iter().filter(|s| p.planets.iter().any(|n| n == s.planet)) {
+            add(&format!("planet {}", s.planet), 1, format!("Measured {} from its shadow.", s.planet));
         }
         for n in &p.shields.measured {
             add(&format!("field {n}"), 1, format!("{n} has a magnetic field. Something in there is moving."));

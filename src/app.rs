@@ -6868,6 +6868,7 @@ mod tests {
         assert!(has_line(&app, "Took over from Marit") && has_line(&app, "Hydrogen"));
         assert!(!has_line(&app, "ticks every"));
         app.progress.pulsars.push("B1919+21".into());
+        app.progress.planets.push("GJ 1214 b".into());
         app.execute_command("log  Marit was right about the Hiss.");
         app.progress.storm.count = 1;
         app.progress.storm.phase = crate::weather::Phase::Raging;
@@ -6876,7 +6877,7 @@ mod tests {
         wait(&mut app, 1.5);
         assert!(!has_line(&app, "Proton storm"), "written before it was over");
         wait(&mut app, 30.0);
-        for once in ["Found pulsar B1919+21.", "Proton storm.", "Marit was right about the Hiss."] {
+        for once in ["Found pulsar B1919+21.", "Measured GJ 1214 b from its shadow.", "Proton storm.", "Marit was right about the Hiss."] {
             assert_eq!(app.progress.logbook.lines.iter().filter(|l| l.text.contains(once)).count(), 1, "{once}");
         }
 
