@@ -217,6 +217,7 @@ impl LunarTerminalApp {
             return;
         }
         self.progress.bursts.held = None;
+        self.progress.known.note(format!("gas {}", b.name), held.guess_dm);
         if !self.progress.bursts.has(b.name) {
             self.progress.bursts.caught.push(b.name.into());
         }

@@ -114,6 +114,11 @@ impl FarSide {
         (100..3000).map(|t| t as f32).find(|t| self.dip(*t) > least).unwrap_or(3000.0)
     }
 
+    /// By day, to the nearest ten degrees Celsius.
+    fn day_c(&self) -> f32 {
+        ((self.day_k - ZERO_C) / 10.0).round() * 10.0
+    }
+
     fn can_be_seen(&self) -> bool {
         self.dip(self.day_k) > 100.0
     }
@@ -161,6 +166,16 @@ fn hidden(part: f32) -> f32 {
 
 fn name_of(list: usize, k: usize) -> &'static str {
     if list == 0 { SHAPES[k].star } else { FAR_SIDES[k].planet }
+}
+
+/// How many peaks a pulsar's beat has.
+pub fn peaks_of(star: &str) -> Option<usize> {
+    SHAPES.iter().find(|s| s.star == star).map(|s| s.peaks.len())
+}
+
+/// The day side of a planet, in degrees Celsius.
+pub fn day_c(planet: &str) -> Option<f32> {
+    FAR_SIDES.iter().find(|f| f.planet == planet).map(|f| f.day_c())
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -412,8 +427,9 @@ impl LunarTerminalApp {
             (false, None) if nights < SURE_NIGHTS => {
                 self.push_log(&format!("OVERNIGHT: TOO SOON TO SAY. ANYTHING UP TO {limit_c:.0} C COULD STILL BE HIDING IN THAT NOISE. GIVE IT ANOTHER NIGHT"));
             }
-            (true, Some(_)) => {
-                let c = ((f.day_k - ZERO_C) / 10.0).round() * 10.0;
+            (true, Some(mine)) => {
+                self.progress.known.note(format!("heat {}", f.planet), mine);
+                let c = f.day_c();
                 self.progress.looks.warm.push(f.planet.into());
                 self.progress.looks.planet = None;
                 self.push_log(&format!("OVERNIGHT: {}, ABOUT {c:.0} C BY DAY", f.planet));

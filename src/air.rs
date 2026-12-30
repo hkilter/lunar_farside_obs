@@ -400,6 +400,7 @@ impl LunarTerminalApp {
             Verdict::WithDoor => "SNIFFER: SOME OF THAT IS OUT OF THE STATION. LOOK WHAT THE NITROGEN COMES AFTER".into(),
             Verdict::Wrong => "SNIFFER: THAT ISN'T WHAT THE MOON'S OWN PEAKS ADD UP TO".into(),
             Verdict::Right => {
+                self.progress.known.note("air", k);
                 let k = self.progress.air.moons_k().round();
                 self.progress.air.total_k = Some(k);
                 self.audio_bridge.trigger_cue(UiSoundCue::Discovery);

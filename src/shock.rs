@@ -231,8 +231,13 @@ impl LunarTerminalApp {
             return;
         }
         s.called += 1;
+        let best = s.best_h.is_none_or(|b| off <= b);
         s.best_h = Some(s.best_h.map_or(off, |b| b.min(off)));
         let first = s.called == 1;
+        if best {
+            self.progress.known.note("shock", said);
+            self.progress.known.note("shock took", took);
+        }
         self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
         self.push_log(&format!("SHOCK: YOU SAID {said:.1} HOURS, AND IT TOOK {took:.1}"));
         if first {

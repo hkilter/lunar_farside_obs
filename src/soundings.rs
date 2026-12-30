@@ -333,6 +333,7 @@ impl LunarTerminalApp {
                 let first = self.progress.soundings.stones.is_empty();
                 if let Site::Soil(square) = site {
                     self.progress.soundings.stones.push(square);
+                    self.progress.known.note(format!("stone {},{}", square[0], square[1]), depth_m);
                 }
                 self.push_log(&format!("RADAR: A STONE, {deep:.1} m DOWN, IN SOIL WHERE RADIO GOES {:.0} cm A NANOSECOND", site.speed()));
                 let title = format!("{deep:.1} metres");
@@ -348,6 +349,7 @@ impl LunarTerminalApp {
             }
             Verdict::Layer => {
                 self.progress.soundings.layer = true;
+                self.progress.known.note("floor", depth_m);
                 self.push_log("RADAR: AN OLD SURFACE, 3.6 m DOWN, UNDER THE WHOLE CRATER FLOOR");
                 Card::new("UNDER THE GROUND", "An old floor", &[
                     "It draws no arch, because it is under every part of the line. It is a floor: this was the top once, with the sky on it.",
@@ -357,6 +359,7 @@ impl LunarTerminalApp {
             }
             Verdict::Steps => {
                 self.progress.soundings.steps = true;
+                self.progress.known.note("stairs", depth_m);
                 // Home, as the card says
                 self.rover.target_m = [40.0, -40.0];
                 self.push_log("RADAR: UNDER THE PLATE, TWO MORE LIKE IT, EACH 0.9 m LOWER THAN THE LAST");

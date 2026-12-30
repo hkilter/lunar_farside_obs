@@ -665,6 +665,7 @@ impl LunarTerminalApp {
                 && !self.progress.pulsars.iter().any(|n| n == p.name)
             {
                 self.progress.pulsars.push(p.name.into());
+                self.progress.known.note(format!("beat {}", p.name), self.fold.fold_period_sec);
                 self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
                 self.notify("PULSAR FOUND", &format!("PSR {}", p.name), AMBER);
                 self.push_log(&format!("ATLAS: PSR {} BEATS EVERY {:.4}s. ADDED TO THE ATLAS", p.name, p.period_sec));
@@ -1642,6 +1643,7 @@ impl LunarTerminalApp {
             "COMPARE" => self.open_ripples(),
             "LOG" => self.log_command(&cmd[parts[0].len()..]),
             "LETTERS" => self.open_letters(),
+            "KNOWN" => self.open_known(),
             "STATION" => self.station_command(parts.get(1).copied()),
             "STANDBY" if parts.len() >= 2 => self.standby(&parts[1..].join(" ")),
             "WAKE" if parts.len() == 2 => self.wake(parts[1]),
@@ -1963,6 +1965,7 @@ impl LunarTerminalApp {
                     let err_km = ((x - self.truth.active_quake.epicenter_x_km).powi(2)
                         + (y - self.truth.active_quake.epicenter_y_km).powi(2))
                     .sqrt();
+                    self.progress.known.note_least("quake", err_km);
                     self.push_log(&format!(
                         "SEISMIC TRIANGULATION LOGGED: ({:.1}, {:.1}) km | RESIDUAL ERROR: {:.2} km",
                         x, y, err_km
@@ -4427,6 +4430,7 @@ mod tests {
             app.execute_command("AUTOLOCK");
             run_until(&mut app, p.name, 90.0, |a| !a.progress.pulsars.is_empty());
             assert_eq!(app.progress.pulsars, [p.name]);
+            assert!(knows(&app, &format!("{} | {:.4} s | {:.4} s | SPOT ON", p.name, p.period_sec, p.period_sec)));
             // Pointing elsewhere puts the receiver back to normal.
             app.execute_command("SLEW 180 -60");
             app.update_simulation(0.03);
@@ -4455,6 +4459,11 @@ mod tests {
         }
         app.progress.cards_seen = chapter;
         app
+    }
+
+    /// Whether a line of WHAT I KNOW has this in it.
+    fn knows(app: &LunarTerminalApp, text: &str) -> bool {
+        crate::known::tests::all_of_it(app).iter().any(|l| l.contains(text))
     }
 
     fn has_medal(app: &LunarTerminalApp, id: &str) -> bool {
@@ -4498,6 +4507,7 @@ mod tests {
         assert!(app.progress.bursts.caught.is_empty() && app.progress.bursts.held.is_some());
         guess(&mut app, BURSTS[index].dm * 1.02);
         assert_eq!(app.progress.bursts.caught, [BURSTS[index].name]);
+        assert!(knows(&app, &format!("{} | {:.0} | {:.0} | 2.0% OUT", BURSTS[index].name, BURSTS[index].dm * 1.02, BURSTS[index].dm)), "{:?}", crate::known::tests::all_of_it(&app));
         assert!(app.card.take().is_some_and(|c| c.title == BURSTS[index].name));
         wait(&mut app, 0.1);
         assert!(has_medal(&app, "catch") && has_entry(&app, "scruff"));
@@ -4630,6 +4640,67 @@ mod tests {
         app
     }
 
+    /// Nearly everything measured, some of it before the page was begun.
+    fn knowing_app() -> LunarTerminalApp {
+        let mut app = quiet_app("known");
+        let p = &mut app.progress;
+        for (n, s) in pulsars::ATLAS.iter().enumerate() {
+            p.pulsars.push(s.name.into());
+            if n > 1 {
+                p.known.note(format!("beat {}", s.name), s.period_sec * (1.0 + n as f32 * 1e-4));
+            }
+        }
+        for s in crate::transit::STARS {
+            p.planets.push(s.planet.into());
+            p.known.note(format!("width {}", s.planet), s.planet_radius_earths * 1.013);
+        }
+        p.shields.measured.push("GJ 1214 b".into());
+        p.known.note("field GJ 1214 b", 2.1);
+        p.shields.silent.push("HD 209458 b".into());
+        p.looks.warm.push("GJ 1214 b".into());
+        p.known.note("heat GJ 1214 b", 285.0);
+        p.looks.cool.push("K2-18 b".into());
+        p.looks.shapes.push("B1237+25".into());
+        p.timing.points.insert("B1919+21".into(), vec![0.0; 6]);
+        for b in crate::bursts::BURSTS.iter().take(4) {
+            p.bursts.caught.push(b.name.into());
+            p.known.note(format!("gas {}", b.name), b.dm * 1.02);
+        }
+        p.core.found = true;
+        p.soundings.stones.push([5, 0]);
+        p.known.note("stone 5,0", 2.2);
+        p.stranger.land = true;
+        p.known.note("earth land", 24.86);
+        app
+    }
+
+    #[test]
+    fn test_what_was_measured_is_kept_with_the_players_own_number() {
+        let mut app = night_app(3);
+        let ctx = theme::context();
+        assert_eq!(crate::known::tests::all_of_it(&app).len(), 1);
+        assert!(knows(&app, "A DIP IN THE HISS"));
+        app.execute_command("KNOWN");
+        assert!(app.archive_tab == ArchiveTab::Known);
+        draw_frames(&mut app, &ctx, 2);
+
+        let star = app.progress.hunt.target();
+        wait(&mut app, 35.0);
+        app.progress.hunt.guess_depth = star.depth() * 1.04;
+        app.execute_command("MEASURE");
+        let mine = star.planet_radius_for(star.depth() * 1.04);
+        let line = format!("{} | {mine:.2} EARTHS | {:.2} EARTHS | 2.0% OUT", star.planet, star.planet_radius_earths);
+        assert!(knows(&app, &line), "{:?}", crate::known::tests::all_of_it(&app));
+        // It is still there after a save.
+        let kept = serde_json::to_string(&app.progress).unwrap();
+        app.progress = serde_json::from_str(&kept).unwrap();
+        assert!(knows(&app, &line));
+
+        // What was found before there was a page is on it, without a number.
+        let app = knowing_app();
+        assert!(knows(&app, "THE CORE | NOT KEPT | 330 km | "));
+    }
+
     #[test]
     fn test_a_measured_shock_says_when_the_storm_comes() {
         use crate::weather::{Phase, RAGE_SEC, WARN_SEC};
@@ -4668,6 +4739,7 @@ mod tests {
         wait(&mut app, RAGE_SEC + 1.0);
         assert_eq!(app.inst.array_node_health, before);
         assert!(!app.progress.storm.stowed);
+        assert!(knows(&app, &format!("YOUR CLOSEST | {hours:.1} h | {hours:.1} h, IT TOOK | ")));
         assert!(has_medal(&app, "shock") && has_entry(&app, "shock") && has_line(&app, "Heard a storm leave the Sun"));
 
         // A wrong curve with a right sum isn't refused, and doesn't count. Nothing can be said after the alarm.
@@ -4829,6 +4901,7 @@ mod tests {
         assert!(!app.progress.nightly.done[2]);
         let q = app.truth.active_quake.clone();
         app.execute_command(&format!("EPICENTER {} {}", q.epicenter_x_km, q.epicenter_y_km));
+        assert!(knows(&app, "YOUR CLOSEST | 0.0 km OUT"));
         assert_eq!(app.progress.nightly.done, [true; 3]);
         assert_eq!((app.progress.nightly.nights, app.progress.nightly.streak), (1, 1));
         wait(&mut app, 0.1);
@@ -5210,6 +5283,24 @@ mod tests {
             shoot("line-plate", &mut app);
             app.execute_command("DEPTH 0.9");
             shoot("line-plate-card", &mut app);
+        }
+
+        // What I know: nothing yet, and nearly everything
+        if only.is_empty() || only.contains("known") {
+            let mut app = night_app(2);
+            app.tutorial.active = false;
+            app.execute_command("KNOWN");
+            app.card = None;
+            shoot("known-empty", &mut app);
+            let mut app = knowing_app();
+            app.tutorial.active = false;
+            app.execute_command("KNOWN");
+            for part in 0..5 {
+                app.progress.known.open_part(part);
+                app.card = None;
+                app.notices.clear();
+                shoot(&format!("known-{part}"), &mut app);
+            }
         }
 
         // A shock: the way in, the roll half played, the curve laid on it with a time, and afterwards
@@ -5704,6 +5795,7 @@ mod tests {
         app.execute_command("FIELD 2.1");
         assert!(app.progress.shields.silent.is_empty());
         app.execute_command("FIELD UNKNOWN");
+        assert!(knows(&app, "GJ 1214 b | 2.1 GAUSS | NOBODY") && knows(&app, "HD 209458 b | CAN'T TELL"));
         assert_eq!(app.progress.shields.silent, ["HD 209458 b"]);
         app.card = None;
         wait(&mut app, 2.0);
@@ -5788,6 +5880,7 @@ mod tests {
         app.card = None;
         wait(&mut app, 2.0);
         assert!(has_medal(&app, "core") && has_entry(&app, "core") && has_line(&app, "still warm"));
+        assert!(knows(&app, "THE CORE | 340 km | 330 km | 3.0% OUT"));
         assert!(!has_entry(&app, "oneover"));
         app.anomaly.stage = 2;
         wait(&mut app, 1.0);
@@ -5898,6 +5991,7 @@ mod tests {
         assert!(app.progress.air.total_k == Some(65.0) && app.card.take().is_some());
         wait(&mut app, 2.0);
         assert!(has_medal(&app, "air") && has_entry(&app, "air") && has_line(&app, "left out my own"));
+        assert!(knows(&app, "ALL OF IT | 65 THOUSAND"));
         assert!(!has_entry(&app, "secondcup") && log_count(&app, "WASN'T THEM") == 0);
 
         // Afterwards there is water with the kettle off, and it can be clicked on or asked about.
@@ -5985,6 +6079,7 @@ mod tests {
             assert_eq!(log_count(&app, words), 1, "{cmd}");
         }
         app.execute_command("HEAT 285");
+        assert!(knows(&app, "GJ 1214 b | 285 C | 280 C | 1.8% OUT"));
         assert_eq!(app.progress.looks.warm, ["GJ 1214 b"]);
 
         // That there is nothing to see takes three nights to say.
@@ -6210,6 +6305,7 @@ mod tests {
         app.card = None;
         wait(&mut app, 2.0);
         assert!(has_medal(&app, "under") && has_entry(&app, "under") && has_line(&app, "a stone nobody"));
+        assert!(knows(&app, "AN OLDER FLOOR | 3.5 m") && knows(&app, "STONE AT") && knows(&app, "NOBODY ELSE HAS"));
 
         // The plate throws everything back, until the last chapter is over.
         app.execute_command("ROVER GOTO 110 -500");
@@ -6230,6 +6326,7 @@ mod tests {
         app.execute_command("ROVER LINE");
         run_until(&mut app, "the second line", 40.0, |a| log_count(a, "LINE DONE") == 2);
         app.execute_command("DEPTH 0.92");
+        assert!(knows(&app, "THE NEXT STEP DOWN | 0.9 m"));
         assert!(app.progress.soundings.steps && app.card.is_some());
         assert_eq!(app.rover.target_m, [40.0, -40.0]);
         app.card = None;
@@ -6273,8 +6370,10 @@ mod tests {
             assert_eq!((app.progress.stranger.found(), app.progress.stranger.answer), (0, None), "{wrong}");
         }
         app.execute_command("EARTH FOLD 24");
+        assert!(knows(&app, "KEEPS HOURS | 24.00 h | 24.00 h | SPOT ON") && !knows(&app, "THE LAND"));
         assert!(app.progress.stranger.hours && !app.progress.stranger.land);
         app.execute_command("EARTH FOLD 24.8");
+        assert!(knows(&app, "THE LAND COMES ROUND | 24.80 h | 24.84 h | 0.2% OUT"));
         assert!(app.progress.stranger.land);
         for wrong in ["9", "5.8", "24.5"] {
             app.execute_command(&format!("EARTH GAP {wrong}"));
@@ -7032,7 +7131,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks", "air", "shock"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks", "air", "shock", "known"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

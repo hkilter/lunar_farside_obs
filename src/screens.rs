@@ -60,6 +60,7 @@ pub enum ArchiveTab {
     Logbook,
     Letters,
     Station,
+    Known,
 }
 
 impl LunarTerminalApp {
@@ -374,6 +375,8 @@ impl LunarTerminalApp {
             }
             Verdict::Found => {
                 self.progress.planets.push(star.planet.into());
+                let mine = star.planet_radius_for(self.progress.hunt.guess_depth);
+                self.progress.known.note(format!("width {}", star.planet), mine);
                 self.audio_bridge.trigger_cue(crate::audio::UiSoundCue::Discovery);
                 self.notify("PLANET MEASURED", star.planet, BLUE);
                 self.push_log(&format!("PLANETS: {} MEASURED, {:.2} EARTHS WIDE", star.planet, star.planet_radius_earths));
@@ -752,7 +755,7 @@ impl LunarTerminalApp {
         ui.allocate_rect(area, egui::Sense::hover());
         // Long things to read get the whole height.
         let six_strips = self.archive_tab == ArchiveTab::Strips && (self.progress.ninth.on_board() || self.progress.echoes.open);
-        let medals_h = if six_strips || matches!(self.archive_tab, ArchiveTab::Logbook | ArchiveTab::Letters | ArchiveTab::Station) { -10.0 } else { 189.0 };
+        let medals_h = if six_strips || matches!(self.archive_tab, ArchiveTab::Logbook | ArchiveTab::Letters | ArchiveTab::Station | ArchiveTab::Known) { -10.0 } else { 189.0 };
         let list = Rect::from_min_size(area.min, Vec2::new(290.0, area.height() - medals_h - 10.0));
         let reader = Rect::from_min_max(Pos2::new(list.right() + 14.0, area.top()), Pos2::new(area.right(), list.bottom()));
         let medals = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - medals_h), area.max);
@@ -763,6 +766,7 @@ impl LunarTerminalApp {
             ArchiveTab::Logbook => self.draw_logbook(ui, list, reader),
             ArchiveTab::Letters => self.draw_letters(ui, list, reader),
             ArchiveTab::Station => self.draw_station(ui, list, reader),
+            ArchiveTab::Known => self.draw_known(ui, list, reader),
         }
 
         if medals_h < 0.0 {

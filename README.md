@@ -121,6 +121,9 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   the planet and its moon Io are both in the right place. Slide the ring to where that next
   happens, `FORECAST` it, and have the array on Jupiter (`JUPITER`) when it starts. Three kinds
   to record.
+- **What I know.** `KNOWN`, or its place in the archive, has everything you have measured: your number, the one
+  in the books, how close you came, and how you got it. Where nobody else has measured a thing, it says so.
+  Games from before this page keep their finds, but not the numbers.
 - **The chart recorder.** `PRINT`, or the key beside HINT, puts the trace on the screen on paper: the
   fold, the last 90 seconds of the ground, a planet's orbit and more. The archive keeps eight
   strips. Pin up to three and drag them sideways to compare them.

@@ -58,6 +58,7 @@ pub struct Progress {
     pub apu: crate::apu::Apu,
     pub rest: crate::rest::Rest,
     pub looks: crate::longlook::Looks,
+    pub known: crate::known::Known,
     /// Screens still under a dust cover. None in games begun before there were any.
     pub covers: Vec<crate::types::InstrumentMode>,
 }

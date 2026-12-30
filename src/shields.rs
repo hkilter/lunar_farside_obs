@@ -241,6 +241,9 @@ impl LunarTerminalApp {
             Verdict::SomethingThere => self.push_log("POLAR: SOMETHING THERE LEANS TO ONE SIDE, ONCE EVERY ORBIT. IT CAN BE TOLD"),
             Verdict::Right => {
                 self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
+                if let Some(g) = gauss {
+                    self.progress.known.note(format!("field {}", w.planet), g);
+                }
                 let s = &mut self.progress.shields;
                 let (title, body) = if let Some((real, hand)) = w.field {
                     s.measured.push(w.planet.into());

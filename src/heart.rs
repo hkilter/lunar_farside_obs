@@ -317,6 +317,7 @@ impl LunarTerminalApp {
             Verdict::FromTheNest => "DEEP: THAT IS HOW FAR THE CORE IS BELOW THE NEST. THE NEST IS 837 km FROM THE MIDDLE",
             Verdict::Wrong => "DEEP: THE ECHO DOESN'T FIT A CORE THAT SIZE. TIMES 4.5, HALVED, AND TAKEN FROM 837",
             Verdict::Right => {
+                self.progress.known.note("core", km);
                 self.progress.core.found = true;
                 self.audio_bridge.trigger_cue(UiSoundCue::Discovery);
                 self.card = Some(found_card());

@@ -270,6 +270,7 @@ impl LunarTerminalApp {
                 (ArchiveTab::Logbook, "LOGBOOK".into(), TEXT),
                 (ArchiveTab::Letters, format!("LETTERS {}", self.progress.letters.count()), post),
                 (ArchiveTab::Station, "STATION".into(), records),
+                (ArchiveTab::Known, "WHAT I KNOW".into(), TEXT),
             ] {
                 if ui.selectable_label(self.archive_tab == tab, mono(label, 11.0, color)).clicked() {
                     self.archive_tab = tab;

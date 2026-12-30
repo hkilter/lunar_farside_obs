@@ -192,10 +192,11 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 
 ## Keeping what was found
 
-### G. What I know (archive)
+### G. What I know (built, in `src/known.rs`)
 
-- A page with everything the player has measured: their number, the real one, and how they got it.
-- It gives all the measurements somewhere to live, so it is best built before many more are added.
+- `KNOWN` opens a page of the archive with everything the player has measured: their number, the one in the books, how close it was, and how they got it.
+- Real things are compared with the real value. Made-up ones say that nobody else has measured them.
+- A new measurement belongs here too: `known.note(...)` where it is accepted, and a line in `known_parts`.
 
 ### H. A second opinion
 

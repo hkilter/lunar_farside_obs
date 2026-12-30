@@ -280,6 +280,7 @@ impl LunarTerminalApp {
             Verdict::Hours if s.hours => return self.push_log("EARTH: THE THIN MARKS ARE IN THE REPORT ALREADY. IT IS THE WIDE COLUMNS THAT LEAN NOW"),
             Verdict::Land => {
                 s.land = true;
+                self.progress.known.note("earth land", hours);
                 ("24 hours, 50 minutes", [
                     "The wide columns are the land. A strip of it shows along the rim, and it is as loud as it is crowded. When they stand straight, you have the time it takes the same land to come round again.",
                     "You know the place, so you had expected 24. But the Moon goes round the way the Earth turns. By the time the land is back you have moved on, and it needs fifty minutes more to catch you up. The tides are late by as much, every day, for the same reason.",
@@ -287,6 +288,7 @@ impl LunarTerminalApp {
             }
             Verdict::Hours => {
                 s.hours = true;
+                self.progress.known.note("earth hours", hours);
                 ("24 hours", [
                     "The thin marks don't come round with the land. They keep a day of their own, fifty minutes shorter, and that is the day the Sun makes down there.",
                     "They come on at the same hours every time, and those are whole hours apart. Wind doesn't do that, and neither does rock. Something on that world looks at the light and says: now.",

@@ -23,6 +23,7 @@ mod hints;
 mod incidents;
 mod instruments;
 mod jupiter;
+mod known;
 mod letters;
 mod live_feeds;
 mod live_view;
