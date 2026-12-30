@@ -266,6 +266,7 @@ impl LunarTerminalApp {
             return;
         }
         self.switch_mode(InstrumentMode::VlfRadioArray);
+        self.progress.shock.open = false;
         self.progress.stranger.open = true;
     }
 

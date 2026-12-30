@@ -367,6 +367,7 @@ impl LunarTerminalApp {
         self.progress.soundings.open = false;
         self.progress.core.open = false;
         self.progress.air.open = false;
+        self.progress.shock.open = false;
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.tube.change_screen();
@@ -1031,7 +1032,7 @@ impl LunarTerminalApp {
             self.anomaly.cme_alert_active = true;
             self.audio_bridge.trigger_cue(UiSoundCue::AlertChime);
             self.push_log(&format!(
-                "SPACE-WX [CME SHOCK IMPACT]: PLASMA DENSITY {:.1} cm^-3 | FARADAY RM +{:.2} rad/m^2",
+                "SPACE-WX [SOLAR WIND GUST]: PLASMA DENSITY {:.1} cm^-3 | FARADAY RM +{:.2} rad/m^2",
                 self.truth.cme_plasma_density_cm3, self.truth.cme_faraday_rm
             ));
         } else if !self.truth.cme_storm_active {
@@ -1256,6 +1257,7 @@ impl LunarTerminalApp {
         self.apply_day_and_night();
         self.announce_earthquakes();
         self.update_storm(dt);
+        self.update_shock();
         self.update_rim();
         self.update_incidents(dt);
         self.update_sixth(dt);
@@ -1506,6 +1508,7 @@ impl LunarTerminalApp {
         if self.inst.high_voltage_enabled && !silent {
             self.progress.bursts.paint_row(&mut current_row, dt);
             self.progress.jupiter.paint_row(&mut current_row, self.jupiter_beam(), t_base);
+            self.progress.shock.paint_row(&mut current_row, self.progress.played_sec);
         }
         self.waterfall_history.pop_back();
         self.waterfall_history.push_front(current_row);
@@ -1669,7 +1672,8 @@ impl LunarTerminalApp {
             "MASTS" if parts.len() == 2 => match parts[1].to_uppercase().as_str() {
                 "STOW" => self.stow_masts(true),
                 "RAISE" => self.stow_masts(false),
-                _ => self.push_log("ERR: USE MASTS STOW|RAISE"),
+                "TIMER" => self.masts_timer(),
+                _ => self.push_log("ERR: USE MASTS STOW|RAISE|TIMER"),
             },
             "MEASURE" => self.record_planet(),
             "LISTEN" if parts.len() >= 2 => self.listen_to_world(&parts[1..].join(" ")),
@@ -1700,6 +1704,7 @@ impl LunarTerminalApp {
                 }
             }
             "EARTH" => self.earth_command(&parts[1..]),
+            "SHOCK" => self.shock_command(&parts[1..]),
             "FIELD" => self.field_command(parts.get(1).copied().unwrap_or_default()),
             "LISTEN" => {
                 if story::hush(self.progress.played_sec) < 0.8 {
@@ -2922,12 +2927,12 @@ impl LunarTerminalApp {
 
         let cme_status = if self.truth.cme_storm_active {
             format!(
-                "CME STORM ACTIVE | Np: {:.1} cm^-3 | RM: +{:.2} rad/m^2",
+                "SOLAR WIND GUSTING | Np: {:.1} cm^-3 | RM: +{:.2} rad/m^2",
                 self.truth.cme_plasma_density_cm3, self.truth.cme_faraday_rm
             )
         } else {
             format!(
-                "SOLAR WIND NOMINAL | NEXT CME SHOCK ETA: {:.0}s",
+                "SOLAR WIND NOMINAL | NEXT GUST IN {:.0}s",
                 self.truth.cme_eta_sec
             )
         };
@@ -3299,6 +3304,7 @@ impl LunarTerminalApp {
             let picture = theme::picture_start(ui.painter());
             match self.inst.mode {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => self.draw_stranger(ui),
+            InstrumentMode::VlfRadioArray if self.shows_shock() => self.draw_shock(ui),
             InstrumentMode::VlfRadioArray => {
                 let total_w = ui.available_width();
                 let avail_h = ui.available_height();
@@ -3311,6 +3317,10 @@ impl LunarTerminalApp {
                         let mut waterfall_h = avail_h - 24.0;
                         if self.progress.bursts.held.is_some() || !self.progress.bursts.caught.is_empty() {
                             self.draw_burst_shelf(ui);
+                            waterfall_h -= 26.0;
+                        }
+                        if self.progress.shock.is_on_its_way() && self.progress.bursts.held.is_none() {
+                            self.draw_shock_shelf(ui);
                             waterfall_h -= 26.0;
                         }
                         if self.progress.stranger.is_waiting() && self.progress.bursts.held.is_none() {
@@ -4611,6 +4621,91 @@ mod tests {
         assert_eq!(app.progress.storm.phase, Phase::Clear);
     }
 
+    /// By day, with a flare about to go off and the storm behind it. Waits for the flare.
+    fn flare_app(id: &str) -> LunarTerminalApp {
+        let mut app = quiet_app(id);
+        app.truth.mission_time_sec = noon_and_midnight().0;
+        app.progress.storm.next_at = app.progress.played_sec + 301.0;
+        run_until(&mut app, "a flare", 250.0, |a| a.progress.shock.is_on_its_way());
+        app
+    }
+
+    #[test]
+    fn test_a_measured_shock_says_when_the_storm_comes() {
+        use crate::weather::{Phase, RAGE_SEC, WARN_SEC};
+        let raging = |a: &LunarTerminalApp| a.progress.storm.phase == Phase::Raging;
+        let mut app = flare_app("shock");
+        let (speed, hours) = app.progress.shock.truth().unwrap();
+        let flare_at = app.progress.played_sec;
+        app.execute_command("SHOCK");
+        assert!(app.shows_shock());
+        let ctx = theme::context();
+        wait(&mut app, 20.0);
+        draw_frames(&mut app, &ctx, 2);
+
+        // A slip in the sum is pointed out. A wrong curve isn't: the storm does that.
+        app.execute_command("MASTS TIMER");
+        app.execute_command(&format!("SHOCK SPEED {speed}"));
+        app.execute_command(&format!("SHOCK {}", hours * 2.0));
+        assert!(app.logs.back().unwrap().contains("TAKES LESS"));
+        assert!(app.progress.shock.banner(app.progress.played_sec).is_none());
+        app.execute_command(&format!("SHOCK {hours:.1}"));
+        assert!(app.progress.shock.banner(app.progress.played_sec).is_some());
+        app.execute_command("MASTS TIMER");
+        draw_frames(&mut app, &ctx, 2);
+
+        // It survives a save, and the masts fold by themselves in time.
+        let kept = serde_json::to_string(&app.progress).unwrap();
+        app.progress = serde_json::from_str(&kept).unwrap();
+        let before = app.inst.array_node_health;
+        run_until(&mut app, "the storm", 320.0, raging);
+        let took = (app.progress.played_sec - flare_at) / crate::shock::HOUR_SEC;
+        assert!((took - hours as f64).abs() < 0.3, "{took} hours, not {hours}");
+        assert!(app.progress.storm.stowed, "the timer didn't fold them");
+        wait(&mut app, 0.2);
+        assert_eq!(app.progress.shock.called, 1);
+        assert!(app.card.take().is_some_and(|c| c.title == "When you said"));
+        wait(&mut app, RAGE_SEC + 1.0);
+        assert_eq!(app.inst.array_node_health, before);
+        assert!(!app.progress.storm.stowed);
+        assert!(has_medal(&app, "shock") && has_entry(&app, "shock") && has_line(&app, "Heard a storm leave the Sun"));
+
+        // A wrong curve with a right sum isn't refused, and doesn't count. Nothing can be said after the alarm.
+        let mut app = flare_app("shock");
+        let (speed, hours) = app.progress.shock.truth().unwrap();
+        app.execute_command(&format!("SHOCK SPEED {}", speed * 0.8));
+        app.execute_command(&format!("SHOCK {:.1}", hours / 0.8));
+        run_until(&mut app, "the alarm", 320.0, |a| a.progress.storm.phase == Phase::Warning);
+        app.execute_command(&format!("SHOCK SPEED {speed}"));
+        app.execute_command(&format!("SHOCK {hours:.1}"));
+        assert!(app.logs.back().unwrap().contains("TOO LATE"));
+        run_until(&mut app, "the storm", WARN_SEC + 2.0, raging);
+        wait(&mut app, 0.2);
+        assert_eq!(app.progress.shock.called, 0);
+        assert!(app.logs.iter().any(|l| l.contains("FASTER THAN YOUR CURVE")));
+    }
+
+    #[test]
+    fn test_a_shock_that_misses_leaves_the_masts_up() {
+        let mut app = flare_app("shock");
+        let (speed, hours) = app.progress.shock.truth().unwrap();
+        app.execute_command(&format!("SHOCK SPEED {speed}"));
+        app.execute_command(&format!("SHOCK {hours:.1}"));
+        app.execute_command("MASTS TIMER");
+        app.truth.mission_time_sec = noon_and_midnight().1;
+        run_until(&mut app, "it to go by", 330.0, |a| !a.progress.shock.is_on_its_way());
+        assert!(!app.progress.storm.stowed && app.inst.high_voltage_enabled);
+        assert_eq!(app.progress.shock.called, 0);
+        // None at night, and none before the end of chapter 2.
+        for (chapter, time) in [(5, noon_and_midnight().1), (2, noon_and_midnight().0)] {
+            let mut app = night_app(chapter);
+            app.truth.mission_time_sec = time;
+            app.progress.storm.next_at = app.progress.played_sec + 301.0;
+            wait(&mut app, 240.0);
+            assert!(!app.progress.shock.is_on_its_way(), "one in chapter {chapter}");
+        }
+    }
+
     #[test]
     fn test_the_earth_shows_over_the_rim_from_chapter_four() {
         let station_db = |a: &LunarTerminalApp| {
@@ -5115,6 +5210,36 @@ mod tests {
             shoot("line-plate", &mut app);
             app.execute_command("DEPTH 0.9");
             shoot("line-plate-card", &mut app);
+        }
+
+        // A shock: the way in, the roll half played, the curve laid on it with a time, and afterwards
+        if only.is_empty() || only.contains("shock") {
+            let mut app = flare_app("shock");
+            app.tutorial.active = false;
+            app.card = None;
+            app.notices.clear();
+            let (speed, hours) = app.progress.shock.truth().unwrap();
+            println!("{speed} km/s, {hours} hours");
+            wait(&mut app, 8.0);
+            app.card = None;
+            shoot("shock-shelf", &mut app);
+            app.execute_command("SHOCK");
+            app.notices.clear();
+            shoot("shock-early", &mut app);
+            wait(&mut app, 40.0);
+            app.card = None;
+            app.execute_command(&format!("SHOCK SPEED {}", speed * 1.08));
+            shoot("shock-off", &mut app);
+            app.execute_command(&format!("SHOCK SPEED {speed}"));
+            app.execute_command(&format!("SHOCK {hours:.1}"));
+            app.execute_command("MASTS TIMER");
+            app.notices.clear();
+            shoot("shock-timed", &mut app);
+            run_until(&mut app, "the storm", 320.0, |a| a.progress.shock.called > 0);
+            app.notices.clear();
+            shoot("shock-card", &mut app);
+            app.card = None;
+            shoot("shock-after", &mut app);
         }
 
         // The Earth's tape: before anything is found, with the land straight, and with the hours straight
@@ -6907,7 +7032,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks", "air"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks", "air", "shock"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

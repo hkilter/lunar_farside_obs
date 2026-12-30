@@ -117,7 +117,8 @@ impl LunarTerminalApp {
         // An X-class flare on the real Sun brings one too.
         let x_flare = self.use_live_data
             && self.observatory.data.lock().unwrap().current_xray().is_some_and(|f| f >= 1e-4);
-        let real = x_flare && !self.x_flare_seen;
+        // Not on top of one that is already on its way.
+        let real = x_flare && !self.x_flare_seen && !self.progress.shock.is_on_its_way();
         self.x_flare_seen = x_flare;
 
         match self.progress.storm.phase {

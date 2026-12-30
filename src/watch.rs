@@ -245,6 +245,18 @@ const ACTIVITIES: &[Activity] = &[
         count: |a| a.progress.watch.records_read,
         open: |_| true,
     },
+    // It may be a long wait for one, so it counts but is never suggested either.
+    Activity {
+        id: "shock",
+        label: "Race a storm (F1)",
+        name: "say when a proton storm will come",
+        place: "F1, BY DAY, AFTER A FLARE",
+        look: "A NOTE FALLS DOWN THE BAND. HOW FAST IT FALLS SAYS HOW FAST THE SHOCK IS",
+        how: "BY DAY, WAIT FOR A FLARE. TYPE 'SHOCK', LAY THE CURVE ON THE HUM, AND DIVIDE 150 MILLION km BY THE SPEED AND BY 3600",
+        mode: InstrumentMode::VlfRadioArray,
+        count: |a| a.progress.shock.called,
+        open: |_| false,
+    },
     // It takes the relay away for minutes, so it counts but is never the one suggested.
     Activity {
         id: "eclipse",

@@ -140,6 +140,7 @@ impl LunarTerminalApp {
         once("bean", p.rest.has_told("sprout"), "Something has come up in the tin. It's a bean.");
         once("slow-knock", p.rest.visits >= 2, "Somebody knocks at night, very slowly, so as not to wake me.");
         once("ridden", p.storm.ridden, "Held a lock through a proton storm. Not advised.");
+        once("shock", p.shock.called > 0, "Heard a storm leave the Sun, and said when it would get here. It did.");
         once("ripples", p.ripples.claimed, "Eight stars, compared in pairs, all rippling together.");
         once("line", p.timing.finished(crate::timing::ANOMALY), "Timed the patch. The points lie on a ruler.");
         once("eclipse-paper", p.eclipse.recorded, "Put an eclipse on paper, from the side that can't see it.");

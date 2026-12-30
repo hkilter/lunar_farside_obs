@@ -135,6 +135,10 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   safe and leaves you deaf until it passes. Stay up and the masts wear; a mast worn too far
   switches off until Perdix repairs it, and fewer masts means more noise. With LIVE DATA on, an
   X-class flare on the real Sun brings one.
+- **Racing a storm.** After chapter 2, a shock leaves the Sun ahead of most proton storms, and hums its way
+  down the band. `SHOCK` shows the roll. Lay the curve on the hum to get the speed, divide 150 million km
+  by it, and record the hours (`SHOCK 28`): the time you worked out counts down under the tabs. `MASTS TIMER` folds the
+  masts at that time, so a wrong sum costs you. Leave it alone and storms come as they always did.
 - **Whoever was here before.** Three of Perdix's finds belong to somebody the records leave out.
   One of them goes in the decoder.
 - **Quiet nights.** After chapter 2, keep an eye on the log at night.
@@ -194,6 +198,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   core, about 330 km in radius and liquid on the outside, was found in 2011 by laying old Apollo
   recordings of them on top of each other. Here the nest is straight below, and the recordings are
   made up, but the wait for the ninth is as long as it would be.
+- That a shock from the Sun makes the gas it passes hum, on a note that falls as the gas gets thinner, and
+  that the fall gives its speed. The gas is thinned out as measured in 1998 (Leblanc, Dulk and Bougeret),
+  and the speeds are those of real shocks. Below about 10 MHz none of this can be heard from the ground on
+  Earth. Real shocks slow down on the way, often hum on two notes at once, and don't always bring a
+  storm. Here the trip runs 600 times faster than it would, and the roll 30 times.
 - That the Moon has a trace of air, mostly helium, neon and argon at night, and that the argon settles on
   the cold ground and rises again before the Sun does. The sniffer Apollo 17 left behind found this, and was
   no use by day, when everything warm gave off gas. The helium is about as it was measured. The neon is
@@ -257,7 +266,7 @@ cargo test
 ```
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
-through a storm, read the second letter, finish a night's list,
+through a storm, say when one will come, read the second letter, finish a night's list,
 forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, count the Moon's air, sleep through a night, watch a bean come up, leave the instruments running for several, answer
 every kind of letter and sit through an eclipse.
 

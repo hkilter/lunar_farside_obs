@@ -491,6 +491,7 @@ impl LunarTerminalApp {
     pub(crate) fn draw_labels(&self, p: &egui::Painter, glass: Rect) {
         let (name, note, color) = match self.inst.mode {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => ("TAPE RECORDER   ONE NEIGHBOUR", "PRETEND YOU HAVE NEVER BEEN THERE", Color32::from_rgb(120, 78, 24)),
+            InstrumentMode::VlfRadioArray if self.shows_shock() => ("SPECTROGRAPH   SOLAR ROLL", "IT IS FURTHER AWAY THAN IT SOUNDS", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::VlfRadioArray => ("SPECTROGRAPH   0 TO 30 MHz", "IF IT BLINKS IN TIME, FOLD IT", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::PulsarAtlas if self.shows_star_look() => ("PULSE SHAPES   WHOLE NIGHTS", "GO TO BED. IT LISTENS BETTER ALONE", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::TransitPhotometer if self.shows_planet_look() => ("PHOTOMETER   THE FAR SIDE", "SEE WHAT YOU MISS WHEN IT GOES", Color32::from_rgb(30, 84, 84)),

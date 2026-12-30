@@ -164,7 +164,11 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
             row(
                 "storms",
                 "MASTS, IN A PROTON STORM",
-                if p.storm.ridden { "STOW THEM. ADVICE NOT ALWAYS TAKEN" } else { "STOW THEM" },
+                &match (p.shock.best_h, p.storm.ridden) {
+                    (Some(h), _) => format!("STOW THEM. FORECAST GOOD TO {:.1} HOURS", h.max(0.1)),
+                    (_, true) => "STOW THEM. ADVICE NOT ALWAYS TAKEN".into(),
+                    _ => "STOW THEM".into(),
+                },
             ),
             row(
                 "frame",

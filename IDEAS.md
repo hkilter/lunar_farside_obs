@@ -18,11 +18,12 @@ Each one ends in a number the player works out by hand, and fits on a screen tha
 - Every place has its own stone. Under all of them, 3.6 m down, is an old surface, more than three billion years old.
 - The plate throws everything back until chapter 10 is over. After that, a line across it shows one more step down, and then another.
 
-### 3. Racing a solar storm (F1)
+### 3. Racing a solar storm (built, in `src/shock.rs`)
 
-- **Do:** follow a burst drifting down the band as its shock leaves the Sun.
-- **Measure:** the shock's speed and arrival time, for a longer warning than today's 25 seconds.
-- **Real:** much of this band can't be heard from the Earth's surface.
+- After chapter 2, by day, a shock leaves the Sun ahead of a proton storm and hums down the band. `SHOCK` opens the roll on F1.
+- A curve gives its speed, and 150 million km divided by that gives the hours. A slip in the sum is pointed out, but a wrong curve isn't: the storm shows it.
+- The player's time counts down on the strip, and `MASTS TIMER` folds the masts at it, right or wrong.
+- Storms come when they would have come anyway, with the same 25 seconds of warning for whoever doesn't measure.
 
 ### 4. The heart of the Moon (built, in `src/heart.rs`)
 
@@ -89,6 +90,66 @@ Each one ends in a number the player works out by hand, and fits on a screen tha
 - **Story:** works while the station is silent, in chapters 8 to 10.
 - **Real:** proposed for looking under the ice of Jupiter's moons.
 
+### 14. A pulsar that isn't alone (F1 + Atlas)
+
+- **Do:** fold a beat that runs fast, then slow, as the pulsar swings round something unseen. Plot its speed through a whole orbit and lay a curve on the points.
+- **Measure:** its speed towards and away from us, the length of the orbit, how stretched it is, and a lower limit on the companion's mass.
+- **Story:** something unseen, known only by its pull.
+- **Real:** the first was found in 1974 (B1913+16). It goes round every 7.75 hours, and its orbit is shrinking as gravitational waves carry energy away.
+- **Doubt:** that one is faint and quick, and may be out of reach of five masts at 30 MHz. Perhaps a made-up one.
+
+### 15. What a planet's air is made of (F3)
+
+- **Do:** measure the same dip in several colours. In some of them the planet looks slightly bigger.
+- **Measure:** which gas blocks that colour. The length of the planet's year and its distance from the star could come from the same light.
+- **Real:** the Webb telescope found carbon dioxide this way at WASP-39 b, which is already on F3.
+- **Doubt:** F3 would need colour filters.
+
+### 16. How far away a star is (parallax)
+
+- **Do:** lay two plates of the same stars on top of each other, taken half a year apart, and find the one that has moved.
+- **Measure:** its distance, from the size of the shift.
+- **Story:** the first plate could be one of Marit's.
+- **Doubt:** it has no screen yet, and the station has no telescope that takes plates.
+
+### 17. A star goes behind the rim (F1)
+
+- **Do:** follow a radio source as it sinks behind the crater rim, and catch the second it vanishes.
+- **Measure:** exactly where it is, from the time and the known shape of the rim.
+- **Real:** in 1962 the Moon passed in front of 3C 273, and the timing gave a place good enough to find it with a telescope. That led to the first quasar being recognised.
+- **Doubt:** the sky turns slowly here, about half a degree an hour, so it needs its own clock.
+
+### 18. The speed of light (Atlas)
+
+- **Do:** forecast Jupiter's storms over many months. They run early when Jupiter is near and late when it is far.
+- **Measure:** how fast light travels: the change in distance over the change in time.
+- **Real:** Rømer noticed it in 1676, from the eclipses of Io.
+- **Doubt:** Jupiter's storms run 240 times faster here than real ones, so the delay of some minutes needs care.
+
+### 19. The Galaxy's magnetic field (F4)
+
+- **Do:** measure the twist of a pulsar's waves at several frequencies. The lower the note, the more they have been turned.
+- **Measure:** the strength of the field on the way, from the twist and the pulsar's dispersion.
+- **Real:** long waves are turned the most, so this is where it shows best.
+
+### 20. How old is the ground? (F8)
+
+- **Do:** count the craters on a patch, large and small, and compare two patches.
+- **Measure:** the age of the ground: the more craters, the older.
+- **Real:** most of the Moon has been dated this way, set against the rocks that Apollo and Luna brought home.
+
+### 21. How big is it? (F6)
+
+- **Do:** compare the signal between masts that stand close together and masts that stand further apart. It fades for a wide source and doesn't for a small one.
+- **Measure:** the width of the source.
+- **Doubt:** five masts in one crater may be too close together for anything but the widest.
+
+### 22. A star that stumbles (Atlas)
+
+- **Do:** notice, one day, that a pulsar already timed is ahead of its line. Nothing announces it.
+- **Measure:** when it happened and how much faster it turns.
+- **Real:** some pulsars do this, probably because of a fluid inside them.
+
 ## Slowing down
 
 Before the quiet watches, chapters 1 to 5 ran straight into each other, and pulsars, planets, Jupiter, bursts and Perdix's finds competed with an order that was always waiting.
@@ -128,6 +189,17 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 - Every class has a worked example, where the game puts a frame around the right thing, and then the same job alone with another answer. A finished part waits for NEXT.
 - Six classes: 1 Aim, 2 Tune and fold, 3 Noise and patience, 4 Reading a graph, 5 Three clocks, one place, 6 From picture to number.
 - The old floor under the crater isn't in class 6, so it is still there to find. A class on something the story reveals later should stay shut until the player has met it.
+
+## Keeping what was found
+
+### G. What I know (archive)
+
+- A page with everything the player has measured: their number, the real one, and how they got it.
+- It gives all the measurements somewhere to live, so it is best built before many more are added.
+
+### H. A second opinion
+
+- Marit measured the same thing years ago and got another answer. The player works out who made the mistake, and it isn't always Marit.
 
 ## The look
 

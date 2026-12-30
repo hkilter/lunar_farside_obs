@@ -379,7 +379,7 @@ impl LunarTerminalApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(mono(text, 11.0, paper).background_color(ink));
                     });
-                } else if let Some(text) = self.progress.eclipse.banner() {
+                } else if let Some(text) = self.progress.eclipse.banner().or_else(|| self.progress.shock.banner(self.progress.played_sec)) {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(mono(text, 11.0, paper).background_color(ink));
                     });

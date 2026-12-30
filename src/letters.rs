@@ -250,6 +250,11 @@ const ASIDES: &[Aside] = &[
         text: "Dad has read that you can say when there'll be a storm on Jupiter. He'd like you to do Saturday, for the washing.",
     },
     Aside {
+        id: "shock",
+        heard: |a| a.progress.shock.called > 0,
+        text: "They told us that you knew when the storm would come, to the hour, because you'd heard it leave. Dad says his knee does that. Pia has asked for the knee to be tested.",
+    },
+    Aside {
         id: "burst",
         heard: |a| !a.progress.bursts.caught.is_empty(),
         text: "The office played us that flash you caught. It's over before you've noticed. Pia asked how long it had been on its way, and I told her, and she made us all stand up and hear it again properly.",
