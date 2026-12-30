@@ -152,8 +152,31 @@ pub fn paint_sky(p: &egui::Painter, r: Rect, time: f64, sixth: &Sixth) {
     }
 }
 
+/// One numbered line of the menu. `main` is the one that comes first to hand.
+pub fn menu_key(ui: &mut egui::Ui, number: usize, size: Vec2, title: &str, note: &str, main: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hot = resp.hovered() || resp.has_focus();
+    let p = ui.painter();
+    let (face, ink) = keycap(p, rect, Cap::Dark, hot, resp.is_pointer_button_down_on(), true);
+    // The key's number, orange on the main one
+    let cap = Rect::from_min_size(face.min, Vec2::new(48.0, face.height()));
+    if hot || main {
+        p.rect_filled(cap, egui::Rounding { nw: 3.5, sw: 3.5, ne: 0.0, se: 0.0 }, ORANGE);
+    } else {
+        p.vline(cap.right(), face.y_range(), Stroke::new(1.0, Color32::from_rgb(84, 82, 78)));
+    }
+    p.text(cap.center(), Align2::CENTER_CENTER, format!("{number:02}"), display_font(13.0), if hot || main { Color32::WHITE } else { Color32::from_rgb(150, 146, 138) });
+    let gap = (size.y - 34.0) / 2.0;
+    p.text(face.left_top() + Vec2::new(62.0, gap), Align2::LEFT_TOP, wide(title), display_font(12.0), ink);
+    p.text(face.left_top() + Vec2::new(62.0, gap + 20.0), Align2::LEFT_TOP, note, FontId::monospace(10.0), Color32::from_rgb(160, 156, 146));
+    resp.clicked()
+}
+
 impl LunarTerminalApp {
     pub(crate) fn draw_title(&mut self, ctx: &egui::Context) {
+        if self.academy.open {
+            return self.draw_academy(ctx);
+        }
         let time = ctx.input(|i| i.time);
         let mut action = None;
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
@@ -188,27 +211,15 @@ impl LunarTerminalApp {
                 cream,
             );
 
-            let menu = Rect::from_min_size(Pos2::new(left, rule + 64.0), Vec2::new(380.0, 470.0));
+            let menu = Rect::from_min_size(Pos2::new(left, rule + 64.0), Vec2::new(380.0, 540.0));
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(menu));
             ui.spacing_mut().item_spacing.y = 10.0;
             let mut number = 0;
+            // A short window closes the keys up a little
+            let h = if r.height() < 820.0 { 46.0 } else { 52.0 };
             let mut item_sized = |ui: &mut egui::Ui, w: f32, title: &str, note: &str, main: bool| {
                 number += 1;
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 52.0), egui::Sense::click());
-                let hot = resp.hovered() || resp.has_focus();
-                let p = ui.painter();
-                let (face, ink) = keycap(p, rect, Cap::Dark, hot, resp.is_pointer_button_down_on(), true);
-                // The key's number, orange on the one that Enter would press
-                let cap = Rect::from_min_size(face.min, Vec2::new(48.0, face.height()));
-                if hot || main {
-                    p.rect_filled(cap, egui::Rounding { nw: 3.5, sw: 3.5, ne: 0.0, se: 0.0 }, ORANGE);
-                } else {
-                    p.vline(cap.right(), face.y_range(), Stroke::new(1.0, Color32::from_rgb(84, 82, 78)));
-                }
-                p.text(cap.center(), Align2::CENTER_CENTER, format!("{number:02}"), display_font(13.0), if hot || main { Color32::WHITE } else { Color32::from_rgb(150, 146, 138) });
-                p.text(face.left_top() + Vec2::new(62.0, 9.0), Align2::LEFT_TOP, wide(title), display_font(12.0), ink);
-                p.text(face.left_top() + Vec2::new(62.0, 29.0), Align2::LEFT_TOP, note, FontId::monospace(10.0), Color32::from_rgb(160, 156, 146));
-                resp.clicked()
+                menu_key(ui, number, Vec2::new(w, h), title, note, main)
             };
             let mut item = |ui: &mut egui::Ui, title: &str, note: &str, main: bool| item_sized(ui, 380.0, title, note, main);
             if self.game_started {
@@ -265,6 +276,9 @@ impl LunarTerminalApp {
                 } else {
                     action = Some(2);
                 }
+            }
+            if !self.confirm_load && item(&mut ui, "ACADEMY", "Learn the instruments. Your game waits", false) {
+                self.academy.open = true;
             }
             if item(&mut ui, "SAVE AND QUIT", "The game also saves itself every minute", false) {
                 action = Some(3);

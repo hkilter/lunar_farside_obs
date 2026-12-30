@@ -14,6 +14,10 @@ const fn cmd(name: &'static str, usage: &'static str, numeric_args: usize) -> Co
 pub const COMMANDS: &[CommandInfo] = &[
     cmd("HELP", "HELP", 0),
     cmd("GUIDE", "GUIDE [OFF]", 0),
+    cmd("ACADEMY", "ACADEMY", 0),
+    cmd("ANSWER", "ANSWER <NAME>", 0),
+    cmd("NEXT", "NEXT", 0),
+    cmd("CIRCLE", "CIRCLE <NORTH|WEST|RIM> <KM>", 0),
     cmd("HINT", "HINT", 0),
     cmd("SURVEY", "SURVEY <PULSAR NAME>", 0),
     cmd("MEASURE", "MEASURE", 0),

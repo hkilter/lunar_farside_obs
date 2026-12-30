@@ -122,6 +122,7 @@ pub struct LunarTerminalApp {
     pub last_frame_time: f64,
     pub show_debrief_modal: bool,
     pub tutorial: Tutorial,
+    pub(crate) academy: crate::academy::Academy,
     pub(crate) focus_cmd: bool,
     meteors_held: bool,
     rfi_alert_active: bool,
@@ -181,7 +182,7 @@ fn sixth_in(path: &str) -> crate::sixth::Sixth {
 }
 
 impl LunarTerminalApp {
-    const VAULT_COORDS_KM: [[f32; 2]; 3] = [[0.0, 32.0], [-30.0, -14.0], [28.0, -18.0]];
+    pub(crate) const VAULT_COORDS_KM: [[f32; 2]; 3] = [[0.0, 32.0], [-30.0, -14.0], [28.0, -18.0]];
 
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
@@ -195,12 +196,13 @@ impl LunarTerminalApp {
         app.game_started = false;
         app.autosave_path = Some(AUTOSAVE.into());
         app.saved_game = newest_save(&[AUTOSAVE.into(), HAND_SAVE.into()]);
+        app.academy = crate::academy::Academy::from_file(crate::academy::FILE.into());
         app.find_hand_save();
         app.saved_sixth = app.saved_game.as_ref().map(|(path, _)| sixth_in(path)).unwrap_or_default();
         app
     }
 
-    fn build(
+    pub(crate) fn build(
         audio_bridge: Arc<AudioBridge>,
         audio_stream: Option<cpal::Stream>,
         live_feeds: Arc<Mutex<LiveFeedSnapshot>>,
@@ -326,6 +328,7 @@ impl LunarTerminalApp {
             last_frame_time: 0.0,
             show_debrief_modal: false,
             tutorial: Tutorial::start(),
+            academy: Default::default(),
             focus_cmd: false,
             meteors_held: true,
             rfi_alert_active: false,
@@ -350,6 +353,15 @@ impl LunarTerminalApp {
     }
 
     pub(crate) fn switch_mode(&mut self, mode: InstrumentMode) {
+        if self.academy.is_practising() {
+            if self.is_covered(mode) {
+                return self.push_log("ACADEMY: THAT ONE STAYS COVERED. IT ISN'T PART OF THIS CLASS");
+            }
+            // Pressing the key of the screen that's open would put away what the class is about.
+            if self.inst.mode == mode {
+                return;
+            }
+        }
         self.uncover(mode);
         self.progress.stranger.open = false;
         self.progress.soundings.open = false;
@@ -491,14 +503,9 @@ impl LunarTerminalApp {
         std::mem::swap(&mut new._audio_stream, &mut self._audio_stream);
         std::mem::swap(&mut new.observatory, &mut self.observatory);
         std::mem::swap(&mut new.live_view, &mut self.live_view);
-        new.audio_enabled = self.audio_enabled;
-        new.audio_volume = self.audio_volume;
+        new.take_settings_of(self);
         new.use_live_data = self.use_live_data;
-        new.inst.crt_scanlines = self.inst.crt_scanlines;
-        new.inst.crt_glow = self.inst.crt_glow;
-        new.inst.crt_steady = self.inst.crt_steady;
-        new.inst.crt_phosphor = self.inst.crt_phosphor;
-        new.last_frame_time = self.last_frame_time;
+        std::mem::swap(&mut new.academy, &mut self.academy);
         new.progress.covers = crate::covers::all();
         new.autosave_path = self.autosave_path.take();
         // Keep the game being replaced, in case this was a mistake.
@@ -508,7 +515,21 @@ impl LunarTerminalApp {
         *self = new;
     }
 
+    /// Sound and picture, which stay as they are when one station takes another's place.
+    pub(crate) fn take_settings_of(&mut self, old: &Self) {
+        self.audio_enabled = old.audio_enabled;
+        self.audio_volume = old.audio_volume;
+        self.inst.crt_scanlines = old.inst.crt_scanlines;
+        self.inst.crt_glow = old.inst.crt_glow;
+        self.inst.crt_steady = old.inst.crt_steady;
+        self.inst.crt_phosphor = old.inst.crt_phosphor;
+        self.last_frame_time = old.last_frame_time;
+    }
+
     pub(crate) fn open_title(&mut self) {
+        if self.academy.is_practising() {
+            return self.ask_to_leave_class();
+        }
         self.autosave();
         self.find_hand_save();
         self.on_title = true;
@@ -689,6 +710,9 @@ impl LunarTerminalApp {
         if self.campaign.chapter > self.progress.cards_seen {
             self.progress.cards_seen = self.campaign.chapter;
             let mut card = story::chapter_card(self.campaign.chapter);
+            if self.campaign.chapter == 1 && self.academy.done.is_empty() {
+                card.body.push("If you would rather try the instruments first, there is an academy on the menu.".into());
+            }
             card.body.extend(self.uncover_all(crate::covers::wanted(self.campaign.chapter, false)));
             self.card = Some(card);
         }
@@ -1221,15 +1245,8 @@ impl LunarTerminalApp {
         }
     }
 
-    pub fn update_simulation(&mut self, dt: f32) {
-        self.truth.step(dt as f64, self.anomaly.stage);
-        // No meteor showers until chapter 1 is done, and never start one halfway through.
-        if self.campaign.chapter_completed[0] && self.truth.micrometeorite_flux == 0.0 {
-            self.meteors_held = false;
-        }
-        if self.meteors_held {
-            self.truth.micrometeorite_flux = 0.0;
-        }
+    /// The world outside, the story and everything that comes unasked. None of it happens in class.
+    fn update_station_life(&mut self, dt: f32) {
         self.apply_live_feeds();
         self.update_eclipse(dt);
         if self.progress.eclipse.relay_is_dark() || self.is_off(crate::seventh::RELAY) {
@@ -1252,6 +1269,23 @@ impl LunarTerminalApp {
         self.update_jupiter(dt);
         self.update_facility(dt);
         self.update_events_and_anomalies(dt);
+    }
+
+    pub fn update_simulation(&mut self, dt: f32) {
+        self.truth.step(dt as f64, self.anomaly.stage);
+        // No meteor showers until chapter 1 is done, and never start one halfway through.
+        if self.campaign.chapter_completed[0] && self.truth.micrometeorite_flux == 0.0 {
+            self.meteors_held = false;
+        }
+        if self.meteors_held {
+            self.truth.micrometeorite_flux = 0.0;
+        }
+        if self.academy.is_practising() {
+            self.apply_day_and_night();
+            self.update_facility(dt);
+        } else {
+            self.update_station_life(dt);
+        }
 
         let mut rover_msg = None;
         self.rover.update(
@@ -1292,7 +1326,11 @@ impl LunarTerminalApp {
             self.rfi_alert_active = false;
         }
 
-        self.update_progress(dt);
+        if self.academy.is_practising() {
+            self.update_lesson(dt);
+        } else {
+            self.update_progress(dt);
+        }
 
         let mut tutorial = std::mem::take(&mut self.tutorial);
         let finished = tutorial.update(self, dt);
@@ -1369,6 +1407,7 @@ impl LunarTerminalApp {
         let mut pol_x = normal.sample(&mut self.rng) * 0.45;
         let mut pol_y = normal.sample(&mut self.rng) * 0.45;
 
+        let in_class = self.academy.is_practising();
         for n in 0..FFT_SIZE {
             let sample_t = t_base + (n as f64) / (SAMPLE_RATE_MHZ as f64 * 1_000_000.0);
             let mut v = normal.sample(&mut self.rng);
@@ -1405,7 +1444,9 @@ impl LunarTerminalApp {
 
                         let carrier = (2.0 * PI * freq * (n as f32) / SAMPLE_RATE_MHZ).sin();
                         let wobble = (2.0 * PI * phase_at(sample_t, 4.0)).cos() * 0.15;
-                        v += beam_gain * src.flux_jy * 0.18 * pulse_envelope * (carrier + wobble);
+                        if !in_class || src.flux_jy >= crate::academy::LINE_JY {
+                            v += beam_gain * src.flux_jy * 0.18 * pulse_envelope * (carrier + wobble);
+                        }
 
                         if n == 0 {
                             let freq_offset = (freq - self.inst.bfo_freq_mhz).abs();
@@ -1572,7 +1613,12 @@ impl LunarTerminalApp {
             self.push_log(&format!("ERR: NEEDS A NUMBER — USAGE IS '{}'", usage));
             return;
         }
+        if self.class_command(&parts) {
+            return;
+        }
         match parts[0].to_uppercase().as_str() {
+            "ACADEMY" => self.open_academy(),
+            word @ ("ANSWER" | "NEXT" | "CIRCLE") => self.push_log(&format!("ERR: {word} IS FOR THE ACADEMY. TYPE 'ACADEMY' TO GO THERE")),
             "GUIDE" => {
                 if parts.get(1).is_some_and(|a| a.eq_ignore_ascii_case("OFF")) {
                     self.tutorial.active = false;
@@ -1680,7 +1726,7 @@ impl LunarTerminalApp {
                 self.push_log(&format!("ATLAS: TURNING TO PSR {}. AUTOLOCK WHEN YOU GET THERE", p.name));
             }
             "HELP" => {
-                self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION | STUCK? TYPE 'HINT'");
+                self.push_log("NEW HERE? TYPE 'GUIDE' FOR A GUIDED FIRST MISSION, OR 'ACADEMY' TO PRACTISE | STUCK? TYPE 'HINT'");
                 self.push_log("SCREENS: F1-F12, SHIFT+F1 ATLAS, SHIFT+F2 DECODER, SHIFT+F3 ARCHIVE, ESC MENU | SURVEY <PULSAR> | MEASURE | DEBRIEF");
                 self.push_log("DSP/CAL: SLEW <RA> <DEC> | BFO <MHZ> | DM <VAL> | FOLD <SEC> | AUTOLOCK | CLEAN <ON|OFF|ITERS> | CALIBRATE <CLOCK|TRACKER>");
                 self.push_log("FIELD/LIVE: LIVE <ON|OFF> | SUN <REAL|DAY|NIGHT|ECLIPSE> | NODE <0-4> <ON|OFF> | EPICENTER <X> <Y> | ROVER <GOTO X Y|REPAIR|CLEAN> | AUDIT | QUARANTINE <ID>");
@@ -1917,7 +1963,7 @@ impl LunarTerminalApp {
                         x, y, err_km
                     ));
                     let quake_tonight = matches!(crate::nightly::tasks(self.today())[2], crate::nightly::Task::Quake);
-                    if quake_tonight && err_km < crate::nightly::QUAKE_KM {
+                    if quake_tonight && !self.academy.is_practising() && err_km < crate::nightly::QUAKE_KM {
                         self.tick_tonight(2);
                     }
                 }
@@ -2239,6 +2285,9 @@ impl LunarTerminalApp {
         for q in &self.truth.quasars {
             let p = to_screen(q.ra_deg, q.dec_deg);
             painter.circle_stroke(p, 2.5, Stroke::new(1.0, BLUE));
+            if self.academy.is_practising() {
+                painter.text(p + Vec2::new(5.0, -4.0), egui::Align2::LEFT_CENTER, q.catalog_id, FontId::monospace(9.5), BLUE);
+            }
         }
 
         let act_pos = to_screen(self.inst.actual_ra, self.inst.actual_dec);
@@ -2385,6 +2434,7 @@ impl LunarTerminalApp {
                 for idx in 0..3 {
                     self.draw_vault_trace(ui, idx, station_names[idx], station_colors[idx], plot_h);
                 }
+                self.point_out(ui.painter(), ui.min_rect(), crate::academy::Spot::Vaults);
             });
 
             ui.vertical(|ui| {
@@ -2407,6 +2457,7 @@ impl LunarTerminalApp {
                     self.draw_air_shelf(ui);
                 }
                 let map_h = (avail_h - 24.0 - 176.0 - if knocking { 33.0 } else { 0.0 } - if drawer { 26.0 } else { 0.0 } - if sniffer { 26.0 } else { 0.0 }).max(200.0);
+                let map_h = if self.academy.is_practising() { (avail_h - 136.0).max(140.0) } else { map_h };
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(right_w, map_h), egui::Sense::click());
                 let painter = ui.painter_at(rect);
@@ -2439,11 +2490,16 @@ impl LunarTerminalApp {
                     let dy = coords[1] - self.truth.active_quake.epicenter_y_km;
                     let true_dist_km = (dx * dx + dy * dy).sqrt();
 
-                    painter.circle_stroke(
-                        vp,
-                        true_dist_km * scale,
-                        Stroke::new(0.7, Color32::from_rgba_unmultiplied(90, 175, 135, 65)),
-                    );
+                    if let Some(km) = self.academy.circle(i) {
+                        // In class the player draws the circles.
+                        painter.circle_stroke(vp, km * scale, Stroke::new(1.5, [AMBER, GREEN, BLUE][i]));
+                    } else {
+                        painter.circle_stroke(
+                            vp,
+                            true_dist_km * scale,
+                            Stroke::new(0.7, Color32::from_rgba_unmultiplied(90, 175, 135, 65)),
+                        );
+                    }
                     if creaking {
                         // Over the quake's own circle: how far off the ticking is
                         let km = finds::distance(*coords, crate::creaks::SOURCE_KM);
@@ -2460,7 +2516,12 @@ impl LunarTerminalApp {
 
                 self.apply_crt_overlay(&painter, rect);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
-                self.draw_earthquake_list(ui);
+                self.point_out(ui.painter(), rect, crate::academy::Spot::QuakeMap);
+                if self.academy.is_practising() {
+                    self.draw_compass(ui);
+                } else {
+                    self.draw_earthquake_list(ui);
+                }
             });
         });
     }
@@ -3072,6 +3133,7 @@ impl eframe::App for LunarTerminalApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.leave_class();
         self.autosave();
     }
 }
@@ -3150,6 +3212,9 @@ impl LunarTerminalApp {
     }
 
     fn draw_frame(&mut self, ctx: &egui::Context) {
+        if self.academy.wants_out() {
+            self.leave_class();
+        }
         if self.on_title {
             theme::apply(ctx);
             self.last_frame_time = ctx.input(|i| i.time);
@@ -3223,6 +3288,7 @@ impl LunarTerminalApp {
 
         self.draw_header(ctx);
         self.draw_tutorial(ctx);
+        self.draw_lesson(ctx);
         self.draw_console(ctx);
         self.draw_control_deck(ctx);
 
@@ -4719,6 +4785,30 @@ mod tests {
         app.on_title = true;
         app.game_started = false;
         shoot("title", &mut app);
+        app.game_started = true;
+        app.hand_save = Some("Chapter 2: Before the Stars".into());
+        shoot("title-running", &mut app);
+        app.academy.open = true;
+        app.academy.done = vec!["aim".into()];
+        shoot("academy", &mut app);
+        for lesson in 0..crate::academy::LESSONS.len() {
+            app.begin_lesson(lesson);
+            app.inst.crt_steady = true;
+            shoot(&format!("class-{lesson}-card"), &mut app);
+            app.card = None;
+            for step in 0..crate::academy::LESSONS[lesson].steps() {
+                wait(&mut app, 7.0);
+                shoot(&format!("class-{lesson}-{step}"), &mut app);
+                if (lesson, step) == (0, 0) {
+                    app.execute_command("SLEW 150 20");
+                    wait(&mut app, 12.0);
+                    shoot("class-next", &mut app);
+                }
+                do_step(&mut app);
+            }
+            shoot(&format!("class-{lesson}-end"), &mut app);
+            app.leave_class();
+        }
 
         let mut app = offline_app();
         app.progress.covers = crate::covers::all();
@@ -7266,5 +7356,190 @@ mod tests {
             .copied()
             .fold(0.0_f32, f32::max);
         assert!((max_clean - 1.0).abs() < 1e-4);
+    }
+
+    /// Does what the current step of a class asks, with only what is on the screen.
+    fn do_step(app: &mut LunarTerminalApp) {
+        let (whole, title) = (app.academy.plan().unwrap().0, app.academy.step_title());
+        let is_done = |a: &LunarTerminalApp| a.academy.plan().unwrap().1.iter().any(|s| s.0 == title && s.1);
+        if let Some(answer) = app.academy.answer() {
+            app.execute_command(&format!("ANSWER {answer}"));
+        }
+        match (whole.as_str(), title) {
+            (_, "Measure the depth") => app.progress.hunt.guess_depth = app.progress.hunt.target().depth(),
+            ("CLASS 4: READING A GRAPH", "Now you") => {
+                wait(app, 31.0);
+                app.progress.hunt.guess_depth = app.progress.hunt.target().depth() * 1.04;
+                app.execute_command("MEASURE");
+            }
+            (_, "Seconds into kilometres") => app.execute_command("CIRCLE WEST 21"),
+            (_, "What one clock knows") => app.execute_command("EPICENTER -30 7"),
+            (_, "Three circles") => {
+                app.execute_command("CIRCLE NORTH 34");
+                app.execute_command("CIRCLE RIM 53");
+                app.execute_command("EPICENTER -20 5");
+            }
+            ("CLASS 5: THREE CLOCKS, ONE PLACE", "Now you") => {
+                wait(app, 26.0);
+                for (name, i) in [("NORTH", 0), ("WEST", 1), ("RIM", 2)] {
+                    let gap = app.academy.gap(i).expect("the gaps are shown once the waves are in");
+                    app.execute_command(&format!("CIRCLE {name} {:.0}", gap * 5.6));
+                }
+                app.execute_command("EPICENTER 15 12");
+            }
+            (_, "Find the top of the arch") => app.progress.soundings.fit(),
+            (_, "Do the sum") | ("CLASS 6: FROM PICTURE TO NUMBER", "Now you") => {
+                app.progress.soundings.fit();
+                let deep = app.progress.soundings.answer();
+                app.execute_command(&format!("DEPTH {:.2}", deep * 2.0));
+                assert!(!is_done(app), "the way there and back is not the depth");
+                app.execute_command(&format!("DEPTH {deep:.2}"));
+            }
+            ("CLASS 1: AIM", "Point the array") => app.execute_command("SLEW 151 19"),
+            (_, "Hold it still") => app.execute_command("LIBCOMP ON"),
+            (_, "Find a known address") => app.execute_command("SLEW 200 -30"),
+            (_, "Correct the tracker") => app.execute_command("CALIBRATE TRACKER"),
+            ("CLASS 1: AIM", "Now you") => {
+                app.execute_command("LIBCOMP ON");
+                app.execute_command("SLEW 250 -10");
+                wait(app, 12.0);
+                app.execute_command("CALIBRATE TRACKER");
+                app.execute_command("SLEW 287 -34");
+            }
+            (_, "Find the note") => app.execute_command("BFO 17.3"),
+            (_, "Undo the smear") => app.execute_command("DM 35"),
+            (_, "The right length") => app.execute_command("FOLD 1.24"),
+            (_, "Let the station look") => app.execute_command("AUTOLOCK"),
+            ("CLASS 2: TUNE AND FOLD", "Now you") => {
+                app.execute_command("SLEW 230 12");
+                app.execute_command("BFO 23.6");
+                wait(app, 20.0);
+                app.execute_command("AUTOLOCK");
+            }
+            (_, "Don't fiddle") => app.fold.reset(),
+            ("CLASS 3: NOISE AND PATIENCE", "Now you") => {
+                let mut locked = Vec::new();
+                for (name, aim) in [("THIMBLE", "SLEW 120 -20"), ("SAUCER", "SLEW 165 10")] {
+                    app.execute_command(aim);
+                    wait(app, 75.0);
+                    if app.fold.is_locked() {
+                        locked.push(name);
+                    }
+                }
+                assert_eq!(locked.len(), 1, "{locked:?} at {:.2} sigma", app.fold.snr_sigma);
+                app.execute_command(&format!("ANSWER {}", locked[0]));
+            }
+            _ => {}
+        }
+        run_until(app, title, 150.0, is_done);
+        app.execute_command("NEXT");
+    }
+
+    #[test]
+    fn test_every_class_can_be_finished_and_leaves_the_game_alone() {
+        let ctx = theme::context();
+        let mut app = night_app(3);
+        app.academy.path = Some(temp_file("academy.json"));
+        app.audio_volume = 0.4;
+        app.execute_command("SLEW 10 20");
+        app.execute_command("ACADEMY");
+        assert!(app.on_title && app.academy.open);
+        let before = app.state_json().unwrap();
+        for (n, label) in ["AIM", "TUNE AND FOLD", "NOISE AND PATIENCE", "READING A GRAPH", "THREE CLOCKS, ONE PLACE", "FROM PICTURE TO NUMBER"].into_iter().enumerate() {
+            click_on(&mut app, &ctx, &theme::wide(label).split_whitespace().collect::<Vec<_>>().join(" "));
+            assert!(app.academy.is_practising() && app.audio_volume == 0.4);
+            click_on(&mut app, &ctx, &theme::wide("SIT DOWN").split_whitespace().collect::<Vec<_>>().join(" "));
+            assert!(app.card.is_none());
+            for _ in 0..crate::academy::LESSONS[n].steps() {
+                do_step(&mut app);
+            }
+            assert_eq!(app.card.as_ref().unwrap().title, "That's the class");
+            draw_frames(&mut app, &ctx, 3);
+            assert!(!app.academy.is_practising() && app.on_title && app.academy.open);
+            assert_eq!(app.academy.done.len(), n + 1);
+            assert!(app.state_json().unwrap() == before, "class {n} changed the player's game");
+        }
+        let kept = crate::academy::Academy::from_file(temp_file("academy.json"));
+        assert_eq!(kept.done, ["aim", "fold", "patience", "graph", "quake", "echoes"]);
+        fs::remove_file(temp_file("academy.json")).unwrap();
+        // A new game doesn't send you back to school.
+        app.new_game();
+        assert_eq!(app.academy.done.len(), 6);
+    }
+
+    #[test]
+    fn test_a_class_touches_no_files_and_can_be_left_halfway() {
+        let ctx = theme::context();
+        let mut app = night_app(3);
+        app.use_live_data = true;
+        app.autosave_path = Some(temp_file("academy-save.json"));
+        app.begin_lesson(0);
+        app.card = None;
+        assert!(!app.use_live_data, "a class must not use the network");
+        let file = temp_file("academy-typed.json");
+        for cmd in ["SAVE", "EXPORT", "LOAD"] {
+            app.execute_command(&format!("{cmd} {}", file.display()));
+        }
+        app.execute_command("DEBRIEF");
+        app.autosave();
+        assert!(!file.exists() && !temp_file("academy-save.json").exists());
+        app.switch_mode(InstrumentMode::RoverTelemetry);
+        assert!(app.inst.mode == InstrumentMode::VlfRadioArray);
+
+        // A finished part waits for the player, and NEXT does nothing before that.
+        let title = |a: &LunarTerminalApp| a.academy.step_title();
+        app.execute_command("NEXT");
+        assert_eq!(title(&app), "Point the array");
+        app.execute_command("SLEW 150 20");
+        wait(&mut app, 60.0);
+        assert_eq!(title(&app), "Point the array");
+        click_on(&mut app, &ctx, "NEXT");
+        assert_eq!(title(&app), "Watch it wander");
+        app.execute_command("MENU");
+        assert!(app.academy.is_practising(), "nothing is swapped while the screen is being drawn");
+        draw_frames(&mut app, &ctx, 1);
+        assert!(!app.academy.is_practising() && app.use_live_data && app.campaign.chapter == 3);
+        assert!(app.academy.done.is_empty(), "half a class is not a class");
+    }
+
+    #[test]
+    fn test_a_wrong_answer_in_class_explains_itself_and_changes_nothing() {
+        let mut app = offline_app();
+        for lesson in 3..6 {
+            app.begin_lesson(lesson);
+            app.card = None;
+            wait(&mut app, 1.0);
+            let title = app.academy.step_title();
+            let wrong = ["99", "RIM", "680"][lesson - 3];
+            app.execute_command(&format!("ANSWER {wrong}"));
+            wait(&mut app, 1.0);
+            assert!(app.logs.back().unwrap().contains("ACADEMY: NO. "));
+            app.execute_command("NEXT");
+            assert_eq!(app.academy.step_title(), title);
+            // Pressing the key of the open screen keeps what is on it.
+            app.switch_mode(app.inst.mode);
+            assert!(lesson != 5 || app.progress.soundings.open);
+            app.leave_class();
+        }
+    }
+
+    #[test]
+    fn test_guessing_does_not_count_in_class_three() {
+        let mut app = offline_app();
+        app.begin_lesson(2);
+        app.card = None;
+        for _ in 0..3 {
+            do_step(&mut app);
+        }
+        let done = |a: &LunarTerminalApp| a.academy.plan().unwrap().1.iter().all(|s| s.1);
+        for name in ["THIMBLE", "SAUCER", "TEAPOT"] {
+            app.execute_command(&format!("ANSWER {name}"));
+            wait(&mut app, 1.0);
+            assert!(!done(&app));
+        }
+        app.execute_command("AUTOLOCK");
+        assert!((app.fold.fold_period_sec - 0.947).abs() < 1e-4, "AUTOLOCK gave the answer away");
+        do_step(&mut app);
+        assert!(app.card.is_some());
     }
 }

@@ -122,6 +122,13 @@ Before the quiet watches, chapters 1 to 5 ran straight into each other, and puls
 - Built: small signs that time has passed (`src/shelf.rs`). A bean in a tin grows, flowers and sets pods on the shelf by the bunk, mugs leave rings, and the player's tally starts under Marit's. The covers gather dust. Pia loses a tooth, gets the new one, and is eight by the time the player is home.
 - Ten hours at the desk count as a day, and so does a night in the bunk (`days_here`).
 
+### F. The academy (built, in `src/academy.rs`)
+
+- A course by Marit on the menu, on a practice station with made-up stars, quakes and stones. The player's game waits in a box and is put back as it was. Nothing in a class counts in the story, the logbook or the commendations.
+- Every class has a worked example, where the game puts a frame around the right thing, and then the same job alone with another answer. A finished part waits for NEXT.
+- Six classes: 1 Aim, 2 Tune and fold, 3 Noise and patience, 4 Reading a graph, 5 Three clocks, one place, 6 From picture to number.
+- The old floor under the crater isn't in class 6, so it is still there to find. A class on something the story reveals later should stay shut until the player has met it.
+
 ## The look
 
 Dystopian, futuristic-retro terminal interface. References:

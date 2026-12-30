@@ -5,6 +5,7 @@
 //! China's Yutu-2 rover does this on the far side. The speeds are those of dry lunar soil, 15 to 19 cm
 //! in a nanosecond. What is buried here is invented, and always the same in the same place.
 
+use crate::academy::Spot;
 use crate::app::LunarTerminalApp;
 use crate::audio::UiSoundCue;
 use crate::faces::{small, Graph};
@@ -57,6 +58,11 @@ impl Site {
         }
     }
 
+    /// Beyond the crater floor, where only the academy goes.
+    fn is_practice(self) -> bool {
+        matches!(self, Site::Soil([x, y]) if x.abs().max(y.abs()) > 13)
+    }
+
     fn middle_m(self) -> [f32; 2] {
         match self {
             Site::Soil(square) => square.map(|k| k as f32 * SQUARE_M),
@@ -95,7 +101,8 @@ impl Site {
             (1.0 - a) * (-a / 2.0).exp()
         };
         let mut sum = 1.2 * pulse(1.0);
-        let mut layer = 0.5;
+        // The old floor is for the player to find, not for a class.
+        let mut layer = if self.is_practice() { 0.0 } else { 0.5 };
         if let Some((at, deep)) = self.stone() {
             let off = x - at;
             sum += 1.1 / (1.0 + (off / 4.0).powi(2)) * pulse(self.echo_ns(deep.hypot(off)));
@@ -185,6 +192,37 @@ impl Soundings {
 
     pub fn running(&self) -> bool {
         self.line.as_ref().is_some_and(|l| !l.finished())
+    }
+
+    /// A finished line for the academy, over a stone that is nowhere in the crater.
+    pub fn practise(n: i32) -> Self {
+        let line = Line { site: Site::Soil([20 + n, 20]), done_m: Some(2.0 * HALF_M) };
+        Self { line: Some(line), open: true, ..Self::default() }
+    }
+
+    fn practice_stone(&self) -> Option<(Site, f32, f32)> {
+        let site = self.line.as_ref()?.site;
+        site.stone().map(|(along, deep)| (site, along, deep))
+    }
+
+    /// Whether the top of the arch has been marked, near enough to give the depth.
+    pub fn top_is_right(&self) -> bool {
+        let (Some((site, along, deep)), Some([x, ns])) = (self.practice_stone(), self.top) else { return false };
+        (x - along).abs() < 1.0 && (ns / site.echo_ns(deep) - 1.0).abs() < 0.045
+    }
+
+    pub fn speed_is_right(&self) -> bool {
+        self.practice_stone().zip(self.speed).is_some_and(|((site, ..), v)| (v / site.speed() - 1.0).abs() < 0.055)
+    }
+
+    /// How many times too deep a measured depth is.
+    pub fn times_too_deep(&self, depth_m: f32) -> f32 {
+        self.practice_stone().map_or(0.0, |(_, _, deep)| depth_m / deep)
+    }
+
+    /// What the player has read off so far: nanoseconds there and back, and centimetres a nanosecond.
+    pub fn readings(&self) -> (Option<f32>, f32) {
+        (self.top.map(|t| t[1]), self.speed.unwrap_or(FIRST_SPEED))
     }
 
     pub fn has_line(&self) -> bool {
@@ -343,9 +381,12 @@ impl LunarTerminalApp {
         let (main, mut side) = split(ui, 330.0);
         let mut left = ui.new_child(egui::UiBuilder::new().max_rect(main));
         let [x, y] = line.site.middle_m();
-        left.label(mono(format!("WHAT CAME BACK FROM UNDER PERDIX, ALONG 24 m AT {x:.0}, {y:.0}"), 11.5, TEXT));
+        let class = self.academy.is_practising();
+        let place = if class { String::new() } else { format!(" AT {x:.0}, {y:.0}") };
+        left.label(mono(format!("WHAT CAME BACK FROM UNDER PERDIX, ALONG 24 m{place}"), 11.5, TEXT));
         let (rect, response) = left.allocate_exact_size(left.available_size(), egui::Sense::click_and_drag());
         let g = self.draw_echoes(&left.painter_at(rect), rect, &line, response.hover_pos());
+        self.point_out(left.painter(), rect.expand(2.0), Spot::Echoes);
         let held = response.clicked() || response.dragged();
         if let Some(pos) = response.interact_pointer_pos().filter(|pos| held && line.finished() && g.r.contains(*pos)) {
             let along = (pos.x - g.r.left()) / g.r.width() * 2.0 * HALF_M - HALF_M;
@@ -353,8 +394,11 @@ impl LunarTerminalApp {
         }
 
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut side, |ui| {
+            let (mut speed_at, mut depth_at) = (Rect::NOTHING, Rect::NOTHING);
             let s = &mut self.progress.soundings;
-            ui.label(mono(format!("STONES MEASURED  {}", s.stones.len()), 11.0, AMBER));
+            if !class {
+                ui.label(mono(format!("STONES MEASURED  {}", s.stones.len()), 11.0, AMBER));
+            }
             for (found, text) in [(s.layer, "AN OLD FLOOR, 3.6 m DOWN"), (s.steps, "TWO MORE STEPS, 0.9 m EACH")] {
                 if found {
                     ui.label(mono(text, 11.0, GREEN));
@@ -376,14 +420,18 @@ impl LunarTerminalApp {
                 ui.label(mono("2. BEND THE CURVE ONTO IT", 11.0, DIM));
                 ui.spacing_mut().slider_width = 180.0;
                 let mut speed = s.speed.unwrap_or(FIRST_SPEED);
-                if ui.add(egui::Slider::new(&mut speed, SPEEDS).suffix(" cm/ns").fixed_decimals(1)).changed() {
+                let bend = ui.add(egui::Slider::new(&mut speed, SPEEDS).suffix(" cm/ns").fixed_decimals(1));
+                speed_at = bend.rect.expand(3.0);
+                if bend.changed() {
                     s.speed = Some(speed);
                 }
                 ui.add_space(4.0);
                 ui.label(mono("3. HOW DEEP IS IT?", 11.0, DIM));
                 ui.label(prose("Half the time, multiplied by the speed. A hundred centimetres make a metre. A flat line has a depth too, at the same speed.", 14.0, TEXT));
                 let mut depth = s.depth_m.unwrap_or(0.1);
-                if ui.add(egui::Slider::new(&mut depth, 0.1..=6.0).suffix(" m").fixed_decimals(2)).changed() {
+                let set = ui.add(egui::Slider::new(&mut depth, 0.1..=6.0).suffix(" m").fixed_decimals(2));
+                depth_at = set.rect.expand(3.0);
+                if set.changed() {
                     s.depth_m = Some(depth);
                 }
                 if big_button(ui, "RECORD THIS DEPTH", s.depth_m.is_some() && !s.read(line.site)) {
@@ -393,9 +441,11 @@ impl LunarTerminalApp {
                     ui.label(prose("Everything on this line is in the book. Drive somewhere else and run another.", 14.0, TEXT));
                 }
                 ui.add_space(8.0);
-                again = ui.button(mono("RUN A LINE WHERE PERDIX IS", 11.0, TEXT)).clicked();
+                again = !class && ui.button(mono("RUN A LINE WHERE PERDIX IS", 11.0, TEXT)).clicked();
             }
-            if ui.button(mono("BACK TO THE MAP", 11.0, TEXT)).clicked() {
+            self.point_out(ui.painter(), speed_at, Spot::Speed);
+            self.point_out(ui.painter(), depth_at, Spot::Depth);
+            if !class && ui.button(mono("BACK TO THE MAP", 11.0, TEXT)).clicked() {
                 self.progress.soundings.open = false;
             }
             if let Some(depth) = record {
@@ -474,6 +524,18 @@ pub(crate) mod tests {
         pub fn answer(&self) -> f32 {
             self.line.as_ref().and_then(|l| l.site.stone()).map_or(STEP_M, |s| s.1)
         }
+    }
+
+    #[test]
+    fn the_stones_for_the_academy_differ_and_fit_on_the_picture() {
+        let stones = [0, 9].map(|n| Soundings::practise(n).practice_stone().unwrap());
+        for (site, along, deep) in stones {
+            assert!(along.abs() < 6.5 && site.echo_ns(deep) < 40.0);
+            // The speed the curve starts at must be wrong enough to need moving
+            assert!((FIRST_SPEED / site.speed() - 1.0).abs() > 0.15);
+        }
+        assert!((stones[0].2 / stones[1].2 - 1.0).abs() > 0.2 && (stones[0].1 - stones[1].1).abs() > 2.0);
+        assert!((stones[0].0.speed() - stones[1].0.speed()).abs() > 1.0);
     }
 
     fn every_square() -> impl Iterator<Item = Site> {

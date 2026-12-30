@@ -1,6 +1,7 @@
 //! The atlas, planet hunt, decoder and archive screens.
 
 use crate::faces::{cell_rulers, rows_agree};
+use crate::academy::Spot;
 use crate::app::LunarTerminalApp;
 use crate::message::{
     blank_reply, echo, Ending, DUET_CLUE, DUET_MEANING, PAGE_COUNT, REPLY_H, REPLY_W, TAB_REPLY, TAB_SECOND, TAB_SENT,
@@ -276,6 +277,7 @@ impl LunarTerminalApp {
         }
         let (main, mut side) = split(ui, 330.0);
         let star = self.progress.hunt.target();
+        let class = self.academy.is_practising();
         let found = self.progress.planets.iter().any(|n| n == star.planet);
         let mut left = ui.new_child(egui::UiBuilder::new().max_rect(main));
         {
@@ -283,12 +285,18 @@ impl LunarTerminalApp {
             ui.label(mono(format!("BRIGHTNESS OF {}: {:.1} ORBITS LAID ON TOP OF EACH OTHER", star.name, self.progress.hunt.orbits()), 11.5, TEXT));
             let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
             self.draw_light(&ui.painter_at(rect), rect, response.hover_pos());
+            self.point_out(ui.painter(), rect.expand(2.0), Spot::Light);
         }
 
         let ui = &mut side;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.label(mono(format!("PLANETS MEASURED  {}/{}", self.progress.planets.len(), STARS.len()), 11.0, AMBER));
+            if !class {
+                ui.label(mono(format!("PLANETS MEASURED  {}/{}", self.progress.planets.len(), STARS.len()), 11.0, AMBER));
+            }
             ui.horizontal_wrapped(|ui| {
+                if class {
+                    return;
+                }
                 for (i, s) in STARS.iter().enumerate() {
                     let done = self.progress.planets.iter().any(|n| n == s.planet);
                     let text = mono(s.name, 11.0, if done { GREEN } else { TEXT });
@@ -298,7 +306,8 @@ impl LunarTerminalApp {
                 }
             });
             // Star and planet to scale
-            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 166.0), egui::Sense::hover());
+            let picture_h = if class && main.height() < 340.0 { 130.0 } else { 166.0 };
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), picture_h), egui::Sense::hover());
             let p = ui.painter_at(r);
             p.rect_filled(r, 0.0, WELL);
             let star_r = 56.0;
@@ -323,15 +332,18 @@ impl LunarTerminalApp {
             ui.label(prose("The planet blocks a little light each time it crosses. Move the amber line to the floor of the dip.", 14.0, TEXT));
             let mut percent = self.progress.hunt.guess_depth * 100.0;
             ui.spacing_mut().slider_width = 190.0;
-            if ui.add(egui::Slider::new(&mut percent, 0.05..=2.6).text("% deep").fixed_decimals(3)).changed() {
+            let line = ui.add(egui::Slider::new(&mut percent, 0.05..=2.6).text("% deep").fixed_decimals(3));
+            self.point_out(ui.painter(), line.rect.expand(3.0), Spot::Line);
+            if line.changed() {
                 self.progress.hunt.guess_depth = percent / 100.0;
             }
             ui.label(mono(format!("STAR: {:.3} SUNS WIDE", star.star_radius_suns), 11.0, DIM));
-            ui.label(mono(format!("PLANET: {guessed:.2} EARTHS WIDE"), 13.0, AMBER));
+            let size = ui.label(mono(format!("PLANET: {guessed:.2} EARTHS WIDE"), 13.0, AMBER));
+            self.point_out(ui.painter(), size.rect.expand(4.0), Spot::Size);
             if big_button(ui, if found { "MEASURED" } else { "RECORD THIS SIZE" }, !found) {
                 self.execute_command("MEASURE");
             }
-            if found {
+            if found && !class {
                 ui.add_space(4.0);
                 ui.label(prose(star.planet, 21.0, TEXT));
                 ui.label(mono(format!("{:.2} EARTHS WIDE, {} LIGHT YEARS AWAY", star.planet_radius_earths, star.light_years), 10.5, GREEN));

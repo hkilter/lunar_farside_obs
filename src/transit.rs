@@ -59,11 +59,14 @@ pub struct PlanetHunt {
     sums: Vec<(f32, u32)>,
     #[serde(skip)]
     pub watched_sec: f32,
+    /// A made-up star, for the academy.
+    #[serde(skip)]
+    practice: Option<&'static Star>,
 }
 
 impl Default for PlanetHunt {
     fn default() -> Self {
-        Self { star: 0, guess_depth: 0.004, sums: Vec::new(), watched_sec: 0.0 }
+        Self { star: 0, guess_depth: 0.004, sums: Vec::new(), watched_sec: 0.0, practice: None }
     }
 }
 
@@ -76,7 +79,11 @@ pub enum Verdict {
 
 impl PlanetHunt {
     pub fn target(&self) -> &'static Star {
-        &STARS[self.star.min(STARS.len() - 1)]
+        self.practice.unwrap_or(&STARS[self.star.min(STARS.len() - 1)])
+    }
+
+    pub fn practise(star: &'static Star) -> Self {
+        Self { practice: Some(star), ..Self::default() }
     }
 
     pub fn choose(&mut self, star: usize) {

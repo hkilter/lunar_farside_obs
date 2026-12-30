@@ -21,10 +21,17 @@ Windows and Linux, with nothing to install. Or, with Rust:
 cargo run --release
 ```
 
-The title screen has **Continue**, **Save**, **Load**, **New game** and the settings for sound, picture
+The title screen has **Continue**, **Save**, **Load**, **New game**, **Academy** and the settings for sound, picture
 and live data. **Esc** or the **MENU** key brings it back at any time. The game saves itself every minute and when you quit. The first chapter has a step-by-step
 guide; after that, the goals are listed under the tabs and **HINT** helps with what to do next: first
 where to look, then what to look for, and the third time what to type.
+
+The **Academy** (or `ACADEMY`) is a short course on the instruments, written by the operator before you. It is
+optional and can be taken at any time, also halfway through a game. Six classes, a few minutes each: aiming the
+array, finding a beat, how long to wait, reading a graph, placing a quake from three vaults, and turning an echo into a depth. In each one the game first points at things, and then you
+do it alone with a different star. A finished part stays on screen until you press NEXT. Classes run on a practice station with made-up stars. Your own game
+waits untouched, and nothing in a class counts in it. Finished classes are kept in `daedalus_academy.json`,
+beside the saves.
 
 A new game starts with most of the screen keys under clear plastic dust covers. The story takes them off a few at a time,
 and nothing is locked: click a cover, or press its key, and it comes off.

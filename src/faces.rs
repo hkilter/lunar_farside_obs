@@ -950,6 +950,7 @@ impl LunarTerminalApp {
         let f = &self.fold;
         let state = if f.is_locked() { "LOCKED" } else if f.is_ready() { "" } else { "ACQUIRING" };
         title(y, &format!("PULSE FOLD: PERIOD {:.4}s, {} SAMPLES, {:.2}σ {state}", f.fold_period_sec, f.total_samples, f.snr_sigma));
+        self.point_out(p, Rect::from_min_max(Pos2::new(rect.left(), y - 5.0), rect.max).shrink(2.0), crate::academy::Spot::Pulse);
         let g = Graph {
             r: Rect::from_min_max(Pos2::new(rect.left() + 34.0, y + 20.0), Pos2::new(rect.right() - 10.0, rect.bottom() - 66.0)),
             x: (0.0, 2.0),

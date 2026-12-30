@@ -53,6 +53,9 @@ impl LunarTerminalApp {
     pub fn objectives(&self) -> Vec<(String, bool)> {
         let replied = |i: usize| self.comms.directives[i].replied;
         let item = |t: &str, done| (t.to_string(), done);
+        if let Some((_, steps)) = self.academy.plan() {
+            return steps;
+        }
         if self.progress.sixth.running() {
             return self.sixth_objectives();
         }
@@ -228,7 +231,10 @@ impl LunarTerminalApp {
                         let time = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
                         ui.painter().text(clock.center(), Align2::CENTER_CENTER, time, display_font(14.0), AMBER);
                         ui.label(mono(format!("UTC {day:02}/{month:02}"), 10.0, ENGRAVE_DIM));
-                        switch(ui, &mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
+                        // There is no outside in class
+                        ui.add_enabled_ui(!self.academy.is_practising(), |ui| {
+                            switch(ui, &mut self.use_live_data, "LIVE DATA").on_hover_text(&self.live_status_banner);
+                        });
                         // The operator's mug, and later somebody else's
                         let third = self.progress.ninth.stage >= crate::ninth::Stage::Morning;
                         let shelf_w = if third { 102.0 } else { 70.0 };
@@ -301,7 +307,9 @@ impl LunarTerminalApp {
                         };
                         // A lamp in the corner of the key, which blinks when something is waiting there
                         led(p, face.right_top() + Vec2::new(-10.0, 9.0), RED, alert && blink);
-                        let about = if covered { format!("Under a dust cover. Click to take it off. {about}") } else { about.to_string() };
+                        let about = if covered && self.academy.is_practising() {
+                            "Not part of this class".to_string()
+                        } else if covered { format!("Under a dust cover. Click to take it off. {about}") } else { about.to_string() };
                         if resp.on_hover_text(about).clicked() {
                             self.switch_mode(mode);
                         }
@@ -329,10 +337,15 @@ impl LunarTerminalApp {
                 let chapter = self.campaign.chapter;
                 // One segment for each chapter
                 ui.spacing_mut().item_spacing.x = 3.0;
-                for c in 1..=self.progress.chapters_shown() {
+                let class = self.academy.plan();
+                let (count, lit) = match &class {
+                    Some((_, steps)) => (steps.len() as u8, steps.iter().filter(|s| s.1).count() as u8 + 1),
+                    None => (self.progress.chapters_shown(), if done { u8::MAX } else { chapter }),
+                };
+                for c in 1..=count {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(7.0, 12.0), egui::Sense::hover());
                     let lamp = rect.shrink2(Vec2::new(0.0, 1.0));
-                    if done || c <= chapter {
+                    if c <= lit {
                         ui.painter().rect_filled(lamp, 0.0, ink);
                     } else {
                         ui.painter().rect_filled(lamp, 0.0, ink.gamma_multiply(0.16));
@@ -340,7 +353,9 @@ impl LunarTerminalApp {
                 }
                 ui.spacing_mut().item_spacing.x = 7.0;
                 ui.add_space(4.0);
-                let title = if let Some(late) = self.progress.late_chapter() {
+                let title = if let Some((name, _)) = class {
+                    name
+                } else if let Some(late) = self.progress.late_chapter() {
                     format!("{late:02} {}", chapter_name(late).to_uppercase())
                 } else if done {
                     "FREE OBSERVING".to_string()
@@ -434,6 +449,9 @@ impl LunarTerminalApp {
                 let mut r = r.new_child(egui::UiBuilder::new().max_rect(window.shrink2(Vec2::new(8.0, 5.0))));
                 egui::ScrollArea::vertical().id_salt("orders").auto_shrink(false).show(&mut r, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
+                    if self.academy.is_practising() {
+                        ui.label(mono("NONE. EARTH DOESN'T KNOW ABOUT THE ACADEMY", 10.5, DIM));
+                    }
                     for d in self.comms.directives.iter().filter(|d| d.received) {
                         let (state, color) = if d.replied {
                             ("ANSWERED", DIM)
@@ -620,7 +638,7 @@ fn log_color(line: &str) -> Color32 {
         RED
     } else if has(&["EVENT [", "COMMS [", "CAMPAIGN [", "USGS:", "WARN", "SUNSET", "SUNRISE", "POWER:"]) {
         AMBER
-    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "LOGBOOK:", "REST:", "OVERNIGHT:"]) {
+    } else if has(&["GUIDE:", "HINT:", "COVERS:", "SUN:", "ATLAS:", "PLANETS:", "ARCHIVE:", "DECODER:", "BURST:", "TIMING:", "JUPITER:", "RECORDER:", "TONIGHT:", "ECLIPSE:", "ACADEMY:", "LOGBOOK:", "REST:", "OVERNIGHT:"]) {
         BLUE
     } else if line.contains("] >") {
         DIM
