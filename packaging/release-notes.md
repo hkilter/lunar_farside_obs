@@ -1,13 +1,17 @@
-**New in 0.2.0**
+**New in 0.3.0**
 
-- A slower story. After each of the first four chapters there is a quiet watch, with time to look around.
-- New games start with most of the screens under dust covers, which come off as the story goes on, or with a click.
-- HINT helps in three steps, and only the third gives the answer.
-- The screens have scales, rulers and labels like those on real instruments, and the star charts have ten more bright southern stars.
-- The buttons are grouped by what they do. Sound and picture settings are on the MENU screen.
-- The Moon now, on the Live screen, works again.
+- Sleep. After ten minutes at the desk there is a REST key. Eight hours pass, the ground recorder keeps running, and the story waits until you are up.
+- Long looks. Leave the array on a pulsar and the photometer on a planet overnight, and add up the nights until something faint shows.
+- The heart of the Moon. A drawer of old deep moonquakes, and a faint echo in them that gives the size of the Moon's core. The ninth quake comes a real month later.
+- Under the ground. Perdix can drive a line with his radar pointing down.
+- Worlds with shields. Listen for the magnetic fields of the planets you have measured.
+- The Earth as a stranger. Measure the Earth as if you had never heard of it.
+- An auxiliary power unit looks after the battery at night, unless you would rather do it yourself.
+- What you measure for its own sake is noticed, in the letters, the old logs and the station's records.
+- Time passes. Nobody will tell you where to look.
+- The logbook now lists the planets you have measured.
 
-Games saved in 0.1.0 still load.
+Games saved in 0.1.0 and 0.2.0 still load.
 
 Download the file for your system, unpack it, and start the game. Nothing needs installing.
 
