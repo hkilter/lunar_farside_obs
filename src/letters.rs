@@ -265,6 +265,11 @@ const ASIDES: &[Aside] = &[
         text: "Dad says that you've found the Moon's heart, and that it's small, and still warm. He told it to the whole bus. He's been very gentle with everybody since.",
     },
     Aside {
+        id: "air",
+        heard: |a| a.progress.air.total_k.is_some(),
+        text: "They say that you've counted the air, and that there is hardly any, and that some of it was your tea. Pia has asked me to ask you to open a window.",
+    },
+    Aside {
         id: "farside",
         heard: |a| a.progress.looks.warm.len() + a.progress.looks.cool.len() > 0,
         text: "You wrote that you tell how warm a world is by what goes missing when it's out of sight. I read that twice. Then I went and turned the heating down in your room, and then I went and turned it up again.",

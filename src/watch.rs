@@ -213,6 +213,17 @@ const ACTIVITIES: &[Activity] = &[
         open: |a| a.progress.core.is_full() && !a.progress.core.found,
     },
     Activity {
+        id: "air",
+        label: "Sniff the air (F2)",
+        name: "find out what the Moon has for air, and how much of it is yours",
+        place: "F2, BY NIGHT. THERE IS A SNIFFER OUTSIDE. 'SNIFF' SHOWS WHAT IT HAS CAUGHT",
+        look: "EVERY PEAK IS A GAS, AND ITS WEIGHT SAYS WHICH. SOME OF THEM COME AFTER THE KETTLE, OR AFTER THE DOOR",
+        how: "TYPE 'SNIFF', BY NIGHT ('SUN NIGHT'). GIVE IT TEN MINUTES OR A NIGHT'S SLEEP. 'SNIFF 4 HELIUM', 'SNIFF 20 NEON', 'SNIFF 40 ARGON'. ADD UP THOSE THREE NUMBERS, LEAVE OUT 18 AND 28, AND TYPE 'AIR' AND THE SUM",
+        mode: InstrumentMode::Seismometer,
+        count: |a| a.progress.air.total_k.is_some() as u32,
+        open: |a| a.progress.air.is_waiting(),
+    },
+    Activity {
         id: "overnight",
         label: "Listen all night (SH F1)",
         name: "leave an instrument on one star all night, and read what it heard",
@@ -254,7 +265,7 @@ fn first_choices(after: u8) -> &'static [&'static str] {
         1 => &["pulsar", "find", "planet", "letter"],
         2 => &["sunrise", "planet", "jupiter", "letter"],
         3 => &["timing", "burst", "under", "core", "shield", "find", "polar"],
-        _ => &["polar", "core", "shield", "stranger", "rim", "records", "jupiter"],
+        _ => &["polar", "core", "air", "shield", "stranger", "rim", "records", "jupiter"],
     }
 }
 

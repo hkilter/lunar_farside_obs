@@ -465,6 +465,8 @@ every game.
 | Any time after chapter 1, ten minutes of play after the start or the last sleep | `REST`. After chapter 6, twice: the six small marks on the night's paper are 12, 18, 30, 42 and 66 minutes apart |
 | Once the bunk has been mentioned | Nothing to do but play and `REST`. The bean is up after two or three nights, in flower after about eight, and in pod after about fourteen, sleeping every ten minutes of play. Sleeping less often takes fewer nights but more play |
 | Once the bunk has been mentioned, with a pulsar found or a planet measured | `OVERNIGHT` and its name, then `REST`, for two to four nights. `PEAKS 5` for B1237+25, 3 for B2045-16, 2 for B1919+21, B0950+08, B1133+16, B0834+06 and B0525+21, 1 for the rest. `HEAT 1230` for HD 209458 b, `HEAT 280` for GJ 1214 b, `HEAT 930` for WASP-39 b. For the other three, `HEAT NONE` after three nights |
+| Any time after chapter 3, by night (`SUN NIGHT`) | Play for ten minutes or `REST` once. `SNIFF 4 HELIUM`, `SNIFF 20 NEON`, `SNIFF 40 ARGON`. Then `AIR` and the sum of those three: 65 for most of the night, more in the last days before sunrise |
+| After the morning after | `SNIFF WATER`, within a day of play |
 | 27 and a half real days after the eighth deep quake, once the core is found | `DEEP NOTE` and some words |
 | Any time after chapter 1 | `LETTERS` for the post. `SUN ECLIPSE`, then `PRINT` on F2 about a minute and a half after it becomes total |
 

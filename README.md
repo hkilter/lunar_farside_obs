@@ -41,7 +41,7 @@ The keys along the top are in three groups: **Receivers** (F1 to F7), **Station*
 | Key | Screen | What it is for |
 | --- | --- | --- |
 | F1 | Radio | Waterfall, spectrum, and the pulse folded at the period you set. Fast radio bursts are caught and measured here, and the Earth when it shows |
-| F2 | Seismic | Moonquakes, near and deep, and real earthquakes played through the vaults |
+| F2 | Seismic | Moonquakes, near and deep, real earthquakes played through the vaults, and what there is for air |
 | F3 | Planets | Measure six real planets from the shadows they cast |
 | F4 | Polar | Polarisation of the radio waves, and the magnetic fields of the planets from F3 |
 | F5 | Search | Every period and dispersion at once; AUTOLOCK tunes to the best |
@@ -89,6 +89,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   the loud waves, leave out what comes from somewhere else, and look in the sum for a faint echo. Its
   delay gives the size of the Moon's core. The ninth comes a month later, a real one, also while the game
   is closed. Write something on it (`DEEP NOTE`).
+- **The Moon's breath.** After chapter 3 a sniffer hangs outside, and `SNIFF` on F2 sorts the
+  almost-nothing above the ground by weight. It works at night, a sweep for every minute at the desk and
+  eight for a night's sleep. Name the peaks (`SNIFF 4 HELIUM`), see which gases come after the kettle or the
+  rover's door, and add up what is left: the Moon's own air (`AIR` and the sum). Once the story is over,
+  look at the water again.
 - **Power that looks after itself.** By night the station uses more than it makes. The auxiliary unit, a
   fuel cell, starts when the battery is at 35% and stops when it is nearly full. `APU OFF` gives you the
   battery to watch yourself.
@@ -182,6 +187,11 @@ start with: `SLEW 53.24 54.57`, `AUTOLOCK`, `SURVEY B1919+21`, `MEASURE`, `ROVER
   core, about 330 km in radius and liquid on the outside, was found in 2011 by laying old Apollo
   recordings of them on top of each other. Here the nest is straight below, and the recordings are
   made up, but the wait for the ninth is as long as it would be.
+- That the Moon has a trace of air, mostly helium, neon and argon at night, and that the argon settles on
+  the cold ground and rises again before the Sun does. The sniffer Apollo 17 left behind found this, and was
+  no use by day, when everything warm gave off gas. The helium is about as it was measured. The neon is
+  a guess, and the argon's lowest point is higher here than it really is, so that it can be read. The
+  water and the nitrogen are the station's.
 - That a moonquake takes the best part of an hour to die away, because the Moon's rock is cold, dry and
   cracked. The quakes on the night's paper are made up.
 - That the first leaves on the far side were a cotton plant's, in January 2019, in a sealed can on the
@@ -241,7 +251,7 @@ cargo test
 
 One of them plays the whole story, by day and by night, quiet watches and all. Others catch a burst, time a pulsar, sit
 through a storm, read the second letter, finish a night's list,
-forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, sleep through a night, watch a bean come up, leave the instruments running for several, answer
+forecast a storm on Jupiter, play the sixth to the tenth chapters, measure the calls from 1928, trace the ticking at sunrise, find gravitational waves, listen to a planet, measure the Earth, look under the ground, find the Moon's core, count the Moon's air, sleep through a night, watch a bean come up, leave the instruments running for several, answer
 every kind of letter and sit through an eclipse.
 
 ## The look

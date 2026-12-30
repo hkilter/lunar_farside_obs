@@ -354,6 +354,7 @@ impl LunarTerminalApp {
         self.progress.stranger.open = false;
         self.progress.soundings.open = false;
         self.progress.core.open = false;
+        self.progress.air.open = false;
         if self.inst.mode != mode {
             self.inst.mode = mode;
             self.tube.change_screen();
@@ -1245,6 +1246,7 @@ impl LunarTerminalApp {
         self.update_ninth(dt);
         self.update_soundings(dt);
         self.update_core(dt);
+        self.update_air(dt);
         self.update_rest();
         self.update_echoes();
         self.update_jupiter(dt);
@@ -1643,6 +1645,12 @@ impl LunarTerminalApp {
             "CORE" if parts.len() == 2 => {
                 if let Ok(km) = parts[1].parse::<f32>() {
                     self.core_command(km);
+                }
+            }
+            "SNIFF" => self.sniff_command(&parts[1..]),
+            "AIR" if parts.len() == 2 => {
+                if let Ok(k) = parts[1].parse::<f32>() {
+                    self.air_command(k);
                 }
             }
             "EARTH" => self.earth_command(&parts[1..]),
@@ -2351,6 +2359,9 @@ impl LunarTerminalApp {
         if self.progress.core.open {
             return self.draw_core(ui);
         }
+        if self.progress.air.open {
+            return self.draw_air(ui);
+        }
         let total_w = ui.available_width();
         let avail_h = ui.available_height();
         let left_w = (total_w * 0.58).max(240.0);
@@ -2391,7 +2402,11 @@ impl LunarTerminalApp {
                 if drawer {
                     self.draw_drawer_shelf(ui);
                 }
-                let map_h = (avail_h - 24.0 - 176.0 - if knocking { 33.0 } else { 0.0 } - if drawer { 26.0 } else { 0.0 }).max(200.0);
+                let sniffer = self.progress.air.is_waiting();
+                if sniffer {
+                    self.draw_air_shelf(ui);
+                }
+                let map_h = (avail_h - 24.0 - 176.0 - if knocking { 33.0 } else { 0.0 } - if drawer { 26.0 } else { 0.0 } - if sniffer { 26.0 } else { 0.0 }).max(200.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(right_w, map_h), egui::Sense::click());
                 let painter = ui.painter_at(rect);
@@ -4848,6 +4863,46 @@ mod tests {
             shoot("deep-ninth", &mut app);
         }
 
+        // The sniffer: too early, after a night, named, by day, and with company
+        if only.is_empty() || only.contains("air") {
+            let mut app = quiet_app("air");
+            app.tutorial.active = false;
+            wait(&mut app, 3.0);
+            app.card = None;
+            app.notices.clear();
+            app.switch_mode(InstrumentMode::Seismometer);
+            shoot("air-shelf", &mut app);
+            app.progress.air = crate::air::tests::with_company(false);
+            wait(&mut app, 0.1);
+            app.execute_command("SNIFF");
+            shoot("air-night", &mut app);
+            for gas in ["4 HELIUM", "18 WATER", "20 NEON", "28 NITROGEN", "40 ARGON"] {
+                app.execute_command(&format!("SNIFF {gas}"));
+            }
+            shoot("air-named", &mut app);
+            let sun = noon_and_midnight().1;
+            app.truth.move_sun_to(sun + 7.2 * 86_400.0);
+            app.execute_command("SNIFF");
+            shoot("air-dawn", &mut app);
+            app.truth.move_sun_to(sun);
+            app.execute_command("SNIFF");
+            app.execute_command("AIR 65");
+            shoot("air-card", &mut app);
+            app.card = None;
+            app.truth.move_sun_to(noon_and_midnight().0);
+            app.execute_command("SNIFF");
+            shoot("air-day", &mut app);
+            app.truth.move_sun_to(sun);
+            app.progress.air = crate::air::tests::with_company(true);
+            app.progress.ninth = crate::ninth::Ninth::at(crate::ninth::Stage::Done);
+            app.progress.played_sec = 300.0;
+            wait(&mut app, 0.1);
+            app.execute_command("SNIFF");
+            shoot("air-company", &mut app);
+            app.execute_command("SNIFF WATER");
+            shoot("air-second", &mut app);
+        }
+
         // A night in the bunk, before and after there is company
         if only.is_empty() || only.contains("rest") {
             let mut app = quiet_app("rest");
@@ -5539,6 +5594,113 @@ mod tests {
         assert_eq!(app.progress.core.note, "Still here, and so was I");
         wait(&mut app, 1.0);
         assert!(has_entry(&app, "ninth") && has_line(&app, "the ninth"));
+    }
+
+    #[test]
+    fn test_the_air_is_sorted_named_and_added_up() {
+        use crate::ninth::{Ninth, Stage as Last};
+        let ctx = theme::context();
+        let mut app = night_app(3);
+        app.tutorial.active = false;
+        app.progress.incidents = Incidents::only_left("air");
+        wait(&mut app, 1.0);
+        app.execute_command("SNIFF");
+        app.execute_command("AIR 65");
+        assert!(!app.progress.air.open && log_count(&app, "HAVEN'T COME ACROSS ONE") == 2);
+        app.campaign.chapter = 5;
+        app.campaign.chapter_completed = [true; 4];
+        app.card = None;
+        wait(&mut app, 1.0);
+        assert_eq!(log_count(&app, "A STEEL BOX MARKED"), 1);
+
+        // By the way in on F2, and too early for anything
+        app.switch_mode(InstrumentMode::Seismometer);
+        draw_frames(&mut app, &ctx, 2);
+        click_on(&mut app, &ctx, "WHAT IS IN THE AIR");
+        assert!(app.progress.air.open);
+        app.execute_command("SNIFF 40 ARGON");
+        assert_eq!(log_count(&app, "NOTHING STANDS CLEAR"), 1);
+
+        // By day it is shut. A minute of night is an hour, and a night's sleep is eight.
+        let before = app.progress.air.state().0;
+        app.execute_command("SUN DAY");
+        wait(&mut app, 60.0);
+        assert!(app.progress.air.state().0 - before < 0.1);
+        app.execute_command("SUN NIGHT");
+        wait(&mut app, 120.0);
+        assert!((app.progress.air.state().0 - before - 2.0).abs() < 0.1);
+        app.card = None;
+        app.progress.rest.tired(app.progress.played_sec);
+        app.execute_command("REST");
+        app.wake_up();
+        assert!(app.card.take().is_some_and(|c| c.body.iter().any(|b| b.contains("eight more sweeps"))));
+        assert!(app.progress.air.state().0 > before + 9.0);
+
+        // Names: by clicking on the peak and the gas, or typed
+        app.execute_command("SNIFF");
+        draw_frames(&mut app, &ctx, 2);
+        let hits_helium = (380..600).step_by(6).any(|x| {
+            click_at(&mut app, &ctx, Pos2::new(x as f32, 300.0));
+            app.progress.air.pick() == Some(4)
+        });
+        assert!(hits_helium);
+        click_on(&mut app, &ctx, "HELIUM");
+        assert_eq!((app.progress.air.state().1, log_count(&app, "4 IS HELIUM")), (1, 1));
+        app.execute_command("AIR 65");
+        assert!(app.progress.air.total_k.is_none());
+        for (cmd, words) in [("SNIFF 40 NEON", "ONE NEON WEIGHS 20"), ("SNIFF 33 OXYGEN", "NOTHING STANDS CLEAR OF THE NOISE AT 33"), ("SNIFF 4 CHEESE", "ON THE CARD"), ("SNIFF SOUP", "ERR: USE SNIFF"), ("SNIFF WATER", "MAKING TEA")] {
+            app.execute_command(cmd);
+            assert_eq!(log_count(&app, words), 1, "{cmd}");
+        }
+        assert_eq!(app.progress.air.state().1, 1);
+        app.execute_command("SNIFF 40 ARGON");
+        assert_eq!(app.progress.air.pick(), Some(40));
+        for gas in ["4 HELIUM", "18 WATER", "20 NEON", "28 NITROGEN"] {
+            app.execute_command(&format!("SNIFF {gas}"));
+        }
+        assert_eq!(app.progress.air.state().1, 5);
+
+        // It survives a save, and a sum with the station in it isn't taken.
+        let path = temp_file("air-save.json").display().to_string();
+        app.save_state_json(&path);
+        app.load_state_json(&path);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(app.progress.air.state().1, 5);
+        app.execute_command("SUN NIGHT");
+        app.execute_command("SNIFF");
+        app.execute_command("AIR NAN");
+        app.execute_command("AIR 10");
+        assert!(app.progress.air.total_k.is_none() && log_count(&app, "OWN PEAKS ADD UP TO") == 1);
+        let night = app.truth.mission_time_sec;
+        app.truth.move_sun_to(noon_and_midnight().1);
+        app.execute_command("SNIFF");
+        for (cmd, words) in [("AIR 84", "BUT YOU LIVE HERE"), ("AIR 77", "THERE IS TEA IN THAT"), ("AIR 72", "OUT OF THE STATION")] {
+            app.execute_command(cmd);
+            assert_eq!(log_count(&app, words), 1, "{cmd}");
+        }
+        assert_eq!(app.truth.mission_time_sec, night);
+        app.execute_command("AIR 65");
+        assert!(app.progress.air.total_k == Some(65.0) && app.card.take().is_some());
+        wait(&mut app, 2.0);
+        assert!(has_medal(&app, "air") && has_entry(&app, "air") && has_line(&app, "left out my own"));
+        assert!(!has_entry(&app, "secondcup") && log_count(&app, "WASN'T THEM") == 0);
+
+        // Afterwards there is water with the kettle off, and it can be clicked on or asked about.
+        app.progress.seventh = crate::seventh::Seventh::at(crate::seventh::Stage::Quiet);
+        app.progress.sixth = crate::sixth::Sixth::at(crate::sixth::Stage::Done);
+        app.progress.ninth = Ninth::at(Last::Done);
+        app.progress.message.ending = Some(Ending::Listen);
+        app.execute_command("STANDBY KETTLE");
+        app.progress.rest.nights += 2;
+        app.card = None;
+        wait(&mut app, 1.0);
+        let (_, _, kettles, visits) = app.progress.air.state();
+        assert_eq!((kettles, visits, log_count(&app, "WASN'T THEM")), (0, 1, 1));
+        app.execute_command("SNIFF WATER");
+        assert!(app.progress.air.second_cup && app.card.take().is_some_and(|c| c.title == "Not the kettle"));
+        wait(&mut app, 2.0);
+        assert!(has_entry(&app, "secondcup") && has_line(&app, "The kettle was cold"));
+        draw_frames(&mut app, &ctx, 2);
     }
 
     #[test]
@@ -6655,7 +6817,7 @@ mod tests {
         // Chosen on the title screen, it holds for the game being loaded; saves without it still load.
         let mut json: serde_json::Value = serde_json::from_str(&offline_app().state_json().unwrap()).unwrap();
         json["inst"].as_object_mut().unwrap().remove("crt_phosphor").unwrap();
-        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks"] {
+        for field in ["jupiter", "strips", "sixth", "printed", "shields", "stranger", "soundings", "core", "apu", "rest", "looks", "air"] {
             json["progress"].as_object_mut().unwrap().remove(field).unwrap();
         }
         let path = temp_file("phosphor.json");

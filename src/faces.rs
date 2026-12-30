@@ -496,6 +496,7 @@ impl LunarTerminalApp {
             InstrumentMode::TransitPhotometer if self.shows_planet_look() => ("PHOTOMETER   THE FAR SIDE", "SEE WHAT YOU MISS WHEN IT GOES", Color32::from_rgb(30, 84, 84)),
             InstrumentMode::TransitPhotometer => ("PHOTOMETER   ONE STAR AT A TIME", "WAIT FOR A FEW ORBITS", Color32::from_rgb(30, 84, 84)),
             InstrumentMode::Seismometer if self.progress.core.open => ("SEISMIC RECORDER   DEEP DRAWER", "ONE OF THEM ALONE SAYS NOTHING", Color32::from_rgb(44, 62, 96)),
+            InstrumentMode::Seismometer if self.progress.air.open => ("SNIFFER   WEIGHTS 1 TO 46", "HOLD YOUR BREATH", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::Seismometer => ("SEISMIC RECORDER   3 CHANNELS", "ONE VAULT ALWAYS HEARS IT FIRST", Color32::from_rgb(44, 62, 96)),
             InstrumentMode::PolarizationScope if self.progress.shields.on.is_some() => ("POLARIMETER   CIRCULAR", "GIVE IT A WHOLE ORBIT AT EACH SETTING", Color32::from_rgb(38, 78, 58)),
             InstrumentMode::PolarizationScope => ("POLARIMETER   LINEAR", "IF IT SCRIBBLES IT'S ONLY SKY", Color32::from_rgb(38, 78, 58)),

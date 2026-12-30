@@ -34,6 +34,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd("APU", "APU <ON|OFF>", 0),
     cmd("DEEP", "DEEP [SLIDE <NUMBER> <SECONDS>|LEAVE <NUMBER>|NOTE <WORDS>]", 0),
     cmd("CORE", "CORE <KM>", 1),
+    cmd("SNIFF", "SNIFF [<WEIGHT> <GAS>|WATER]", 0),
+    cmd("AIR", "AIR <THOUSANDS OF ATOMS>", 1),
     cmd("SAVE", "SAVE [FILE]", 0),
     cmd("LOAD", "LOAD [FILE|PREVIOUS]", 0),
     cmd("EXPORT", "EXPORT [FILE|LOGBOOK]", 0),

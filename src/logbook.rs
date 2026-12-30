@@ -127,6 +127,8 @@ impl LunarTerminalApp {
         once("rim-paper", p.watch.rim_prints > 0, "Put the Earth on paper. Thin bright lines, like a street at night.");
         once("core", p.core.found, "The Moon has a heart. 330 km, and still warm.");
         once("ninth_quake", !p.core.note.is_empty(), "A month went by, and the ninth came. Wrote on it, and put it back.");
+        once("air", p.air.total_k.is_some(), "Counted the Moon's air, and left out my own.");
+        once("secondcup", p.air.second_cup, "Water outside, about one mug of it. The kettle was cold.");
         once("stone", !p.soundings.stones.is_empty(), "Measured a stone nobody has seen, under the dust. Left it there.");
         once("old-floor", p.soundings.layer, "There is an older floor under this one, 3.6 m down.");
         once("stairs", p.soundings.steps, "Ran a line across the plate. It is only the top step.");

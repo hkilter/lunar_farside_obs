@@ -186,6 +186,15 @@ fn rows(a: &LunarTerminalApp, page: Page) -> Vec<Row> {
                 },
             ),
             row("core", "MOON, CENTRE OF", if p.core.found { "330 KM. RUNS WARM. NO ACTION NEEDED" } else { "NOT INSPECTED" }),
+            row(
+                "air",
+                "AIR, OUTSIDE",
+                &match (p.air.second_cup, p.air.total_k) {
+                    (true, _) => "THIN. SLIGHTLY DAMP. NOT A LEAK".into(),
+                    (_, Some(k)) => format!("{k:.0},000 ATOMS TO THE cm3. DO NOT RELY ON"),
+                    _ => "NONE TO SPEAK OF".into(),
+                },
+            ),
             row("hull", "HULL", if p.creaks.found { "TICKS AT SUNRISE. ONLY THE HOUSE" } else { "SAID TO TICK AT SUNRISE. NOT TRACED" }),
             row(
                 "bunk",

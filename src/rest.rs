@@ -305,6 +305,7 @@ impl LunarTerminalApp {
         }
         body.push(paper);
         self.end_night_work(&night.work, &mut body);
+        self.air_after_sleep(was_day, &mut body);
         if day != was_day {
             body.push(if day { "The Sun came up while you slept." } else { "The Sun went down while you slept. It won't be back for two weeks." }.into());
         }

@@ -43,12 +43,12 @@ Each one ends in a number the player works out by hand, and fits on a screen tha
 - Fold it at 24.84 hours and the land stands straight; at 24.00 and the broadcasts do. The widest silence is the Pacific.
 - The last line of the report asks whether anybody is home, and any answer is right. A note after chapter 6 says who else must have this report.
 
-### 7. The Moon's breath (new instrument: gas sniffer, on F2)
+### 7. The Moon's breath (built, in `src/air.rs`)
 
-- **Do:** sort the almost-nothing above the ground by weight, and name each peak. Watch argon rise before dawn.
-- **Measure:** which gases there are, how many atoms, and which came from quakes.
-- **Story:** one small peak is water. It follows the kettle. After chapter 10 it is there with the kettle off.
-- **Real:** Apollo 17 left such an instrument, and landers did foul the thin air.
+- After chapter 3 a sniffer hangs outside. `SNIFF` opens it on F2. It works at night, and a night's sleep is worth eight sweeps.
+- Name the peaks by weight, then add up the Moon's own: helium, neon and argon, about 65 thousand atoms to the cubic centimetre. Water follows the kettle and nitrogen the rover's door, so they are left out.
+- Marit's roll of a whole night shows the argon rising before the Sun does, and the peak grows as the real sunrise comes nearer.
+- After chapter 10 there is water once a day with the kettle off. Which gases come from quakes was left out.
 
 ### 8. A thermometer in the ground (new instrument: heat probe, placed by Perdix)
 
