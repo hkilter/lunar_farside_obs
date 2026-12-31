@@ -488,7 +488,7 @@ fn tape(p: &egui::Painter, right_top: Pos2, text: &str, color: Color32) {
 
 impl LunarTerminalApp {
     /// The maker's lettering and the operators' labels, on the moulding and not on the glass.
-    pub(crate) fn draw_labels(&self, p: &egui::Painter, glass: Rect) {
+    pub(crate) fn draw_labels(&self, p: &egui::Painter, glass: Rect, casing: crate::theme::Casing) {
         let (name, note, color) = match self.inst.mode {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => ("TAPE RECORDER   ONE NEIGHBOUR", "PRETEND YOU HAVE NEVER BEEN THERE", Color32::from_rgb(120, 78, 24)),
             InstrumentMode::VlfRadioArray if self.shows_shock() => ("SPECTROGRAPH   SOLAR ROLL", "IT IS FURTHER AWAY THAN IT SOUNDS", Color32::from_rgb(120, 78, 24)),
@@ -515,7 +515,7 @@ impl LunarTerminalApp {
             InstrumentMode::Archive => return,
         };
         // The flat of the moulding, above the glass
-        let y = glass.top() - 12.0;
+        let y = glass.top() - 7.0 - casing.moulding.y / 2.0;
         p.text(Pos2::new(glass.left() + 26.0, y - 2.5), Align2::LEFT_CENTER, wide(name), display_font(7.0), ENGRAVE_DIM);
         tape(p, Pos2::new(glass.right() - 30.0, y - 6.0), note, color);
     }
@@ -1009,7 +1009,8 @@ impl LunarTerminalApp {
     /// The newest packet as it comes down the wire, with its parts marked off.
     pub(crate) fn draw_packet_bits(&self, ui: &mut egui::Ui) {
         let Some(frame) = self.inspector.frames.back() else { return };
-        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let size = Vec2::new(ui.available_width(), ui.available_height().min(260.0));
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let p = ui.painter_at(rect);
         let r = Rect::from_min_max(rect.min + Vec2::new(4.0, 24.0), rect.max - Vec2::new(4.0, 26.0));
         let title = format!("PACKET {} ON THE WIRE, 256 BITS", frame.frame_id);

@@ -68,7 +68,7 @@ fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(story::GAME_NAME)
-            .with_inner_size([1680.0, 960.0])
+            .with_inner_size([2560.0, 1440.0])
             .with_min_inner_size([1280.0, 760.0]),
         ..Default::default()
     };

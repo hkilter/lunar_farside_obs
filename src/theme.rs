@@ -422,7 +422,7 @@ pub fn fader<N: egui::emath::Numeric>(
     let mut v = value.to_f64();
     let resp = ui
         .horizontal(|ui| {
-            let (mut resp, moved) = fader_track(ui, ((v - lo) / (hi - lo)) as f32, 122.0);
+            let (mut resp, moved) = fader_track(ui, ((v - lo) / (hi - lo)) as f32, (ui.available_width() - 180.0).clamp(122.0, 260.0));
             if let Some(t) = moved {
                 v = lo + (hi - lo) * t as f64;
                 resp.mark_changed();
@@ -471,17 +471,32 @@ pub fn mug(p: &egui::Painter, foot: Pos2, enamel: Color32) {
     p.rect_filled(Rect::from_min_size(cup.min, Vec2::new(cup.width(), 2.0)), 1.0, Color32::from_rgb(40, 48, 60));
 }
 
-/// How far the picture sits in from the edge of the panel that holds the tube.
-pub const TUBE_MARGIN: f32 = 36.0;
+/// The metal around the tube: bare chassis outside, then the moulding.
+#[derive(Clone, Copy)]
+pub struct Casing {
+    pub gap: Vec2,
+    pub moulding: Vec2,
+}
+
+impl Casing {
+    pub const SNUG: Self = Self { gap: Vec2::new(6.0, 6.0), moulding: Vec2::new(10.0, 10.0) };
+    /// For a wide window: more metal above and below the glass.
+    pub const WIDE: Self = Self { gap: Vec2::new(12.0, 16.0), moulding: Vec2::new(12.0, 26.0) };
+
+    /// How far the picture sits in from the edge of the panel that holds the tube.
+    pub fn margin(self) -> Vec2 {
+        self.gap + self.moulding + Vec2::splat(20.0)
+    }
+}
 
 /// Paints the moulding around the tube and the dark glass. Returns the glass.
-pub fn tube(p: &egui::Painter, outer: Rect) -> Rect {
+pub fn tube(p: &egui::Painter, outer: Rect, casing: Casing) -> Rect {
     p.rect_filled(outer, 0.0, CHASSIS);
-    let bezel = outer.shrink(6.0);
+    let bezel = outer.shrink2(casing.gap);
     soft_shadow(p, bezel, 16.0, 3.0, 10.0, 110);
     p.rect_filled(bezel, 16.0, Color32::from_rgb(204, 199, 188));
     p.rect_stroke(bezel.shrink(0.5), 16.0, Stroke::new(1.0, CHASSIS_HI));
-    let recess = bezel.shrink(10.0);
+    let recess = bezel.shrink2(casing.moulding);
     p.rect_filled(recess.expand(1.0), 14.0, CHASSIS_LO);
     p.rect_filled(recess, 13.0, RECESS);
     let glass = recess.shrink(7.0);

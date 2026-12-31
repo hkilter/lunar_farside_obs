@@ -45,6 +45,12 @@ found, and the next chapter begins soon after.
 The keys along the top are in three groups: **Receivers** (F1 to F7), **Station** (F8 to F11) and
 **Library** (F12 to Shift+F3).
 
+In a window at least 1680 wide the station has three columns. On the left are the controls that are always
+there: aim, tuning, power, masts and radiators, data, clock and rover. The instrument is in the middle. Orders
+from Earth and the terminal are on the right; drag the terminal's edge to change the width of both sides. A strip
+along the bottom shows the fold, the clock, the data store and the rover. In a smaller window the terminal
+is along the bottom instead, and the controls on the left are fewer.
+
 | Key | Screen | What it is for |
 | --- | --- | --- |
 | F1 | Radio | Waterfall, spectrum, and the pulse folded at the period you set. Fast radio bursts are caught and measured here, and the Earth when it shows |
@@ -284,6 +290,8 @@ The look before this one is kept at the git tag `classic-interface`.
 To see every screen without opening a window, this writes one picture per screen:
 
     SHOTS_DIR=/some/folder cargo test screens_to_pictures -- --ignored
+
+`SHOTS_SIZE=2560x1440` draws them in a window of that size; without it they are 1680x960.
 
 ## Licence
 

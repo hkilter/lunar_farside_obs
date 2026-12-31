@@ -97,7 +97,9 @@ pub struct LunarTerminalApp {
     /// Whether the pen is drawing or rubbing out.
     pub(crate) letter_ink: bool,
     /// Where the top of the console is, so notices can sit above it.
-    pub(crate) console_top: f32,
+    pub(crate) notice_corner: Pos2,
+    /// How wide the control deck is: the same as the terminal beside it.
+    pub(crate) side_w: f32,
     pub(crate) atlas_pick: usize,
     pub(crate) archive_open: &'static str,
     pub(crate) archive_tab: crate::screens::ArchiveTab,
@@ -134,6 +136,8 @@ pub struct LunarTerminalApp {
     pub(crate) tube: Tube,
 }
 
+/// What the array records while it is listening.
+pub(crate) const RECORD_MB_S: f32 = 0.45;
 /// Steady power from the isotope generator, day and night.
 pub const ISOTOPE_POWER_W: f32 = 360.0;
 /// Solar panels in full sunlight.
@@ -308,7 +312,8 @@ impl LunarTerminalApp {
             card: None,
             incoming_bit: None,
             letter_ink: true,
-            console_top: 0.0,
+            notice_corner: Pos2::ZERO,
+            side_w: crate::deck::DECK_W,
             atlas_pick: 0,
             archive_open: "",
             archive_tab: Default::default(),
@@ -955,7 +960,7 @@ impl LunarTerminalApp {
 
         if self.inst.high_voltage_enabled {
             self.facility.storage_mb =
-                (self.facility.storage_mb + 0.45 * dt).min(self.facility.storage_capacity_mb);
+                (self.facility.storage_mb + RECORD_MB_S * dt).min(self.facility.storage_capacity_mb);
         }
 
         // Queued replies go out by themselves when the relay rises.
@@ -976,9 +981,7 @@ impl LunarTerminalApp {
                 self.facility.transmitting = false;
                 self.push_log("INFO: TELEMETRY BUFFER EMPTY — ORBITAL DOWNLINK COMPLETE");
             } else {
-                let tx_rate_mb_s =
-                    4.5 * (self.truth.l2_relay_elevation_deg / 45.0).clamp(0.25, 1.0);
-                let sent = (tx_rate_mb_s * dt).min(self.facility.storage_mb);
+                let sent = (self.send_rate_mb_s() * dt).min(self.facility.storage_mb);
                 self.facility.storage_mb -= sent;
                 self.facility.transmitted_mb += sent;
 
@@ -3219,6 +3222,11 @@ impl LunarTerminalApp {
         AudioBridge::store_f32(&self.audio_bridge.kettle, kettle);
     }
 
+    /// How fast data goes to Earth. The higher the relay stands, the faster.
+    pub(crate) fn send_rate_mb_s(&self) -> f32 {
+        4.5 * (self.truth.l2_relay_elevation_deg / 45.0).clamp(0.25, 1.0)
+    }
+
     fn draw_frame(&mut self, ctx: &egui::Context) {
         if self.academy.wants_out() {
             self.leave_class();
@@ -3300,10 +3308,11 @@ impl LunarTerminalApp {
         self.draw_console(ctx);
         self.draw_control_deck(ctx);
 
-        let screen = egui::Frame::none().fill(theme::CHASSIS).inner_margin(theme::TUBE_MARGIN);
+        let casing = if crate::shell::is_wide(ctx) { theme::Casing::WIDE } else { theme::Casing::SNUG };
+        let screen = egui::Frame::none().fill(theme::CHASSIS).inner_margin(casing.margin());
         egui::CentralPanel::default().frame(screen).show(ctx, |ui| {
             let bare = theme::picture_start(ui.painter());
-            let glass = theme::tube(ui.painter(), ui.max_rect().expand(theme::TUBE_MARGIN));
+            let glass = theme::tube(ui.painter(), ui.max_rect().expand2(casing.margin()), casing);
             let picture = theme::picture_start(ui.painter());
             match self.inst.mode {
             InstrumentMode::VlfRadioArray if self.shows_earth_tape() => self.draw_stranger(ui),
@@ -3369,7 +3378,7 @@ impl LunarTerminalApp {
             }
             self.finish_picture(ui.painter(), glass, bare, picture);
             theme::tube_front(ui.painter(), glass, self.inst.crt_scanlines);
-            self.draw_labels(ui.painter(), glass);
+            self.draw_labels(ui.painter(), glass, casing);
         });
     }
 }
@@ -4474,6 +4483,65 @@ mod tests {
         app.progress.entries.iter().any(|e| e == id)
     }
 
+    /// Draws one frame of a window of this size, with these things done to it.
+    fn draw_window(app: &mut LunarTerminalApp, ctx: &egui::Context, size: Vec2, events: Vec<egui::Event>) {
+        app.card = None;
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
+        let _ = ctx.run(input, |ctx| app.draw_frame(ctx));
+    }
+
+    #[test]
+    fn test_commands_can_be_typed_in_small_and_wide_windows() {
+        for size in [Vec2::new(1280.0, 760.0), Vec2::new(1680.0, 960.0), Vec2::new(2560.0, 1440.0)] {
+            let mut app = night_app(2);
+            let ctx = theme::context();
+            app.inst.gain_db = 18.0;
+            app.focus_cmd = true;
+            for _ in 0..3 {
+                draw_window(&mut app, &ctx, size, vec![]);
+            }
+            draw_window(&mut app, &ctx, size, vec![egui::Event::Text("GAIN 25".into())]);
+            assert_eq!(app.cmd_input, "GAIN 25", "{size:?}");
+            let enter = egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+            draw_window(&mut app, &ctx, size, vec![enter]);
+            assert!(app.cmd_input.is_empty() && app.inst.gain_db == 25.0, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn test_the_side_columns_match_and_leave_room_for_the_instrument() {
+        let mut app = night_app(2);
+        let ctx = theme::context();
+        let widths = |ctx: &egui::Context| {
+            let side = |id: &str| egui::containers::panel::PanelState::load(ctx, egui::Id::new(id)).unwrap().rect.width();
+            (side("control_deck"), side("console_side"))
+        };
+        let size = Vec2::new(2560.0, 1440.0);
+        for _ in 0..3 {
+            draw_window(&mut app, &ctx, size, vec![]);
+        }
+        assert_eq!(widths(&ctx), (480.0, 480.0));
+
+        // Dragging the terminal's edge a long way in widens both, and stops in time
+        let button = |x: f32, pressed| egui::Event::PointerButton { pos: Pos2::new(x, 700.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let to = |x: f32| egui::Event::PointerMoved(Pos2::new(x, 700.0));
+        for events in [vec![to(2080.0)], vec![button(2080.0, true)], vec![to(1900.0)], vec![to(1000.0)], vec![button(1000.0, false)], vec![], vec![]] {
+            draw_window(&mut app, &ctx, size, events);
+        }
+        let (left, right) = widths(&ctx);
+        assert_eq!(left, right);
+        assert!(right > 600.0 && size.x - left - right >= 980.0, "{left} {right}");
+
+        // The same station in a window just wide enough, and then in a small one
+        for _ in 0..3 {
+            draw_window(&mut app, &ctx, Vec2::new(1680.0, 960.0), vec![]);
+        }
+        let (left, right) = widths(&ctx);
+        assert!(left == right && 1680.0 - left - right >= 980.0, "{left} {right}");
+        draw_window(&mut app, &ctx, Vec2::new(1280.0, 760.0), vec![]);
+        assert_eq!(app.side_w, crate::deck::DECK_W);
+    }
+
     #[test]
     fn test_a_burst_is_caught_measured_and_recorded() {
         use crate::bursts::{BURSTS, CATCH_SEC};
@@ -4932,7 +5000,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let only = std::env::var("SHOTS_ONLY").unwrap_or_default();
         let scale: f32 = std::env::var("SHOTS_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
-        let size = Vec2::new(1680.0, 960.0);
+        // SHOTS_SIZE=2560x1440 draws a window of that size
+        let size = std::env::var("SHOTS_SIZE").ok().and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some(Vec2::new(w.parse().ok()?, h.parse().ok()?))
+        });
+        let size = size.unwrap_or(Vec2::new(1680.0, 960.0));
         let shoot = |name: &str, app: &mut LunarTerminalApp| {
             if !only.is_empty() && !only.split(',').any(|n| n == name) {
                 return;
@@ -5048,6 +5121,10 @@ mod tests {
         shoot("card", &mut app);
         app.card = None;
         shoot("radio", &mut app);
+        app.facility.storage_mb = 180.0;
+        app.facility.transmitting = true;
+        shoot("sending", &mut app);
+        app.facility.transmitting = false;
         for (name, mode) in [
             ("seismic", InstrumentMode::Seismometer),
             ("planets", InstrumentMode::TransitPhotometer),

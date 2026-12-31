@@ -1087,7 +1087,8 @@ impl LunarTerminalApp {
         let Some(step) = self.academy.step() else { return };
         let done = self.academy.passed;
         let status = if done { "DONE. LOOK AROUND FOR AS LONG AS YOU LIKE, THEN PRESS NEXT".into() } else { (step.status)(self) };
-        let frame = egui::Frame::none().fill(PAPER).inner_margin(egui::Margin { left: 16.0, right: 12.0, top: 7.0, bottom: 9.0 });
+        let wide = crate::shell::is_wide(ctx);
+        let frame = egui::Frame::none().fill(PAPER).inner_margin(egui::Margin { left: if wide { 22.0 } else { 16.0 }, right: if wide { 22.0 } else { 12.0 }, top: 7.0, bottom: 9.0 });
         egui::TopBottomPanel::top("lesson_panel").frame(frame).show(ctx, |ui| {
             // Always as tall as three lines of text, so the station doesn't jump from step to step
             ui.set_min_height(76.0);
