@@ -1,7 +1,7 @@
 //! The F12 screen: live pictures and maps of the Sun, Moon, Earth and deep-space traffic.
 
 use crate::app::LunarTerminalApp;
-use crate::faces::{earths_bar, small, xray_graph};
+use crate::faces::{earths_bar, small, xray_graph, Graph};
 use crate::observatory::{
     daedalus_next_change_sec, daedalus_sun_deg, earth_subsolar, flare_class, moon_subsolar, sun_height, unix_now, wrap_lon, Contact, Feed, Picture, SkyData,
     SkyTab, DAEDALUS, SUN_BANDS,
@@ -235,9 +235,14 @@ impl LunarTerminalApp {
         ui.add_space(4.0);
 
         let area = ui.available_rect_before_wrap();
+        // The words get what a square picture leaves over
+        let panel_w = match self.live_view.tab {
+            SkyTab::Sun => (area.width() - area.height() - 10.0).clamp(PANEL_W, 460.0),
+            _ => PANEL_W,
+        };
         let canvas = Rect::from_min_max(
             area.min,
-            Pos2::new((area.right() - PANEL_W - 10.0).max(area.left() + 100.0), area.bottom()),
+            Pos2::new((area.right() - panel_w - 10.0).max(area.left() + 100.0), area.bottom()),
         );
         let side = Rect::from_min_max(Pos2::new(canvas.right() + 10.0, area.top()), area.max);
         ui.allocate_rect(area, egui::Sense::hover());
@@ -450,6 +455,36 @@ impl LunarTerminalApp {
             tag(&map, rect, globe.at(q.lat, q.lon), &text, Color32::WHITE);
         }
         painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
+
+        let below = Rect::from_min_max(rect.left_bottom() + Vec2::new(0.0, 14.0), area.max);
+        if below.height() >= 170.0 {
+            paint_quake_day(painter, Rect::from_min_size(below.min, Vec2::new(below.width(), below.height().min(380.0))), sky, now);
+        }
+    }
+}
+
+/// The last day's earthquakes, by when they came and how strong they were.
+fn paint_quake_day(painter: &egui::Painter, rect: Rect, sky: &SkyData, now: f64) {
+    let strongest = sky.quakes.iter().max_by(|a, b| a.magnitude.total_cmp(&b.magnitude));
+    let top = strongest.map_or(6.0, |q| (q.magnitude + 0.6).ceil().max(6.0));
+    let g = Graph { r: Rect::from_min_max(rect.min + Vec2::new(38.0, 22.0), rect.max - Vec2::new(14.0, 36.0)), x: (-24.0, 0.0), y: (2.0, top) };
+    small(painter, Pos2::new(g.r.left(), g.r.top() - 5.0), Align2::LEFT_BOTTOM, "EARTHQUAKES, MAGNITUDE", DIM);
+    g.rule_x(painter, 4.0, 4);
+    g.rule_y(painter, 1.0);
+    small(painter, g.r.center_bottom() + Vec2::new(0.0, 21.0), Align2::CENTER_TOP, "HOURS FROM NOW", DIM);
+    for q in &sky.quakes {
+        let hours = ((q.unix_sec - now) / 3600.0) as f32;
+        if !(-24.0..=0.0).contains(&hours) {
+            continue;
+        }
+        let color = if hours > -1.0 { RED } else { AMBER };
+        let at = g.at(hours, q.magnitude);
+        painter.vline(at.x, at.y..=g.r.bottom(), Stroke::new(1.0, color.gamma_multiply(0.45)));
+        painter.circle_filled(at, 2.5, color);
+    }
+    if let Some(q) = strongest.filter(|q| now - q.unix_sec < 86_400.0) {
+        let at = g.at(((q.unix_sec - now) / 3600.0) as f32, q.magnitude);
+        tag(painter, rect, at, &format!("M{:.1} {}", q.magnitude, q.place), TEXT);
     }
 }
 

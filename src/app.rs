@@ -2998,10 +2998,21 @@ impl LunarTerminalApp {
         let avail_h = ui.available_height();
         let left_w = (total_w * 0.62).max(380.0);
         let right_w = (total_w - left_w - 10.0).max(240.0);
+        // With height to spare, the relay's forecast goes under the messages and the sky gets its whole column.
+        let tall = avail_h > 800.0;
+        let forecast_h = if tall { avail_h * 0.34 } else { 0.0 };
 
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(left_w);
+                if tall {
+                    let column = ui.available_rect_before_wrap();
+                    let rect = Rect::from_min_size(Pos2::new(column.left(), column.top() + avail_h - 5.0 - forecast_h), Vec2::new(left_w, forecast_h));
+                    let painter = ui.painter_at(rect);
+                    painter.rect_filled(rect, 0.0, WELL);
+                    self.draw_relay_forecast(&painter, rect);
+                    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
+                }
                 ui.label(
                     RichText::new("HOUSTON / L2 ENCRYPTED DIRECTIVE QUEUE")
                         .font(FontId::monospace(11.0))
@@ -3013,7 +3024,7 @@ impl LunarTerminalApp {
                 let mut trigger_decrypt = false;
 
                 egui::ScrollArea::vertical()
-                    .max_height((avail_h - 28.0).max(200.0))
+                    .max_height((avail_h - 38.0 - forecast_h).max(200.0))
                     .show(ui, |ui| {
                         for d in &self.comms.directives {
                             let frame_col = if d.replied {
@@ -3031,6 +3042,7 @@ impl LunarTerminalApp {
                                 .stroke(Stroke::new(1.0, frame_col))
                                 .inner_margin(8.0)
                                 .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         let state_str = if !d.received {
                                             "AWAITING ORBITAL PASS"
@@ -3129,7 +3141,14 @@ impl LunarTerminalApp {
                 let painter = ui.painter_at(rect);
                 painter.rect_filled(rect, 0.0, WELL);
 
-                self.draw_passes(&painter, rect, snap.lro_elevation_deg);
+                if tall {
+                    self.draw_passes(&painter, rect, snap.lro_elevation_deg);
+                } else {
+                    let split = rect.bottom() - 96.0_f32.max(rect.height() * 0.27) - 18.0;
+                    let (dial, forecast) = rect.split_top_bottom_at_y(split);
+                    self.draw_passes(&painter, dial, snap.lro_elevation_deg);
+                    self.draw_relay_forecast(&painter, forecast);
+                }
 
                 self.apply_crt_overlay(&painter, rect);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, EDGE));
@@ -4163,22 +4182,36 @@ mod tests {
         assert!((app.truth.sun_deg - daedalus_sun_deg(unix_now())).abs() < 0.1);
     }
 
+    /// Made-up earthquakes over the last day and a little more.
+    fn sample_quakes() -> Vec<Quake> {
+        let spots = [("Fiji", -17.8, -178.6), ("Hokkaido, Japan", 42.1, 143.2), ("Central Chile", -31.6, -71.4), ("Alaska", 61.3, -150.1), ("Crete, Greece", 35.0, 25.4)];
+        (0..30)
+            .map(|k| {
+                let (place, lat, lon) = spots[k % spots.len()];
+                let shake = theme::scatter(k as u32);
+                Quake { id: k.to_string(), magnitude: 2.5 + shake.powi(3) * 4.0, place: place.into(), unix_sec: unix_now() - k as f64 * 3000.0 - 600.0, lat, lon, depth_km: 12.0 }
+            })
+            .collect()
+    }
+
     #[test]
     fn test_live_tabs_draw_with_and_without_data() {
         use crate::observatory::{parse_contacts, tests::DSN_SAMPLE, MoonNow, SkyTab};
-        for with_data in [false, true] {
+        let (small, large) = (Vec2::new(1280.0, 760.0), Vec2::new(2560.0, 1440.0));
+        for (with_data, size) in [(false, small), (true, small), (false, large), (true, large)] {
             let mut app = offline_app();
             app.switch_mode(InstrumentMode::LiveSky);
             if with_data {
                 let mut d = app.observatory.data.lock().unwrap();
                 d.contacts = parse_contacts(DSN_SAMPLE).unwrap();
                 d.moon = Some(MoonNow::sample());
+                d.quakes = sample_quakes();
             }
             let ctx = theme::context();
             for (n, (tab, name)) in SkyTab::ALL.into_iter().enumerate() {
                 app.live_view.tab = tab;
                 let input = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 760.0))),
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                     time: Some(n as f64 / 60.0 + 1.0),
                     ..Default::default()
                 };
@@ -5146,6 +5179,24 @@ mod tests {
                 app.archive_open = "handover";
             }
             shoot(name, &mut app);
+        }
+
+        // The live tabs with made-up data, since nothing here may use the network
+        {
+            use crate::observatory::{parse_contacts, tests::DSN_SAMPLE, MoonNow, SkyTab};
+            app.switch_mode(InstrumentMode::LiveSky);
+            {
+                let mut d = app.observatory.data.lock().unwrap();
+                d.contacts = parse_contacts(DSN_SAMPLE).unwrap();
+                d.moon = Some(MoonNow::sample());
+                d.quakes = sample_quakes();
+                d.xray = (0..=360).map(|m| (unix_now() - (360 - m) as f64 * 60.0, 1e-6 * (1.0 + 20.0 * (-((m - 200) as f64 / 25.0).powi(2)).exp()))).collect();
+            }
+            for (tab, name) in SkyTab::ALL {
+                app.live_view.tab = tab;
+                shoot(&format!("live-{}", name.to_lowercase().replace(' ', "-")), &mut app);
+            }
+            app.live_view.tab = SkyTab::Sun;
         }
 
         // A planet with a field, and one that keeps quiet

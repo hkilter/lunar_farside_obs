@@ -326,7 +326,9 @@ pub fn rows_agree(ui: &mut egui::Ui, fit: f32) {
 /// The Sun's X-rays over the last six hours. The classes are bands, each ten times the one below.
 /// `readings` are hours from now and W/m².
 pub fn xray_graph(ui: &mut egui::Ui, readings: &[(f64, f64)]) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(290.0), 158.0), egui::Sense::hover());
+    let w = ui.available_width().min(460.0);
+    let h = (w * 0.55).min(ui.clip_rect().height() * 0.25).max(158.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::hover());
     let p = ui.painter_at(rect);
     let g = Graph { r: Rect::from_min_max(rect.min + Vec2::new(36.0, 16.0), rect.max - Vec2::new(24.0, 24.0)), x: (-6.0, 0.0), y: (-8.0, -3.0) };
     small(&p, Pos2::new(rect.left(), rect.top()), Align2::LEFT_TOP, "W/m²", DIM);
@@ -1040,10 +1042,8 @@ impl LunarTerminalApp {
         }
     }
 
-    /// Where the two spacecraft are in the sky, and when the relay comes and goes.
-    pub(crate) fn draw_passes(&self, p: &egui::Painter, rect: Rect, lro_deg: f32) {
-        let low = 96.0_f32.max(rect.height() * 0.27);
-        let dial = Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.bottom() - low - 18.0));
+    /// Where the two spacecraft are in the sky, and the relay's way across it.
+    pub(crate) fn draw_passes(&self, p: &egui::Painter, dial: Rect, lro_deg: f32) {
         let c = Pos2::new(dial.center().x.floor() + 0.5, dial.center().y.floor() + 0.5);
         let rad = (dial.width().min(dial.height()) * 0.5 - 24.0).max(24.0);
         for up in [0.0, 30.0, 60.0] {
@@ -1086,8 +1086,13 @@ impl LunarTerminalApp {
             p.text(pos + Vec2::new(dx, -7.0), align, format!("{name} ({up:+.1}°)"), FontId::monospace(10.0), color);
         }
 
+    }
+
+    /// When the relay comes and goes.
+    pub(crate) fn draw_relay_forecast(&self, p: &egui::Painter, rect: Rect) {
+        let dark = self.progress.eclipse.relay_is_dark() || self.is_off(crate::seventh::RELAY);
         let g = Graph {
-            r: Rect::from_min_max(Pos2::new(rect.left() + 38.0, rect.bottom() - low + 4.0), rect.max - Vec2::new(14.0, 34.0)),
+            r: Rect::from_min_max(rect.min + Vec2::new(38.0, 22.0), rect.max - Vec2::new(14.0, 34.0)),
             x: (0.0, 300.0),
             y: (-50.0, 50.0),
         };
